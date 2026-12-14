@@ -51,7 +51,7 @@ On `T1:multi-file-refactor`, `full` reduced steps by **25%** (8 → 6), raised b
 Requires Node.js 20+ and OpenCode V2.
 
 ```bash
-git clone [https://github.com/aigotowork/effective-agents.git](https://github.com/aigotowork/effective-agents.git)
+git clone https://github.com/aigotowork/effective-agents.git
 cd effective-agents
 npm run install:opencode
 ```

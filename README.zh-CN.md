@@ -21,7 +21,7 @@
 ## 快速安装
 
 ```bash
-git clone [https://github.com/aigotowork/effective-agents.git](https://github.com/aigotowork/effective-agents.git)
+git clone https://github.com/aigotowork/effective-agents.git
 cd effective-agents
 npm run install:opencode
 ```
