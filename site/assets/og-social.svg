@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" fill="none">
+  <defs>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#262D38" stroke-width="1" stroke-opacity="0.55"/>
+    </pattern>
+    <linearGradient id="glow" x1="0" y1="0" x2="1200" y2="630" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E84A27" stop-opacity="0.14"/>
+      <stop offset="50%" stop-color="#0C0E11" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#14B881" stop-opacity="0.18"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="630" fill="#0C0E11"/>
+  <rect width="1200" height="630" fill="url(#grid)"/>
+  <rect width="1200" height="630" fill="url(#glow)"/>
+  <!-- Left fragmented micro-steps -->
+  <g opacity="0.85">
+    <circle cx="140" cy="220" r="7" fill="#F25C38"/>
+    <circle cx="210" cy="260" r="7" fill="#F25C38" fill-opacity="0.75"/>
+    <circle cx="160" cy="320" r="7" fill="#F25C38" fill-opacity="0.6"/>
+    <circle cx="235" cy="365" r="7" fill="#F25C38" fill-opacity="0.5"/>
+    <circle cx="150" cy="420" r="7" fill="#F25C38" fill-opacity="0.4"/>
+    <path d="M147 220L203 260M217 260L472 280M167 320L472 315M242 365L472 350M157 420L472 385" stroke="#F25C38" stroke-width="2" stroke-dasharray="6 6" stroke-opacity="0.55"/>
+  </g>
+  <!-- Center precision gate -->
+  <rect x="472" y="160" width="12" height="310" rx="6" fill="#1A1F27" stroke="#374151" stroke-width="2"/>
+  <rect x="476" y="210" width="4" height="210" rx="2" fill="#F1F3F5" fill-opacity="0.5"/>
+  <!-- Right converged high-density batches -->
+  <g>
+    <rect x="520" y="242" width="540" height="44" rx="10" fill="#0D9468" fill-opacity="0.22" stroke="#14B881" stroke-width="2"/>
+    <rect x="536" y="256" width="190" height="16" rx="4" fill="#14B881"/>
+    <rect x="742" y="256" width="140" height="16" rx="4" fill="#2DD49F" fill-opacity="0.75"/>
+    <rect x="898" y="256" width="130" height="16" rx="4" fill="#2DD49F" fill-opacity="0.45"/>
+
+    <rect x="520" y="336" width="540" height="44" rx="10" fill="#0D9468" fill-opacity="0.22" stroke="#14B881" stroke-width="2"/>
+    <rect x="536" y="350" width="240" height="16" rx="4" fill="#14B881"/>
+    <rect x="792" y="350" width="236" height="16" rx="4" fill="#2DD49F" fill-opacity="0.65"/>
+  </g>
+  <!-- Wordmark + tagline -->
+  <g transform="translate(84, 72)">
+    <rect width="44" height="44" rx="10" fill="#1A1E24" stroke="#2D343F" stroke-width="1.5"/>
+    <circle cx="11" cy="15" r="2.4" fill="#F25C38"/>
+    <circle cx="11" cy="22" r="2.4" fill="#F25C38" fill-opacity="0.65"/>
+    <circle cx="11" cy="29" r="2.4" fill="#F25C38" fill-opacity="0.38"/>
+    <rect x="18.5" y="11" width="2.4" height="22" rx="1.2" fill="#F1F3F5" fill-opacity="0.35"/>
+    <rect x="25" y="14" width="11" height="5.5" rx="2.75" fill="#14B881"/>
+    <rect x="25" y="24.5" width="11" height="5.5" rx="2.75" fill="#2DD49F"/>
+    <text x="60" y="30" fill="#F1F3F5" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="28" font-weight="700" letter-spacing="-0.02em">Effective Agents</text>
+  </g>
+  <text x="84" y="525" fill="#F1F3F5" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="36" font-weight="700" letter-spacing="-0.02em">Stop micro-stepping. Ship in high-density batches.</text>
+  <text x="84" y="566" fill="#9AA4B2" font-family="JetBrains Mono, monospace" font-size="18">OpenCode V2 Efficiency Guard · Static Baseline + Anti-Pattern Classifier + KV-Cache-Safe Circuit Breakers</text>
+</svg>

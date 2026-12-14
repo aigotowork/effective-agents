@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>安装与配置文档 · Effective Agents</title>
+    <link rel="icon" type="image/svg+xml" href="../brand/mark.svg" />
+    <link rel="stylesheet" href="../styles.css" />
+    <script>(function(){try{var t=localStorage.getItem('ea-site-theme');if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand-link" href="../">
+          <img class="brand-wordmark wordmark-light" src="../brand/wordmark-light.svg" alt="Effective Agents" width="198" height="32" />
+          <img class="brand-wordmark wordmark-dark" src="../brand/wordmark-dark.svg" alt="Effective Agents" width="198" height="32" />
+        </a>
+        <nav class="nav-links">
+          <a href="../">首页</a>
+          <a href="../brand/">品牌套件</a>
+          <a href="https://github.com/aigotowork/effective-agents" target="_blank" rel="noopener noreferrer">GitHub</a>
+        </nav>
+        <div class="header-actions">
+          <button id="theme-toggle" class="icon-btn" type="button" aria-label="切换明暗主题">
+            <svg class="icon-sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2"/></svg>
+            <svg class="icon-moon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="section">
+      <div class="container" style="max-width:860px;">
+        <div class="section-head">
+          <div class="section-kicker">DOCUMENTATION · OPENCODE V2</div>
+          <h1>安装、配置与观测指南</h1>
+          <p>要求 Node.js 20+ 与 OpenCode V2。零外部 npm 依赖，安装后自动热加载。</p>
+        </div>
+
+        <h3>1. 全局一键安装（推荐）</h3>
+        <div class="code-block" style="margin-bottom:28px;"><pre>git clone https://github.com/aigotowork/effective-agents.git
+cd effective-agents
+npm run install:opencode</pre></div>
+
+        <h3>2. 自定义配置（opencode.jsonc）</h3>
+        <div class="code-block" style="margin-bottom:28px;"><pre>{
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": [
+    {
+      "package": "/path/to/effective-agents",
+      "options": {
+        "mode": "enforce",
+        "enableBaseline": true,
+        "enableRuntimeGuard": true,
+        "injectionTarget": "messages-tail",
+        "minOutputTokens": 2000,
+        "minInputDeltaTokens": 2000,
+        "batchToolThreshold": 3,
+        "consecutiveThreshold": 2,
+        "escalationThreshold": 4,
+        "cooldownSteps": 2,
+        "tokenMatchMode": "both",
+        "language": "zh-CN"
+      }
+    }
+  ]
+}</pre></div>
+
+        <h3>3. 对话内斜杠控制</h3>
+        <div class="table-wrap" style="margin-bottom:28px;">
+          <table>
+            <thead><tr><th>命令</th><th>说明</th></tr></thead>
+            <tbody>
+              <tr><td class="mono">/effective-agents status</td><td>显示模式、阈值、当前会话低效连击、冷却状态与反模式分布</td></tr>
+              <tr><td class="mono">/effective-agents shadow</td><td>切入观测模式：只写入 JSONL 遥测，不向模型注入任何提示</td></tr>
+              <tr><td class="mono">/effective-agents enforce</td><td>切入拦截模式：开启静态基线 + 尾部靶向熔断</td></tr>
+              <tr><td class="mono">/effective-agents off / on / reset</td><td>临时关闭、重新开启或清零当前会话计数</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>4. 观测、回放与 A/B 基准命令</h3>
+        <div class="code-block"><pre>npm test                  # 运行 10 项契约与 V2 集成单测
+npm run eval:observe      # 分析 ~/.local/share/opencode/effective-agents.jsonl 遥测与干预改善率
+npm run eval:compare      # 离线回放本机最近 25 个真实会话，对比 4 套策略触发率
+npm run eval:ab           # 运行 T1~T4 四臂真实 LLM 隔离基准测试</pre></div>
+      </div>
+    </main>
+    <script src="../app.js"></script>
+  </body>
+</html>

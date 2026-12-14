@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Effective Agents · 让编码 Agent 停止挤牙膏，以高密度批次交付</title>
+    <meta name="description" content="OpenCode V2 效率守卫插件：通过静态执行基线、4 类反模式分类器与 KV Cache 友好的尾部熔断，根治碎片化短步试探与重复打补丁循环。" />
+    <link rel="canonical" href="https://effective-agents.aigotowork.work/" />
+    <meta property="og:title" content="Effective Agents · 让编码 Agent 停止挤牙膏，以高密度批次交付" />
+    <meta property="og:description" content="OpenCode V2 efficiency guard plugin: static execution baseline, 4 anti-pattern classifiers, and KV-cache-safe tail circuit breakers." />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://effective-agents.aigotowork.work/" />
+    <meta property="og:image" content="https://effective-agents.aigotowork.work/assets/og-social.svg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" type="image/svg+xml" href="brand/mark.svg" />
+    <link rel="stylesheet" href="styles.css" />
+    <script>
+      (function(){try{var t=localStorage.getItem('ea-site-theme');if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t);}catch(e){}})();
+    </script>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand-link" href="./" aria-label="Effective Agents 首页">
+          <img class="brand-wordmark wordmark-light" src="brand/wordmark-light.svg" alt="Effective Agents" width="198" height="32" />
+          <img class="brand-wordmark wordmark-dark" src="brand/wordmark-dark.svg" alt="Effective Agents" width="198" height="32" />
+        </a>
+        <nav class="nav-links" aria-label="主导航">
+          <a href="#architecture">三层架构</a>
+          <a href="#patterns">反模式熔断</a>
+          <a href="#benchmarks">实测数据</a>
+          <a href="docs/">安装文档</a>
+          <a href="brand/">品牌套件</a>
+        </nav>
+        <div class="header-actions">
+          <button id="theme-toggle" class="icon-btn" type="button" aria-label="切换明暗主题" title="切换明暗主题">
+            <svg class="icon-sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>
+            <svg class="icon-moon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          </button>
+          <a class="btn btn-secondary" href="https://github.com/aigotowork/effective-agents" target="_blank" rel="noopener noreferrer">GitHub</a>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="container hero-grid">
+          <div>
+            <div class="eyebrow">OPENCODE V2 PLUGIN · ZERO DEPENDENCIES</div>
+            <h1>停止挤牙膏，<br />让 Agent <span class="accent">高密度批量交付</span>。</h1>
+            <p class="hero-lead">
+              监听对话步数、Token 吞吐与工具轨迹。通过静态执行基线前置纪律，在出现碎片化探查或重复打补丁循环时，从消息尾部无损熔断并触发架构审查——不击穿 KV Prompt Cache，不污染会话历史。
+            </p>
+            <div class="hero-actions">
+              <a class="btn btn-primary" href="docs/">快速安装</a>
+              <a class="btn btn-secondary" href="#benchmarks">查看实测数据</a>
+            </div>
+            <div class="install-pill">
+              <code>git clone https://github.com/aigotowork/effective-agents && cd effective-agents && npm run install:opencode</code>
+              <button class="copy-btn" type="button" data-copy="git clone https://github.com/aigotowork/effective-agents && cd effective-agents && npm run install:opencode">复制</button>
+            </div>
+          </div>
+
+          <div class="sim-card" aria-label="执行轨迹对比模拟器">
+            <div class="sim-head">
+              <span class="sim-title">EXECUTION TELEMETRY · LIVE TRACE</span>
+              <div class="sim-tabs" role="tablist">
+                <button class="sim-tab" role="tab" aria-selected="false" data-sim="before">无守卫</button>
+                <button class="sim-tab" role="tab" aria-selected="true" data-sim="after">Effective Agents</button>
+              </div>
+            </div>
+            <div class="sim-body">
+              <div id="sim-trace" class="trace-list"></div>
+              <div id="sim-metrics" class="sim-metrics"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="kpi-strip" aria-label="核心实测指标">
+        <div class="container kpi-grid">
+          <div class="kpi-item">
+            <strong>+316%</strong>
+            <span>真实开发会话并行批密度提升（1.50 → 6.25 tools/step）</span>
+          </div>
+          <div class="kpi-item">
+            <strong>87.7% → 19.6%</strong>
+            <span>25 条真实历史会话回放，误报率大幅压降</span>
+          </div>
+          <div class="kpi-item">
+            <strong>88.5%</strong>
+            <span>messages-tail 尾部注入实测 KV Prompt Cache 命中率</span>
+          </div>
+          <div class="kpi-item">
+            <strong>0 deps</strong>
+            <span>纯 Node.js 标准库实现，多项目共享后台服务零串扰</span>
+          </div>
+        </div>
+      </section>
+
+      <section id="architecture" class="section">
+        <div class="container">
+          <div class="section-head">
+            <div class="section-kicker">THREE-LAYER GOVERNANCE</div>
+            <h2>为什么不能只靠“少于 2k Token 就报警”？</h2>
+            <p>单纯的 Token 计数器在真实对话中误报率高达 87.7%，还会击穿前缀缓存或诱发注水废话。Effective Agents 将治理拆为事前基线、事中分类、尾部熔断三层闭环。</p>
+          </div>
+          <div class="layer-grid">
+            <article class="card">
+              <div class="layer-num">LAYER 01 · STATIC BASELINE</div>
+              <h3>静态执行基线</h3>
+              <p>固定挂载于 <code>event.system</code> 前缀，100% 吃满 KV Cache。从第 1 步建立三段式批处理与领域模型优先纪律，尽量不触发事中拦截。</p>
+              <div class="tag-row">
+                <span class="tag">prompts/zh-CN/baseline.md</span>
+                <span class="tag">KV Cache Safe</span>
+              </div>
+            </article>
+            <article class="card">
+              <div class="layer-num">LAYER 02 · RUNTIME CLASSIFIER</div>
+              <h3>运行时反模式分类器</h3>
+              <p>综合 <code>output</code>、<code>input_delta</code>、并行工具数、隐性 shell 非零退出与命令哈希，精确区分正常小任务与低效循环，并内置冷却与严格升级机制。</p>
+              <div class="tag-row">
+                <span class="tag">batchToolThreshold &gt;= 3</span>
+                <span class="tag">cooldownSteps = 2</span>
+              </div>
+            </article>
+            <article class="card">
+              <div class="layer-num">LAYER 03 · TAIL CIRCUIT BREAKER</div>
+              <h3>靶向尾部熔断</h3>
+              <p>按病灶注入 80~150 token 短指令至 <code>event.messages</code> 末尾，不改动系统前缀、不污染持久化记录，自带反注水、反过度工程与止损退出护栏。</p>
+              <div class="tag-row">
+                <span class="tag">messages-tail</span>
+                <span class="tag">shadow / enforce</span>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section id="patterns" class="section">
+        <div class="container">
+          <div class="section-head">
+            <div class="section-kicker">4 TARGETED ANTI-PATTERNS</div>
+            <h2>对症下药，而不是一刀切的说教</h2>
+            <p>每类反模式对应独立版本化 Markdown 模板，只纠正当前病灶。</p>
+          </div>
+          <div class="pattern-grid">
+            <article class="card">
+              <span class="pattern-badge l1">LEVEL 1 · serial-exploration</span>
+              <h3>串行挤牙膏式探查</h3>
+              <p>连续多步低吞吐且全部为只读工具（read/grep/glob）。熔断指令要求立即列出全部缺失文件清单，下一轮并行一次性读完。</p>
+            </article>
+            <article class="card">
+              <span class="pattern-badge l1">LEVEL 1 · micro-patching</span>
+              <h3>碎片化读写与小改</h3>
+              <p>读一点改一点、缺乏全局依赖编排。熔断指令要求推演未来 10 步路径，重排压缩为 1~2 个高密度写入批次与单次脚本验证。</p>
+            </article>
+            <article class="card">
+              <span class="pattern-badge l2">LEVEL 2 · retry-loop</span>
+              <h3>高 Token 死循环与重复打补丁</h3>
+              <p>连续工具报错（含 shell 非零退出）或反复修改同一目标，即便单步超 2k token 也立即升级：停止打补丁，强制 3 行定位根因并发起架构与路径审查。</p>
+            </article>
+            <article class="card">
+              <span class="pattern-badge l2">LEVEL 2 · stalled-drift</span>
+              <h3>长链路空转未收敛</h3>
+              <p>连续 ≥ 4 步无实质写入产出。熔断指令给出二选一止损线：下一轮直接交付可验证批次，或立刻向用户汇报阻塞根因与 2 个备选方案。</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section id="benchmarks" class="section">
+        <div class="container">
+          <div class="section-head">
+            <div class="section-kicker">EVIDENCE OVER INTUITION</div>
+            <h2>真实会话回放与四臂 A/B 实测</h2>
+            <p>内置 <code>evals/replay.mjs</code>、<code>evals/ab-bench.mjs</code> 与 <code>evals/observe.mjs</code>，用真实 OpenCode 会话持续校准阈值与 Prompt。</p>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>评估维度 / 场景</th>
+                  <th>基线 / 对照组</th>
+                  <th>Effective Agents (Full)</th>
+                  <th>实测变化</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr class="highlight-row">
+                  <td>真实开发会话批密度</td>
+                  <td class="mono">1.50 tools/step (10.2% 批量)</td>
+                  <td class="mono">6.25 tools/step (62.5% 批量)</td>
+                  <td class="mono">+316% 批密度</td>
+                </tr>
+                <tr>
+                  <td>真实干预后下一轮表现</td>
+                  <td class="mono">1 tool · 36 output tok</td>
+                  <td class="mono">9×write · 23,586 output tok</td>
+                  <td class="mono">100% 改善 · Cache 88.5%</td>
+                </tr>
+                <tr>
+                  <td>T1 多文件重构（A/B 隔离）</td>
+                  <td class="mono">8 steps · 1.13 tools/step</td>
+                  <td class="mono">6 steps · 2.00 tools/step</td>
+                  <td class="mono">步数 -25% · Cache 86.8%</td>
+                </tr>
+                <tr>
+                  <td>25 条历史会话误报率校准</td>
+                  <td class="mono">84.87% (朴素规则)</td>
+                  <td class="mono">19.61% (双低+批量豁免+冷却)</td>
+                  <td class="mono">误报率 -65.3pt</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="container">
+          <div class="section-head">
+            <div class="section-kicker">READY IN 30 SECONDS</div>
+            <h2>安装即生效，随时热切 Shadow / Enforce</h2>
+            <p>支持在任意 OpenCode 对话中通过斜杠命令查看实时遥测与切换模式。</p>
+          </div>
+          <div class="code-block"><pre>git clone https://github.com/aigotowork/effective-agents.git
+cd effective-agents
+npm run install:opencode   # 安装到 ~/.config/opencode/plugins/effective-agents
+npm run eval:observe       # 查看实时会话遥测与干预改善率
+
+# 对话内实时控制
+/effective-agents status   # 查看阈值、计数与反模式分布
+/effective-agents shadow   # 仅记录 JSONL 遥测，不注入提示
+/effective-agents enforce  # 开启三层治理与尾部熔断</pre></div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div>© 2026 aigotowork · Effective Agents · MIT License</div>
+        <div class="footer-links">
+          <a href="docs/">安装与配置文档</a>
+          <a href="brand/">品牌资源套件</a>
+          <a href="https://github.com/aigotowork/effective-agents" target="_blank" rel="noopener noreferrer">GitHub</a>
+          <a href="https://aigotowork.work" target="_blank" rel="noopener noreferrer">aigotowork.work</a>
+        </div>
+      </div>
+    </footer>
+    <script src="app.js"></script>
+  </body>
+</html>
