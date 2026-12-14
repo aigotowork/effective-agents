@@ -3,81 +3,144 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>品牌资源套件 · Effective Agents</title>
+    <title>品牌规范与资源套件 · Effective Agents</title>
     <link rel="icon" type="image/svg+xml" href="mark.svg" />
     <link rel="stylesheet" href="../styles.css" />
-    <script>(function(){try{var t=localStorage.getItem('ea-site-theme');if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem("ea-site-theme");
+          if (t === "dark" || t === "light") document.documentElement.setAttribute("data-theme", t);
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <header class="site-header">
       <div class="container header-inner">
-        <a class="brand-link" href="../">
-          <img class="brand-wordmark wordmark-light" src="wordmark-light.svg" alt="Effective Agents" width="198" height="32" />
-          <img class="brand-wordmark wordmark-dark" src="wordmark-dark.svg" alt="Effective Agents" width="198" height="32" />
+        <a class="brand-link" href="../" aria-label="Effective Agents 首页">
+          <img class="brand-wordmark wordmark-light" src="wordmark-light.svg" alt="Effective Agents" width="190" height="28" />
+          <img class="brand-wordmark wordmark-dark" src="wordmark-dark.svg" alt="Effective Agents" width="190" height="28" />
         </a>
-        <nav class="nav-links">
+        <nav class="nav-links" aria-label="主导航">
           <a href="../">首页</a>
           <a href="../docs/">安装文档</a>
-          <a href="https://github.com/aigotowork/effective-agents" target="_blank" rel="noopener noreferrer">GitHub</a>
+          <a href="./" aria-current="page">品牌规范</a>
         </nav>
         <div class="header-actions">
           <button id="theme-toggle" class="icon-btn" type="button" aria-label="切换明暗主题">
-            <svg class="icon-sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2"/></svg>
-            <svg class="icon-moon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+            <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square">
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v3m0 14v3M2 12h3m14 0h3" />
+            </svg>
+            <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+            </svg>
           </button>
+          <a class="btn btn-secondary" href="https://github.com/aigotowork/effective-agents" target="_blank" rel="noopener noreferrer">GitHub</a>
         </div>
       </div>
     </header>
 
-    <main class="section">
-      <div class="container">
-        <div class="section-head">
-          <div class="section-kicker">BRAND IDENTITY · PRECISION TELEMETRY LAB</div>
-          <h1>Effective Agents 品牌套件</h1>
-          <p>视觉隐喻：左侧零散的朱红微步点阵，经过精密的熔断闸门，收敛为右侧两条高密度的翡翠并行批处理轨道。</p>
+    <main>
+      <section class="subpage-hero">
+        <div class="container">
+          <h1 class="subpage-title">BRAND SYSTEM</h1>
+          <p class="subpage-lead">
+            Swiss Execution Monolith：左侧一道朱红熔断支柱，将碎片化的微步噪声截断并收敛为右侧三条平行实心批处理轨。零圆角装饰、全 1px 建筑网格。
+          </p>
         </div>
+      </section>
 
-        <div class="layer-grid" style="margin-bottom:32px;">
-          <div class="card">
-            <div class="layer-num">PRIMARY MARK</div>
-            <div style="padding:24px;background:#f6f5f1;border-radius:10px;display:flex;justify-content:center;margin-bottom:14px;">
-              <img src="mark.svg" alt="Effective Agents Mark" width="72" height="72" />
-            </div>
-            <a class="btn btn-secondary" href="mark.svg" download>下载 mark.svg</a>
+      <section class="band">
+        <div class="container">
+          <div class="band-header">
+            <h2 class="band-title">标志与文字标</h2>
+            <p class="band-lead">全矢量 SVG，在 16px favicon 至大型海报尺度下均保持锐利几何轮廓。</p>
           </div>
-          <div class="card">
-            <div class="layer-num">WORDMARK · LIGHT</div>
-            <div style="padding:24px;background:#ffffff;border:1px solid #dedbd2;border-radius:10px;display:flex;justify-content:center;align-items:center;height:120px;margin-bottom:14px;">
-              <img src="wordmark-light.svg" alt="Effective Agents Wordmark Light" height="34" />
+          <div class="specimen-grid">
+            <div class="specimen-cell">
+              <div class="specimen-stage" style="background:#f2ede2">
+                <img src="mark.svg" alt="Effective Agents Mark" width="64" height="64" />
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <span class="mono">mark.svg</span>
+                <a class="btn btn-secondary" href="mark.svg" download>DOWNLOAD</a>
+              </div>
             </div>
-            <a class="btn btn-secondary" href="wordmark-light.svg" download>下载 wordmark-light.svg</a>
-          </div>
-          <div class="card">
-            <div class="layer-num">WORDMARK · DARK</div>
-            <div style="padding:24px;background:#0c0e11;border-radius:10px;display:flex;justify-content:center;align-items:center;height:120px;margin-bottom:14px;">
-              <img src="wordmark-dark.svg" alt="Effective Agents Wordmark Dark" height="34" />
+            <div class="specimen-cell">
+              <div class="specimen-stage" style="background:#f2ede2">
+                <img src="wordmark-light.svg" alt="Wordmark Light" height="32" />
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <span class="mono">wordmark-light.svg</span>
+                <a class="btn btn-secondary" href="wordmark-light.svg" download>DOWNLOAD</a>
+              </div>
             </div>
-            <a class="btn btn-secondary" href="wordmark-dark.svg" download>下载 wordmark-dark.svg</a>
+            <div class="specimen-cell">
+              <div class="specimen-stage" style="background:#0b0b0a">
+                <img src="wordmark-dark.svg" alt="Wordmark Dark" height="32" />
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <span class="mono">wordmark-dark.svg</span>
+                <a class="btn btn-secondary" href="wordmark-dark.svg" download>DOWNLOAD</a>
+              </div>
+            </div>
           </div>
         </div>
+      </section>
 
-        <div class="card" style="margin-bottom:32px;">
-          <div class="layer-num">COLOR TOKENS</div>
-          <div class="kpi-grid">
-            <div><div style="height:44px;border-radius:8px;background:#0d9468;margin-bottom:8px;"></div><strong class="mono" style="font-size:14px;">#0D9468</strong><br/><span style="font-size:12px;color:var(--ea-ink-soft);">Signal Emerald · 高密度批处理</span></div>
-            <div><div style="height:44px;border-radius:8px;background:#e84a27;margin-bottom:8px;"></div><strong class="mono" style="font-size:14px;">#E84A27</strong><br/><span style="font-size:12px;color:var(--ea-ink-soft);">Breaker Vermilion · 碎片/熔断警报</span></div>
-            <div><div style="height:44px;border-radius:8px;background:#111315;margin-bottom:8px;"></div><strong class="mono" style="font-size:14px;">#111315</strong><br/><span style="font-size:12px;color:var(--ea-ink-soft);">Obsidian Ink · 主文本与深色底</span></div>
-            <div><div style="height:44px;border-radius:8px;background:#f6f5f1;border:1px solid #dedbd2;margin-bottom:8px;"></div><strong class="mono" style="font-size:14px;">#F6F5F1</strong><br/><span style="font-size:12px;color:var(--ea-ink-soft);">Alabaster Paper · 工程纸面底色</span></div>
+      <section class="band">
+        <div class="container">
+          <div class="band-header">
+            <h2 class="band-title">色彩与字体规范</h2>
+            <p class="band-lead">高反差档案骨白纸底搭配单一国际朱红信号色；展示字体 Barlow Condensed、正文 Space Grotesk、遥测数据 IBM Plex Mono 均已本地自托管。</p>
+          </div>
+          <div class="swatch-strip">
+            <div class="swatch-cell">
+              <div class="swatch-block" style="background:#f2ede2;border-bottom:1px solid rgba(10,10,9,0.16)"></div>
+              <div class="swatch-info"><strong>#F2EDE2</strong><br />Archival Bone · 主画布</div>
+            </div>
+            <div class="swatch-cell">
+              <div class="swatch-block" style="background:#0a0a09"></div>
+              <div class="swatch-info"><strong>#0A0A09</strong><br />Monolith Ink · 主字与批轨</div>
+            </div>
+            <div class="swatch-cell">
+              <div class="swatch-block" style="background:#c22d14"></div>
+              <div class="swatch-info"><strong>#C22D14</strong><br />Breaker Vermilion · 熔断信号</div>
+            </div>
+            <div class="swatch-cell">
+              <div class="swatch-block" style="background:#4a463e"></div>
+              <div class="swatch-info"><strong>#4A463E</strong><br />Graphite Muted · 辅助说明</div>
+            </div>
           </div>
         </div>
+      </section>
 
-        <div class="card">
-          <div class="layer-num">SOCIAL SHARE CARD (1200×630)</div>
-          <img src="../assets/og-social.svg" alt="Effective Agents Social Card" style="width:100%;border-radius:10px;border:1px solid var(--ea-line);margin-bottom:14px;" />
-          <a class="btn btn-secondary" href="../assets/og-social.svg" download>下载 og-social.svg</a>
+      <section class="band">
+        <div class="container">
+          <div class="band-header">
+            <h2 class="band-title">社交分享图 (1200×630)</h2>
+            <p class="band-lead">直接复用于 GitHub Social Preview、X / 微信文章头图与发布公告。</p>
+          </div>
+          <div style="border:1px solid var(--ea-line-strong);margin-bottom:20px;">
+            <img src="../assets/og-social.svg" alt="Effective Agents OG Social Card" style="width:100%" />
+          </div>
+          <a class="btn btn-primary" href="../assets/og-social.svg" download>DOWNLOAD OG-SOCIAL.SVG</a>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <span>EFFECTIVE AGENTS v0.3.0 · DESIGN SYSTEM</span>
+        <div class="footer-links">
+          <a href="../">HOME</a>
+          <a href="../docs/">DOCS</a>
+          <a href="https://github.com/aigotowork/effective-agents" target="_blank" rel="noopener noreferrer">GITHUB</a>
         </div>
       </div>
-    </main>
+    </footer>
     <script src="../app.js"></script>
   </body>
 </html>

@@ -1,45 +1,51 @@
-# Effective Agents — Launch & Promotional Kit
-
-- **Website**: https://effective-agents.aigotowork.work/
-- **Repository**: https://github.com/aigotowork/effective-agents
-- **Brand Kit**: https://effective-agents.aigotowork.work/brand/
-- **Docs**: https://effective-agents.aigotowork.work/docs/
+# Effective Agents — Launch Copy Pack
 
 ## One-Liner
 
-- **ZH**: Effective Agents：OpenCode V2 效率守卫插件——用静态基线 + 4 类反模式分类 + KV Cache 友好的尾部熔断，让编码 Agent 停止挤牙膏、告别重复打补丁。
-- **EN**: Effective Agents: an OpenCode V2 efficiency guard plugin that eliminates fragmented micro-stepping and patch-retry loops with a static execution baseline, 4 anti-pattern classifiers, and KV-cache-safe tail circuit breakers.
+- **EN**: Stop micro-stepping. Effective Agents is a zero-dependency OpenCode V2 plugin that compresses fragmented coding agent turns into high-density parallel batches without breaking KV Prompt Cache.
+- **ZH**: 停止挤牙膏式单步试探。Effective Agents 是一款零依赖的 OpenCode V2 插件，通过静态执行基线、4 类运行时反模式分类器与尾部无损熔断，把碎片化微步压缩为高密度并行批次交付。
 
-## X / Twitter Thread Draft
+## One-Line Install
 
-1/ Coding agents waste half their turns reading 1 file at a time, tweaking 3 lines, and patching the same failing error in circles.
+```sh
+curl -fsSL [https://effective-agents.aigotowork.work/install.sh](https://effective-agents.aigotowork.work/install.sh) | sh
+```
 
-We built **Effective Agents** — a zero-dependency OpenCode V2 plugin that stops micro-stepping without breaking your KV prompt cache.
+## X / Twitter Thread (EN)
 
-https://effective-agents.aigotowork.work/
+1. Coding agents rarely waste turns because they lack intelligence. They waste turns because they fall into two loops: reading one file at a time, and patching around the same failing error.
+2. We built **Effective Agents** for OpenCode V2 — a zero-dependency 3-layer execution governor:
+   - Static baseline pinned in `event.system` (100% KV-cached)
+   - Runtime classifier for 4 anti-patterns (`serial-exploration`, `micro-patching`, `retry-loop`, `stalled-drift`)
+   - Ephemeral `messages-tail` circuit breakers (never mutates system prefix or session history)
+3. Real numbers:
+   - Parallel batch density: `1.50 → 6.25 tools/step` (**+316%**)
+   - 25-session replay trigger rate: `84.87% → 19.61%`
+   - KV Prompt Cache hit rate after tail intervention: **88.5%**
+4. Install in one command:
+   `curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh`
+   Site: https://effective-agents.aigotowork.work/
+   Repo: https://github.com/aigotowork/effective-agents
 
-2/ Naive "< 2k tokens = nag the model" rules fail badly in practice (87.7% false-positive rate on real sessions, especially with terse/caveman styles).
+## 中文社区宣发（掘金 / V2EX / 即刻）
 
-Effective Agents uses a 3-layer loop:
-• Static system baseline (100% KV-cached)
-• Runtime classifier for 4 anti-patterns (`serial-exploration`, `micro-patching`, `retry-loop`, `stalled-drift`)
-• Targeted `<system-reminder>` injected at `messages-tail` (preserving 88.5% KV cache hit rate)
+**标题**：做了个 OpenCode V2 效率守卫插件 Effective Agents：把编码 Agent 并行批密度从 1.50 拉到 6.25 tools/step（+316%），KV Cache 命中率保持 88.5%
 
-3/ Real numbers from local OpenCode sessions & 4-arm A/B benchmarks:
-• Batching density: 1.50 → 6.25 tools/step (+316%)
-• False-positive rate on 25 real sessions: 84.87% → 19.61%
-• Multi-file refactor steps: -25% (8 → 6)
+用编码 Agent 做中大型改动时，最烧 Token 和时间的往往不是模型笨，而是两种病态习惯：
+1. **挤牙膏式微步**：读一个文件、改两行、跑一次检查、循环十轮；
+2. **反复打补丁死循环**：测试一直挂，Agent 围着报错表象连打补丁，不退一步审视领域模型。
 
-MIT licensed, zero runtime deps, includes offline replay + live telemetry observer:
-https://github.com/aigotowork/effective-agents
+直接按 `< 2k Token` 报警在 25 条真实历史会话回放里误报率高达 **84.87%**，还会击穿 KV Prompt Cache。
 
-## Chinese Community Post (掘金 / V2EX / 即刻 / 公众号)
+所以我们做了 **Effective Agents**（MIT 开源，零外部依赖）：
+- **静态执行基线**：固定在 `event.system` 吃满前缀缓存；
+- **运行时分类器**：豁免 `>= 3` 并行批处理、识别隐式 shell 非零退出码，把误报率压到 **19.61%**；
+- **尾部无损熔断**：只在命中 4 类反模式时在 `messages` 尾部追加 80–150 token 的 `<system-reminder>`，实测触发后下一轮直接拉起 **9 个并行 write**，KV Cache 命中率 **88.5%**。
 
-**标题**：做了一个 OpenCode V2 插件 Effective Agents：实测把 Agent 并行批密度提升 316%，且不击穿 KV Cache
+一行安装：
+```sh
+curl -fsSL [https://effective-agents.aigotowork.work/install.sh](https://effective-agents.aigotowork.work/install.sh) | sh
+```
 
-**正文要点**：
-- 痛点：AI 编程助手经常陷入“读一个文件 → 改两行 → 跑一次测试 → 报错继续打补丁”的低效循环。
-- 避坑实测：回放 25 条真实会话发现，单纯按 `< 2k token` 报警误报率高达 84.87%，且向 `system` 动态塞提示会击穿 KV 缓存。
-- 解决方案：三层闭环（静态基线 + 4 类反模式分类器 + `messages-tail` 尾部靶向熔断），覆盖 `shell` 隐性非零退出、命令哈希防碰撞、多项目 location 隔离。
-- 真实数据：真实开发会话批密度从 `1.50` 升至 `6.25 tools/step`，单次 `micro-patching` 干预后下一轮直接转为 9 个并行 `write`（Cache 命中 88.5%）。
-- 开源地址：https://github.com/aigotowork/effective-agents ｜ 官网：https://effective-agents.aigotowork.work/
+官网与交互演示：https://effective-agents.aigotowork.work/
+GitHub：https://github.com/aigotowork/effective-agents

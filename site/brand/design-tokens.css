@@ -1,52 +1,108 @@
+/* Effective Agents — Swiss Execution Monolith Design Tokens */
+
+@font-face {
+  font-family: "Barlow Condensed";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("../fonts/barlow-condensed-700-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Barlow Condensed";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("../fonts/barlow-condensed-700-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Barlow Condensed";
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+  src: url("../fonts/barlow-condensed-800-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Barlow Condensed";
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+  src: url("../fonts/barlow-condensed-800-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Space Grotesk";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("../fonts/space-grotesk-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Space Grotesk";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("../fonts/space-grotesk-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../fonts/ibm-plex-mono-400-latin.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("../fonts/ibm-plex-mono-500-latin.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("../fonts/ibm-plex-mono-600-latin.woff2") format("woff2");
+}
+
 :root {
-  /* Effective Agents Design Tokens — Precision Telemetry Lab */
-  --ea-paper: #f6f5f1;
-  --ea-surface: #ffffff;
-  --ea-surface-subtle: #eeece6;
-  --ea-ink: #111315;
-  --ea-ink-soft: #4c535d;
-  --ea-line: #dedbd2;
-  --ea-line-strong: #c8c4b8;
-
-  --ea-emerald: #0d9468;
-  --ea-emerald-bright: #14b881;
-  --ea-emerald-tint: rgba(13, 148, 104, 0.1);
-
-  --ea-vermilion: #e84a27;
-  --ea-vermilion-tint: rgba(232, 74, 39, 0.1);
-
-  --ea-amber: #c97a16;
-  --ea-amber-tint: rgba(201, 122, 22, 0.12);
-
-  --ea-font-sans: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Segoe UI", sans-serif;
-  --ea-font-mono: "JetBrains Mono", "SF Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-
-  --ea-radius-sm: 6px;
-  --ea-radius-md: 12px;
-  --ea-radius-lg: 18px;
-  --ea-shadow-sm: 0 1px 2px rgba(17, 19, 21, 0.05);
-  --ea-shadow-md: 0 10px 30px rgba(17, 19, 21, 0.07);
+  --ea-ground: #f2ede2;
+  --ea-surface: #e8e1d1;
+  --ea-surface-elevated: #faf7f0;
+  --ea-ink: #0a0a09;
+  --ea-ink-muted: #423e37;
+  --ea-ink-faint: #59544a;
+  --ea-vermilion: #c22d14;
+  --ea-vermilion-on-dark: #ff6b4a;
+  --ea-vermilion-ink: #ffffff;
+  --ea-vermilion-tint: rgba(194, 45, 20, 0.1);
+  --ea-line: rgba(10, 10, 9, 0.18);
+  --ea-line-strong: #0a0a09;
+  --ea-code-bg: #11110f;
+  --ea-code-ink: #f2ede2;
+  --ea-font-display: "Barlow Condensed", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", sans-serif;
+  --ea-font-sans: "Space Grotesk", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", sans-serif;
+  --ea-font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
 }
 
 [data-theme="dark"] {
-  --ea-paper: #0c0e11;
-  --ea-surface: #14181e;
-  --ea-surface-subtle: #1a1f27;
-  --ea-ink: #f1f3f5;
-  --ea-ink-soft: #9aa4b2;
-  --ea-line: #262d38;
-  --ea-line-strong: #374151;
-
-  --ea-emerald: #14b881;
-  --ea-emerald-bright: #2dd49f;
-  --ea-emerald-tint: rgba(20, 184, 129, 0.14);
-
-  --ea-vermilion: #f25c38;
-  --ea-vermilion-tint: rgba(242, 92, 56, 0.14);
-
-  --ea-amber: #eab308;
-  --ea-amber-tint: rgba(234, 179, 8, 0.14);
-
-  --ea-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
-  --ea-shadow-md: 0 14px 36px rgba(0, 0, 0, 0.38);
+  --ea-ground: #0b0b0a;
+  --ea-surface: #141412;
+  --ea-surface-elevated: #1a1a17;
+  --ea-ink: #f2ede2;
+  --ea-ink-muted: #b5afa2;
+  --ea-ink-faint: #969083;
+  --ea-vermilion: #ff6b4a;
+  --ea-vermilion-on-dark: #ff6b4a;
+  --ea-vermilion-ink: #0b0b0a;
+  --ea-vermilion-tint: rgba(255, 107, 74, 0.16);
+  --ea-line: rgba(242, 237, 226, 0.18);
+  --ea-line-strong: #f2ede2;
+  --ea-code-bg: #151513;
+  --ea-code-ink: #f2ede2;
 }
