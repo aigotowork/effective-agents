@@ -3,13 +3,13 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Effective Agents — OpenCode V2 高密度批处理执行引擎</title>
+    <title>Effective Agents — 让 AI 编码 Agent 停止挤牙膏，高密度批量交付</title>
     <meta
       name="description"
-      content="OpenCode V2 效率守卫插件：通过静态执行基线、4 类运行时反模式分类器与 KV Cache 安全的尾部熔断，把碎片化微步压缩为高密度并行批次交付。"
+      content="OpenCode V2 效率引擎：不换模型、不破 KV Cache、不污染对话历史，把 AI 写代码的碎片化试探和报错死循环，压缩为高密度并行批次交付。"
     />
     <link rel="canonical" href="https://effective-agents.aigotowork.work/" />
-    <meta property="og:title" content="Effective Agents — OpenCode V2 高密度批处理执行引擎" />
+    <meta property="og:title" content="Effective Agents — 让 AI 编码 Agent 停止挤牙膏，高密度批量交付" />
     <meta
       property="og:description"
       content="Stop micro-stepping. High-density parallel batch execution and KV-cache-safe circuit breakers for AI coding agents."
@@ -30,16 +30,19 @@
     </script>
   </head>
   <body>
+    <div class="scroll-beam" id="scroll-beam" aria-hidden="true"></div>
+
     <header class="site-header">
       <div class="container header-inner">
         <a class="brand-link" href="./" aria-label="Effective Agents 首页">
-          <img class="brand-wordmark wordmark-dark" src="brand/wordmark-dark.svg" alt="Effective Agents" width="186" height="26" />
-          <img class="brand-wordmark wordmark-light" src="brand/wordmark-light.svg" alt="Effective Agents" width="186" height="26" />
+          <img class="brand-wordmark wordmark-dark" src="brand/wordmark-dark.svg" alt="Effective Agents" width="186" height="25" />
+          <img class="brand-wordmark wordmark-light" src="brand/wordmark-light.svg" alt="Effective Agents" width="186" height="25" />
         </a>
         <nav class="nav-links" aria-label="主导航">
-          <a href="#pipeline">三层管线</a>
-          <a href="#patterns">反模式熔断</a>
-          <a href="#benchmarks">实测数据</a>
+          <a href="#why">为什么慢</a>
+          <a href="#architecture">工作原理</a>
+          <a href="#patterns">4 种熔断</a>
+          <a href="#benchmarks">真实数据</a>
           <a href="docs/">安装文档</a>
           <a href="brand/">品牌套件</a>
         </nav>
@@ -59,105 +62,121 @@
     </header>
 
     <main>
-      <section class="hero" aria-label="产品概览与实时遥测台">
-        <div class="container hero-grid">
-          <div>
+      <!-- Hero with Prism Optical Backdrop & Focused 1020px Center Stage -->
+      <section class="hero" aria-label="产品价值与实时执行剧场">
+        <div class="hero-backdrop" aria-hidden="true">
+          <img class="hero-aura-img" src="assets/hero-aura.jpg" alt="" width="1440" height="810" decoding="async" />
+          <div class="hero-vignette"></div>
+        </div>
+
+        <div class="container hero-inner">
+          <div class="hero-intro">
             <div class="hero-meta">
               <span class="pulse-dot" aria-hidden="true"></span>
-              <span>OpenCode V2 Plugin · v0.4.0 · MIT</span>
+              <span>OpenCode V2 插件 · v0.5.0 · 零依赖 · MIT 开源</span>
             </div>
-            <h1 class="hero-title">停止挤牙膏式试探，<br />让 Agent 高密度批量交付。</h1>
+            <h1 class="hero-title">
+              别让 AI 写代码像挤牙膏，<br />
+              <span class="accent-grad">把 10 轮试探压成 4 轮并行交付</span>
+            </h1>
             <p class="hero-lead">
-              通过静态执行基线前置并行纪律，实时监测 Token 吞吐、工具批密度与隐式 shell 失败，在出现碎片化探查或打补丁死循环时从消息尾部无损熔断——不击穿 KV Prompt Cache，不污染会话历史。
+              写代码最耗时的，往往不是模型不够聪明，而是它习惯「读一个文件停一下、改两行跑一次、报错了还死磕同一行」。
+              Effective Agents 装在 OpenCode 里：不换模型、不破缓存，直接帮 Agent 养成批量读写习惯，卡死时自动踩刹车。
             </p>
 
             <div class="install-box">
               <div class="install-bar-head">
                 <div class="install-tabs" role="tablist" aria-label="安装方式">
-                  <button class="install-tab" role="tab" type="button" aria-selected="true" data-install="curl">curl</button>
+                  <button class="install-tab" role="tab" type="button" aria-selected="true" data-install="curl">一行脚本</button>
                   <button class="install-tab" role="tab" type="button" aria-selected="false" data-install="npx">npx</button>
-                  <button class="install-tab" role="tab" type="button" aria-selected="false" data-install="project">project</button>
+                  <button class="install-tab" role="tab" type="button" aria-selected="false" data-install="project">仅当前项目</button>
                 </div>
-                <span class="install-hint">Node.js 20+ · 自动热加载</span>
+                <span class="install-hint">Node.js 20+ · 5 秒装好自动热加载</span>
               </div>
               <div class="install-bar-body">
                 <div class="install-cmd">
                   <span class="sigil">$</span>
                   <code id="install-code">curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh</code>
                 </div>
-                <button id="install-copy" class="copy-btn" type="button">COPY</button>
+                <button id="install-copy" class="copy-btn" type="button">复制命令</button>
               </div>
             </div>
 
             <div class="hero-metrics">
               <div class="hero-metric">
-                <strong class="is-emerald">+316%</strong>
-                <span>并行批密度提升</span>
+                <strong class="is-emerald" data-count="+316%">+316%</strong>
+                <span>单步并行干活密度</span>
               </div>
               <div class="hero-metric">
-                <strong>88.5%</strong>
-                <span>KV Cache 命中率</span>
+                <strong class="is-cyan" data-count="88.5%">88.5%</strong>
+                <span>KV 缓存稳稳命中</span>
               </div>
               <div class="hero-metric">
-                <strong>19.6%</strong>
-                <span>回放标定触发率</span>
+                <strong data-count="19.6%">19.6%</strong>
+                <span>精准介入不乱打扰</span>
               </div>
               <div class="hero-metric">
-                <strong>0 deps</strong>
-                <span>纯标准库实现</span>
+                <strong>0 依赖</strong>
+                <span>纯标准库 · 随时卸载</span>
               </div>
             </div>
           </div>
 
-          <!-- Interactive Telemetry Workbench -->
-          <div class="workbench" aria-label="交互式执行遥测台">
-            <div class="wb-header">
-              <div class="wb-title">
+          <!-- Live Execution Replay Theater -->
+          <div class="spotlight-card" aria-label="同一任务执行对比剧场">
+            <div class="theater-header">
+              <div class="theater-left">
                 <span class="wb-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-                <span>TELEMETRY WORKBENCH · LIVE TRACE</span>
+                <div class="scenario-switch" role="tablist" aria-label="切换真实开发场景">
+                  <button class="scenario-btn" role="tab" type="button" aria-selected="true" data-scenario="refactor">场景 1：多文件重构</button>
+                  <button class="scenario-btn" role="tab" type="button" aria-selected="false" data-scenario="loop">场景 2：报错死循环抢救</button>
+                </div>
               </div>
-              <div class="mode-switch" role="group" aria-label="切换模式对比">
-                <button class="mode-btn" type="button" data-mode="unfiltered" aria-pressed="false">无守卫</button>
-                <button class="mode-btn" type="button" data-mode="governed" aria-pressed="true">Effective Agents</button>
+              <div class="theater-controls">
+                <div class="mode-switch" role="group" aria-label="切换对比模式">
+                  <button class="mode-btn" type="button" data-mode="unfiltered" aria-pressed="false">普通 Agent</button>
+                  <button class="mode-btn" type="button" data-mode="governed" aria-pressed="true">开启 Effective Agents</button>
+                </div>
+                <button id="replay-btn" class="replay-btn" type="button">▶ 重播</button>
               </div>
             </div>
-            <div class="wb-body">
-              <div class="wb-panel">
+
+            <div class="theater-body">
+              <div class="theater-col">
                 <div class="wb-panel-head">
-                  <span>Parallel Tool Batches</span>
-                  <span id="wb-density" class="val">6.25 tools/step · 75% batched</span>
+                  <span>每一步并行执行的工具格（1 格 = 1 次工具调用）</span>
+                  <span id="wb-density" class="val">6.25 工具/步 · 75% 批处理</span>
                 </div>
                 <div id="led-matrix" class="led-matrix"></div>
+                <div class="led-legend">
+                  <span class="legend-item"><i class="legend-dot is-read"></i>并行读上下文</span>
+                  <span class="legend-item"><i class="legend-dot is-write"></i>批量写代码</span>
+                  <span class="legend-item"><i class="legend-dot is-break"></i>验证 / 触发熔断</span>
+                </div>
+                <p id="theater-verdict" class="theater-verdict"></p>
               </div>
 
-              <div class="wb-panel">
+              <div class="theater-col">
                 <div class="wb-panel-head">
-                  <span>Token Throughput &amp; Prefix Cache</span>
-                  <span id="wb-throughput-meta">Batch ID: 0xAF24 · 23.6k out peak</span>
+                  <span>有效产出吞吐 vs 前缀缓存命中</span>
+                  <span id="wb-throughput-meta" class="mono">4 步完成 · 峰值 23.6k out</span>
                 </div>
                 <div class="chart-wrap">
-                  <canvas id="throughput-canvas" aria-label="吞吐量曲线"></canvas>
+                  <canvas id="throughput-canvas" aria-label="吞吐量与缓存对比曲线"></canvas>
                 </div>
-              </div>
-
-              <div class="wb-meters">
-                <div class="meter-box is-emerald">
-                  <div>
-                    <div class="meter-label">KV-CACHE HIT</div>
-                    <div id="meter-kv" class="meter-value">88.5%</div>
+                <div class="wb-meters">
+                  <div class="meter-box is-emerald">
+                    <div>
+                      <div class="meter-label">KV 前缀缓存命中</div>
+                      <div id="meter-kv" class="meter-value">88.5%</div>
+                    </div>
                   </div>
-                  <svg class="meter-wave" viewBox="0 0 68 28" fill="none" aria-hidden="true">
-                    <path d="M2 15H14L19 6L24 22L29 11L34 15H46L51 4L56 23L61 15H66" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="color:var(--ea-emerald)"/>
-                  </svg>
-                </div>
-                <div class="meter-box is-amber">
-                  <div>
-                    <div class="meter-label">CIRCUIT BREAKER</div>
-                    <div id="meter-breaker" class="meter-value">CONVERGED</div>
+                  <div class="meter-box is-amber">
+                    <div>
+                      <div class="meter-label">熔断与收敛状态</div>
+                      <div id="meter-breaker" class="meter-value">一次收敛</div>
+                    </div>
                   </div>
-                  <svg class="meter-wave" viewBox="0 0 68 28" fill="none" aria-hidden="true">
-                    <path d="M2 14H15L20 5L25 23L31 8L36 19L41 14H50L55 9L60 17L66 14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="color:var(--ea-amber)"/>
-                  </svg>
                 </div>
               </div>
             </div>
@@ -165,30 +184,162 @@
         </div>
       </section>
 
-      <section id="pipeline" class="section">
+      <!-- Section 1: Why Agents Waste Time & Why Naive Rules Backfire -->
+      <section id="why" class="section">
         <div class="container">
-          <div class="section-head">
-            <h2 class="section-title">三层执行治理管线</h2>
+          <div class="section-head reveal">
+            <h2 class="section-title">为什么你盯着 AI 跑了十分钟，代码却没改几行？</h2>
             <p class="section-desc">
-              单纯按 <code>&lt; 2k Token</code> 报警会在真实会话中产生 84.9% 误报，还会击穿前缀缓存。点击下方各阶段查看 OpenCode V2 钩子边界与实际契约。
+              大模型每次往返都要把整个对话历史重新算一遍。真正拖慢速度和烧掉账单的，是这两种最常见的坏习惯：
             </p>
           </div>
-          <div class="pipeline-shell">
-            <div class="pipeline-rail" role="tablist" aria-label="三层治理阶段">
+
+          <div class="pain-grid reveal">
+            <article class="spotlight-card pain-card">
+              <div class="pain-card-inner">
+                <span class="pain-tag">病灶 1 · 挤牙膏式微步</span>
+                <h3>读一个文件停一下，改两行就跑一次命令</h3>
+                <p>
+                  明明 7 个相关文件可以一轮并行读完，普通 Agent 偏要分 7 轮慢慢翻。每多 1 轮，几十万 Token 的上下文就要重传一遍，既慢又容易忘掉全局结构。
+                </p>
+                <div class="step-strip">
+                  <span class="step-chip">读 A</span><span>→</span>
+                  <span class="step-chip">读 B</span><span>→</span>
+                  <span class="step-chip">改 2 行</span><span>→</span>
+                  <span class="step-chip is-bad">跑失败</span><span>→</span>
+                  <span class="step-chip">再读 C...</span>
+                </div>
+              </div>
+            </article>
+
+            <article class="spotlight-card pain-card">
+              <div class="pain-card-inner">
+                <span class="pain-tag">病灶 2 · 局部打补丁死循环</span>
+                <h3>底层设计已经错了，还围着同一行报错反复修</h3>
+                <p>
+                  接口契约或数据结构不对时，Agent 往往会陷入「改一下 → 报错 → 再打个补丁 → 继续报错」的盲目试错，把你宝贵的时间和额度白白耗干。
+                </p>
+                <div class="step-strip">
+                  <span class="step-chip">修第 42 行</span><span>→</span>
+                  <span class="step-chip is-bad">测试挂</span><span>→</span>
+                  <span class="step-chip">加 if 补丁</span><span>→</span>
+                  <span class="step-chip is-bad">又挂</span><span>→</span>
+                  <span class="step-chip is-bad">继续死磕...</span>
+                </div>
+              </div>
+            </article>
+          </div>
+
+          <div class="spotlight-card naive-callout reveal">
+            <div class="naive-callout-copy">
+              <h3>那我自己写条规则「每轮少于 2000 字就提醒 AI」行不行？</h3>
+              <p>
+                我们拿 25 条真实历史会话跑了回放：这种粗暴规则几乎步步误报，还会因为不断改写系统提示词把大模型最省钱的 KV Prompt Cache 直接打穿，甚至逼着 AI 为了凑字数开始写废话。
+              </p>
+            </div>
+            <div class="naive-stats">
+              <div class="naive-stat">
+                <strong>84.9%</strong>
+                <span>粗暴规则误报率</span>
+              </div>
+              <div class="naive-stat">
+                <strong>-8 pt</strong>
+                <span>动态改 System 掉缓存</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 2: Visual Architecture + 3-Layer Pipeline -->
+      <section id="architecture" class="section">
+        <div class="container">
+          <div class="section-head reveal">
+            <h2 class="section-title">三层闭环：提前定规矩、看准再出手、不碰缓存前缀</h2>
+            <p class="section-desc">
+              不用改写你的工作流，Effective Agents 在 OpenCode V2 生命周期的三个关键节点默默配合，把「提速」和「省钱」同时做到。
+            </p>
+          </div>
+
+          <!-- Animated SVG Principle Diagram -->
+          <div class="spotlight-card arch-diagram-card reveal">
+            <div class="arch-diagram-head">
+              <h3>为什么提速的同时，KV Prompt Cache 依然稳在 88.5%？</h3>
+              <span>STATIC PREFIX + EPHEMERAL TAIL · ZERO HISTORY POLLUTION</span>
+            </div>
+            <svg class="arch-svg" viewBox="0 0 960 220" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="三层治理与 KV Cache 保护原理图">
+              <defs>
+                <linearGradient id="g-emerald" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stop-color="#22D399" stop-opacity="0.22" />
+                  <stop offset="100%" stop-color="#22D399" stop-opacity="0.04" />
+                </linearGradient>
+                <linearGradient id="g-cyan" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stop-color="#6CB4FF" stop-opacity="0.22" />
+                  <stop offset="100%" stop-color="#6CB4FF" stop-opacity="0.04" />
+                </linearGradient>
+                <linearGradient id="g-amber" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stop-color="#FF7A4D" stop-opacity="0.24" />
+                  <stop offset="100%" stop-color="#FF7A4D" stop-opacity="0.05" />
+                </linearGradient>
+              </defs>
+
+              <!-- Node 1: Static Baseline -->
+              <rect x="12" y="24" width="276" height="172" rx="12" fill="url(#g-emerald)" stroke="#22D399" stroke-opacity="0.45" />
+              <text x="30" y="52" fill="#22D399" font-family="'JetBrains Mono', monospace" font-size="12" font-weight="600">01 · 固定系统前缀 (event.system)</text>
+              <text x="30" y="82" fill="currentColor" font-size="16" font-weight="700">静态执行基线</text>
+              <text x="30" y="108" fill="#9AA4B2" font-size="13">跨轮次一字不变，100% 命中</text>
+              <text x="30" y="128" fill="#9AA4B2" font-size="13">KV Prompt Cache。从第 1 步就</text>
+              <text x="30" y="148" fill="#9AA4B2" font-size="13">建立「并行读 → 批量写」习惯。</text>
+              <rect x="30" y="162" width="176" height="22" rx="5" fill="#22D399" fill-opacity="0.14" />
+              <text x="40" y="177" fill="#22D399" font-family="'JetBrains Mono', monospace" font-size="12">KV CACHE HIT: 100% 锁定</text>
+
+              <!-- Arrow 1 -> 2 -->
+              <path d="M292 110 H336" stroke="#22D399" stroke-width="2" class="flow-dash" />
+              <polygon points="336,105 344,110 336,115" fill="#22D399" />
+
+              <!-- Node 2: Runtime Classifier -->
+              <rect x="346" y="24" width="276" height="172" rx="12" fill="url(#g-cyan)" stroke="#6CB4FF" stroke-opacity="0.45" />
+              <text x="364" y="52" fill="#6CB4FF" font-family="'JetBrains Mono', monospace" font-size="12" font-weight="600">02 · 实时雷达 (session.step.ended)</text>
+              <text x="364" y="82" fill="currentColor" font-size="16" font-weight="700">反模式分类与豁免</text>
+              <text x="364" y="108" fill="#9AA4B2" font-size="13">≥3 个并行工具步直接放行；</text>
+              <text x="364" y="128" fill="#9AA4B2" font-size="13">小任务首步放行；精准抓出隐式</text>
+              <text x="364" y="148" fill="#9AA4B2" font-size="13">shell 报错与同文件反复返工。</text>
+              <rect x="364" y="162" width="188" height="22" rx="5" fill="#6CB4FF" fill-opacity="0.14" />
+              <text x="374" y="177" fill="#6CB4FF" font-family="'JetBrains Mono', monospace" font-size="12">触发率: 84.9% → 19.6%</text>
+
+              <!-- Arrow 2 -> 3 -->
+              <path d="M626 110 H670" stroke="#FF7A4D" stroke-width="2" class="flow-dash" />
+              <polygon points="670,105 678,110 670,115" fill="#FF7A4D" />
+
+              <!-- Node 3: Ephemeral Tail Breaker -->
+              <rect x="680" y="24" width="268" height="172" rx="12" fill="url(#g-amber)" stroke="#FF7A4D" stroke-opacity="0.48" />
+              <text x="698" y="52" fill="#FF7A4D" font-family="'JetBrains Mono', monospace" font-size="12" font-weight="600">03 · 尾部熔断 (messages[tail])</text>
+              <text x="698" y="82" fill="currentColor" font-size="16" font-weight="700">发完即焚的靶向纠偏</text>
+              <text x="698" y="108" fill="#9AA4B2" font-size="13">只在真卡壳时，往请求末尾临</text>
+              <text x="698" y="128" fill="#9AA4B2" font-size="13">时塞一句 80–150 字短提醒。</text>
+              <text x="698" y="148" fill="#9AA4B2" font-size="13">不碰前缀缓存，不写进历史记录。</text>
+              <rect x="698" y="162" width="186" height="22" rx="5" fill="#FF7A4D" fill-opacity="0.16" />
+              <text x="708" y="177" fill="#FF7A4D" font-family="'JetBrains Mono', monospace" font-size="12">仅当次生效 · 零历史污染</text>
+            </svg>
+          </div>
+
+          <!-- Interactive 3-Stage Code & Contract Explorer -->
+          <div class="spotlight-card reveal">
+            <div class="pipeline-rail" role="tablist" aria-label="三层治理阶段详情">
               <button class="pipe-stage" role="tab" type="button" aria-selected="true" data-stage="baseline">
-                <div class="pipe-top"><span>STAGE 01</span><span class="pipe-hook">event.system</span></div>
+                <div class="pipe-top"><span>第一层 · 事前定纪律</span><span class="pipe-hook">event.system</span></div>
                 <h3>静态执行基线</h3>
-                <p>固定挂载于系统前缀，100% 命中 KV Cache，从第 1 步确立批量读写纪律。</p>
+                <p>告诉 Agent 什么时候该 1 步搞定、什么时候该三段式批处理，大部分任务根本用不着事中拦截。</p>
               </button>
               <button class="pipe-stage" role="tab" type="button" aria-selected="false" data-stage="classifier">
-                <div class="pipe-top"><span>STAGE 02</span><span class="pipe-hook">session.step.ended</span></div>
-                <h3>运行时反模式分类器</h3>
-                <p>豁免 &ge;3 并行工具步，追踪隐式 shell 非零退出码与全命令 SHA-1 哈希。</p>
+                <div class="pipe-top"><span>第二层 · 事中看指标</span><span class="pipe-hook">session.step.ended</span></div>
+                <h3>运行时反模式雷达</h3>
+                <p>看懂工具并行度、shell 非零退出码与全命令 SHA-1 哈希，只抓真卡壳，绝不误伤正常收尾。</p>
               </button>
               <button class="pipe-stage" role="tab" type="button" aria-selected="false" data-stage="breaker">
-                <div class="pipe-top"><span>STAGE 03</span><span class="pipe-hook">event.messages[tail]</span></div>
-                <h3>尾部无损熔断器</h3>
-                <p>仅在命中时临时追加 80–150 token 指令，不落盘、不修改历史消息。</p>
+                <div class="pipe-top"><span>第三层 · 尾部踩刹车</span><span class="pipe-hook">event.messages[tail]</span></div>
+                <h3>无损尾部熔断器</h3>
+                <p>触发后带 2 步冷却期，避免反复唠叨；内置反注水护栏，防止 AI 为了过关写长篇废话。</p>
               </button>
             </div>
             <div class="pipeline-detail" id="pipeline-detail">
@@ -199,126 +350,127 @@
         </div>
       </section>
 
+      <!-- Section 3: 4 Targeted Anti-Patterns -->
       <section id="patterns" class="section">
         <div class="container">
-          <div class="section-head">
-            <h2 class="section-title">四类反模式靶向熔断</h2>
+          <div class="section-head reveal">
+            <h2 class="section-title">识别 4 种常见卡壳病灶，给出完全不同的纠偏指令</h2>
             <p class="section-desc">
-              针对不同低效病态输出差异化纠偏指令，内置反注水、反过度设计与止损退出约束。
+              点击左侧任意病灶，查看触发条件以及插件实际发给 Agent 的短提醒全文（绝不是空洞说教）。
             </p>
           </div>
-          <div class="inspector-shell">
-            <div class="pattern-list" role="tablist" aria-label="反模式列表">
+
+          <div class="spotlight-card inspector-shell reveal">
+            <div class="pattern-list" role="tablist" aria-label="四种反模式病灶">
               <button class="pattern-row" role="tab" type="button" aria-selected="true" data-pattern="serial-exploration">
                 <span class="sev-pill">L1</span>
                 <div>
-                  <h3>serial-exploration</h3>
-                  <p>连续低吞吐只读探查，逐个翻文件或零散搜索</p>
+                  <h3>逐个翻文件 <code>serial-exploration</code></h3>
+                  <p>像查字典一样每轮只读一个文件，迟迟不下手写代码</p>
                 </div>
                 <span class="pattern-caret">&rarr;</span>
               </button>
               <button class="pattern-row" role="tab" type="button" aria-selected="false" data-pattern="micro-patching">
                 <span class="sev-pill">L1</span>
                 <div>
-                  <h3>micro-patching</h3>
-                  <p>碎片化读写微步：改两行、跑一次、再读一行</p>
+                  <h3>改两行跑一次 <code>micro-patching</code></h3>
+                  <p>刚改一点就试跑，跑完再改一点，把上下文来回重传</p>
                 </div>
                 <span class="pattern-caret">&rarr;</span>
               </button>
               <button class="pattern-row" role="tab" type="button" aria-selected="false" data-pattern="retry-loop">
                 <span class="sev-pill is-l2">L2</span>
                 <div>
-                  <h3>retry-loop</h3>
-                  <p>同类失败或同目标反复打补丁（不受 2k Token 豁免）</p>
+                  <h3>报错死循环 <code>retry-loop</code></h3>
+                  <p>同一个命令连续报错，或反复改同一个文件 3 次仍不通过</p>
                 </div>
                 <span class="pattern-caret">&rarr;</span>
               </button>
               <button class="pattern-row" role="tab" type="button" aria-selected="false" data-pattern="stalled-drift">
                 <span class="sev-pill is-l2">L2</span>
                 <div>
-                  <h3>stalled-drift</h3>
-                  <p>连续 4 步以上低效漂移仍未收敛到核心交付</p>
+                  <h3>原地打转不收敛 <code>stalled-drift</code></h3>
+                  <p>连续 4 步以上没有实质推进，也未完成核心交付</p>
                 </div>
                 <span class="pattern-caret">&rarr;</span>
               </button>
             </div>
+
             <div class="inspector-console" aria-live="polite">
               <div>
                 <div class="console-head">
                   <span id="console-id">PATTERN · serial-exploration</span>
-                  <span id="console-level" class="badge">LEVEL 1 · BATCH REPLAN</span>
+                  <span id="console-level" class="badge">L1 · 批量重规划</span>
                 </div>
                 <p id="console-rule" class="console-rule"></p>
                 <pre id="console-payload" class="console-payload"></pre>
               </div>
               <div class="console-foot">
-                <span>TARGET: event.messages[tail]</span>
-                <span>PERSISTENCE: EPHEMERAL</span>
+                <span>注入位置: event.messages[tail]</span>
+                <span>持久化: 否（仅当次请求生效）</span>
               </div>
             </div>
           </div>
         </div>
       </section>
 
+      <!-- Section 4: Real Benchmarks -->
       <section id="benchmarks" class="section">
         <div class="container">
-          <div class="section-head">
-            <h2 class="section-title">真实会话回放与四臂实测</h2>
+          <div class="section-head reveal">
+            <h2 class="section-title">25 条真实历史会话回放 + 真实大模型四臂 A/B 实测</h2>
             <p class="section-desc">
-              所有数据均可在本机通过 <code>effective-agents replay --compare</code> 与 <code>npm run eval:ab</code> 复现。
+              不靠拍脑袋感觉，所有数字都可以在你本机通过 <code>effective-agents replay --compare</code> 和 <code>npm run eval:ab</code> 一键复现。
             </p>
           </div>
-          <div class="bench-grid">
-            <div class="table-shell">
+
+          <div class="bench-grid reveal">
+            <div class="spotlight-card">
               <div class="table-bar">
-                <span>25-SESSION OFFLINE REPLAY</span>
-                <span>357 REAL TOOL STEPS</span>
+                <span>25 条真实历史会话离线回放</span>
+                <span>共 357 个工具执行步</span>
               </div>
               <div class="data-table-wrap">
                 <table class="data-table">
                   <thead>
                     <tr>
-                      <th>Policy Profile</th>
-                      <th class="num">Exempt</th>
+                      <th>策略配置</th>
+                      <th class="num">并行豁免</th>
                       <th class="num">L1 / L2</th>
-                      <th class="num">Cooldown</th>
-                      <th>Trigger Rate</th>
+                      <th>实际触发率</th>
                     </tr>
                   </thead>
                   <tbody>
                     <tr>
-                      <td class="mono">naive_either_no_batch</td>
-                      <td class="num mono">0</td>
+                      <td>朴素规则（单看 &lt;2k 字）</td>
+                      <td class="num mono">0 步</td>
                       <td class="num mono">72 / 231</td>
-                      <td class="num mono">0</td>
                       <td>
                         <div class="meter-inline">
                           <div class="meter-track"><div class="meter-fill is-amber" style="width:84.87%"></div></div>
-                          <span class="mono">84.87%</span>
+                          <span class="mono">84.9%</span>
                         </div>
                       </td>
                     </tr>
                     <tr class="is-active">
-                      <td class="mono">default_calibrated</td>
-                      <td class="num mono">63</td>
+                      <td><strong>默认校准策略（推荐）</strong></td>
+                      <td class="num mono">63 步</td>
                       <td class="num mono">47 / 23</td>
-                      <td class="num mono">51</td>
                       <td>
                         <div class="meter-inline">
                           <div class="meter-track"><div class="meter-fill is-emerald" style="width:19.61%"></div></div>
-                          <span class="mono">19.61%</span>
+                          <span class="mono">19.6%</span>
                         </div>
                       </td>
                     </tr>
                     <tr>
-                      <td class="mono">strict_3_steps</td>
-                      <td class="num mono">63</td>
+                      <td>严格模式（连续 3 步触发）</td>
+                      <td class="num mono">63 步</td>
                       <td class="num mono">31 / 16</td>
-                      <td class="num mono">28</td>
                       <td>
                         <div class="meter-inline">
                           <div class="meter-track"><div class="meter-fill" style="width:13.17%"></div></div>
-                          <span class="mono">13.17%</span>
+                          <span class="mono">13.2%</span>
                         </div>
                       </td>
                     </tr>
@@ -327,23 +479,23 @@
               </div>
             </div>
 
-            <div class="ab-panel">
+            <div class="spotlight-card">
               <div class="table-bar">
-                <span>LIVE &amp; 4-ARM A/B DELTA</span>
-                <span>VERIFIED</span>
+                <span>真实工程任务收益</span>
+                <span>已验证</span>
               </div>
               <div class="ab-rows">
                 <div class="ab-item">
-                  <div class="ab-item-head"><span>真实重构会话批密度</span><strong>1.50 &rarr; 6.25 / step</strong></div>
-                  <p class="ab-note">0 次事中拦截即自发达成 7读 → 7读 → 13写 → 17写 → 1验证（+316%）。</p>
+                  <div class="ab-item-head"><span>并行批处理密度</span><strong>1.50 &rarr; 6.25 工具/步</strong></div>
+                  <p class="ab-note">0 次中途打断，Agent 自发完成「7 读 → 7 读 → 13 写 → 17 写 → 1 验证」，提速 +316%。</p>
                 </div>
                 <div class="ab-item">
-                  <div class="ab-item-head"><span>熔断后下一轮收敛</span><strong>9 parallel writes</strong></div>
-                  <p class="ab-note">平台重构命中 micro-patching 后，下一轮单步输出 23.6k token，KV 命中 88.5%。</p>
+                  <div class="ab-item-head"><span>触发熔断后的下一轮</span><strong>单步 9 个并行写入</strong></div>
+                  <p class="ab-note">平台重构命中 <code>micro-patching</code> 后，下一轮立刻一次性写出 9 个文件（23.6k Token），KV 缓存稳在 88.5%。</p>
                 </div>
                 <div class="ab-item">
-                  <div class="ab-item-head"><span>T1 多文件重构 A/B</span><strong>-25% steps · +77% density</strong></div>
-                  <p class="ab-note">full 组 6 步完成（对照组 8 步），KV Cache 命中率 86.8% vs 77.1%。</p>
+                  <div class="ab-item-head"><span>多文件重构 A/B 对比</span><strong>步数 -25% · 缓存 +9.7pt</strong></div>
+                  <p class="ab-note">完整治理组 6 步交付（对照组 8 步），且 KV Cache 命中率高达 86.8%（对照组 77.1%）。</p>
                 </div>
               </div>
             </div>
@@ -351,21 +503,76 @@
         </div>
       </section>
 
+      <!-- Section 5: Answering Developer Concerns Directly -->
       <section class="section">
         <div class="container">
-          <div class="section-head">
-            <h2 class="section-title">零门槛接入与日常诊断</h2>
+          <div class="section-head reveal">
+            <h2 class="section-title">装之前，你最可能担心的 4 件事</h2>
+          </div>
+          <div class="guarantee-grid reveal">
+            <article class="spotlight-card guarantee-card">
+              <div class="guarantee-inner">
+                <h3 class="guarantee-q">我只是改一行小 bug，会被强行拆成 10 步吗？</h3>
+                <p class="guarantee-a">
+                  不会。静态基线第一条就明确规定「小改动与简单问答 1–2 步直达」，而且冷启动首步与无工具正常收尾步天然豁免，绝不画蛇添足。
+                </p>
+              </div>
+            </article>
+            <article class="spotlight-card guarantee-card">
+              <div class="guarantee-inner">
+                <h3 class="guarantee-q">提醒消息会把我的聊天记录弄得很乱吗？</h3>
+                <p class="guarantee-a">
+                  不会。熔断提示只在发往大模型的瞬间临时附加在 <code>event.messages</code> 末尾，绝不写入 OpenCode 的本地持久化会话历史。
+                </p>
+              </div>
+            </article>
+            <article class="spotlight-card guarantee-card">
+              <div class="guarantee-inner">
+                <h3 class="guarantee-q">会不会逼着 AI 为了凑字数开始写废话？</h3>
+                <p class="guarantee-a">
+                  不会。每条纠偏模板都内置反注水护栏，且只要单步并行调用 ≥3 个工具就直接豁免——即使你开启了 <code>caveman</code> 极简回复模式也能完美共存。
+                </p>
+              </div>
+            </article>
+            <article class="spotlight-card guarantee-card">
+              <div class="guarantee-inner">
+                <h3 class="guarantee-q">想先观察效果，或者不用了怎么卸载？</h3>
+                <p class="guarantee-a">
+                  在 OpenCode 对话里发一句 <code>/effective-agents shadow</code> 即可切到只记录不干预的影子模式；卸载只需一行命令，零残留文件。
+                </p>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 6: CLI & Quick Start CTA -->
+      <section class="section">
+        <div class="container">
+          <div class="section-head reveal">
+            <h2 class="section-title">一行命令装好，在对话里随时掌控开关</h2>
             <p class="section-desc">
-              内置零依赖 <code>effective-agents</code> CLI 与 OpenCode 对话内斜杠命令，安装、诊断与观测一步到位。
+              内置零依赖 <code>effective-agents</code> CLI 与 OpenCode 对话内斜杠命令，无需手改任何 JSON 配置。
             </p>
           </div>
-          <div class="cli-shell">
-            <div class="cli-tabs" role="tablist" aria-label="CLI 示例">
-              <button class="cli-tab" role="tab" type="button" aria-selected="true" data-cli="install">01 · One-Line Install</button>
-              <button class="cli-tab" role="tab" type="button" aria-selected="false" data-cli="doctor">02 · Doctor &amp; Status</button>
-              <button class="cli-tab" role="tab" type="button" aria-selected="false" data-cli="slash">03 · Slash Controls</button>
+          <div class="spotlight-card reveal">
+            <div class="cli-tabs" role="tablist" aria-label="CLI 使用示例">
+              <button class="cli-tab" role="tab" type="button" aria-selected="true" data-cli="install">01 · 一行安装</button>
+              <button class="cli-tab" role="tab" type="button" aria-selected="false" data-cli="doctor">02 · 健康自检</button>
+              <button class="cli-tab" role="tab" type="button" aria-selected="false" data-cli="slash">03 · 对话内随时切换</button>
             </div>
             <pre id="cli-output" class="cli-output"></pre>
+          </div>
+
+          <div class="spotlight-card cta-banner reveal">
+            <div class="cta-copy">
+              <h3>现在就让你的 OpenCode 跑出 3 倍执行密度</h3>
+              <p>纯 Node.js 标准库实现，5 秒安装自动热加载，随时可切影子模式或一键卸载。</p>
+            </div>
+            <div class="cta-actions">
+              <button id="cta-copy" class="btn btn-primary" type="button">复制一键安装命令</button>
+              <a class="btn" href="docs/">阅读完整文档</a>
+            </div>
           </div>
         </div>
       </section>
@@ -373,10 +580,10 @@
 
     <footer class="site-footer">
       <div class="container footer-inner">
-        <span>EFFECTIVE AGENTS v0.4.0 · MIT LICENSE · © 2026 AIGOTOWORK</span>
+        <span>EFFECTIVE AGENTS v0.5.0 · MIT LICENSE · © 2026 AIGOTOWORK</span>
         <div class="footer-links">
-          <a href="docs/">Docs</a>
-          <a href="brand/">Brand Kit</a>
+          <a href="docs/">安装文档</a>
+          <a href="brand/">品牌套件</a>
           <a href="install.sh">install.sh</a>
           <a href="https://github.com/aigotowork/effective-agents" target="_blank" rel="noopener noreferrer">GitHub</a>
         </div>
