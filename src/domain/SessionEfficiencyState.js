@@ -43,6 +43,14 @@ export class SessionEfficiencyState {
      * @type {Map<string, { agent: string, toolNames: string[], targets: string[], failedCount: number, callNames: Map<string, string> }>}
      */
     this.inFlightSteps = new Map();
+
+    /**
+     * Message IDs already in-flight when an intervention was consumed.
+     * When their delayed `session.step.ended` arrives on the async event bus,
+     * they must not consume post-intervention cooldown or trigger a duplicate alert.
+     * @type {Set<string>}
+     */
+    this.preInterventionMessageIDs = new Set();
   }
 
   /**
@@ -115,6 +123,7 @@ export class SessionEfficiencyState {
   completeStep(stepPayload, policy) {
     const bucket = this.inFlightSteps.get(stepPayload.messageID);
     this.inFlightSteps.delete(stepPayload.messageID);
+    const preIntervention = this.preInterventionMessageIDs.delete(stepPayload.messageID);
 
     const step = StepMetrics.fromStepData({
       messageID: stepPayload.messageID,
@@ -145,7 +154,34 @@ export class SessionEfficiencyState {
         this.lastInterventionLevel = INTERVENTION_LEVELS.NONE;
         this.pendingIntervention = null;
       }
-      return { step, evaluation, structural, intervention: null, suppressedByCooldown: false };
+      return {
+        step,
+        evaluation,
+        structural,
+        intervention: null,
+        suppressedByCooldown: false,
+        preIntervention,
+      };
+    }
+
+    if (preIntervention) {
+      // This step already ran before the latest intervention was injected;
+      // update streak state accurately without burning post-intervention cooldown
+      // or queuing a duplicate intervention.
+      if (evaluation.lowEfficiency) {
+        this.consecutiveLowSteps += 1;
+      } else {
+        this.consecutiveLowSteps = 0;
+        this.lastInterventionLevel = INTERVENTION_LEVELS.NONE;
+      }
+      return {
+        step,
+        evaluation,
+        structural,
+        intervention: null,
+        suppressedByCooldown: false,
+        preIntervention: true,
+      };
     }
 
     if (evaluation.lowEfficiency) {
@@ -178,9 +214,17 @@ export class SessionEfficiencyState {
           structural,
           intervention: this.pendingIntervention,
           suppressedByCooldown: false,
+          preIntervention: false,
         };
       }
-      return { step, evaluation, structural, intervention: null, suppressedByCooldown: false };
+      return {
+        step,
+        evaluation,
+        structural,
+        intervention: null,
+        suppressedByCooldown: false,
+        preIntervention: false,
+      };
     }
 
     let level = INTERVENTION_LEVELS.NONE;
@@ -196,7 +240,14 @@ export class SessionEfficiencyState {
     if (level === INTERVENTION_LEVELS.NONE) {
       this.pendingIntervention = null;
       if (this.cooldownRemaining > 0) this.cooldownRemaining -= 1;
-      return { step, evaluation, structural, intervention: null, suppressedByCooldown: false };
+      return {
+        step,
+        evaluation,
+        structural,
+        intervention: null,
+        suppressedByCooldown: false,
+        preIntervention: false,
+      };
     }
 
     const isStrictEscalation = level > this.lastInterventionLevel;
@@ -204,7 +255,14 @@ export class SessionEfficiencyState {
       this.cooldownRemaining -= 1;
       this.suppressedByCooldown += 1;
       this.pendingIntervention = null;
-      return { step, evaluation, structural, intervention: null, suppressedByCooldown: true };
+      return {
+        step,
+        evaluation,
+        structural,
+        intervention: null,
+        suppressedByCooldown: true,
+        preIntervention: false,
+      };
     }
 
     const pattern = policy.classifyAntiPattern({
@@ -229,21 +287,40 @@ export class SessionEfficiencyState {
       structural,
       intervention: this.pendingIntervention,
       suppressedByCooldown: false,
+      preIntervention: false,
     };
   }
 
   /**
    * Consume the pending intervention when injecting (or recording in shadow mode)
    * before the next model call.
-   * @param {{ shadow?: boolean, cooldownSteps?: number }} [options]
+   * Cancels stale interventions if an in-flight step has already batched.
+   * @param {{ shadow?: boolean, cooldownSteps?: number, policy?: import("./EfficiencyPolicy.js").EfficiencyPolicy }} [options]
    * @returns {PendingIntervention | null}
    */
-  consumePendingIntervention({ shadow = false, cooldownSteps = 0 } = {}) {
+  consumePendingIntervention({ shadow = false, cooldownSteps = 0, policy = null } = {}) {
     const current = this.pendingIntervention;
     if (!current) return null;
+
+    // If a step currently finishing on the async event bus already batched cleanly,
+    // cancel the stale intervention instead of nagging the next turn.
+    if (policy && this.inFlightSteps.size > 0) {
+      for (const bucket of this.inFlightSteps.values()) {
+        if (policy.classifyBatchActivity(bucket.toolNames, bucket.failedCount).batched) {
+          this.pendingIntervention = null;
+          this.consecutiveLowSteps = 0;
+          this.lastInterventionLevel = INTERVENTION_LEVELS.NONE;
+          return null;
+        }
+      }
+    }
+
     this.pendingIntervention = null;
     this.lastInterventionLevel = current.level;
     this.cooldownRemaining = cooldownSteps;
+    for (const msgID of this.inFlightSteps.keys()) {
+      this.preInterventionMessageIDs.add(msgID);
+    }
     this.patternCounts[current.pattern] = (this.patternCounts[current.pattern] || 0) + 1;
     if (shadow) {
       this.totalShadowTriggers += 1;
@@ -258,6 +335,7 @@ export class SessionEfficiencyState {
     this.cooldownRemaining = 0;
     this.lastInterventionLevel = INTERVENTION_LEVELS.NONE;
     this.pendingIntervention = null;
+    this.preInterventionMessageIDs.clear();
   }
 
   getSnapshot() {

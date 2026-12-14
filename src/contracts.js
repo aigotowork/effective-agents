@@ -45,6 +45,13 @@ export const TOKEN_MATCH_MODES = Object.freeze({
   INPUT_DELTA_ONLY: "input-delta-only",
 });
 
+export const DEFAULT_COMPOUND_BATCH_TOOLS = Object.freeze([
+  "browser_batch",
+  "execute",
+  "multiedit",
+  "apply_patch",
+]);
+
 export const DEFAULT_CONFIG = Object.freeze({
   enabled: true,
   mode: RUNTIME_MODES.ENFORCE,
@@ -54,6 +61,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   minOutputTokens: 2000,
   minInputDeltaTokens: 2000,
   batchToolThreshold: 3,
+  compoundBatchTools: DEFAULT_COMPOUND_BATCH_TOOLS,
   consecutiveThreshold: 2,
   escalationThreshold: 4,
   cooldownSteps: 2,
@@ -79,6 +87,7 @@ export const DEFAULT_CONFIG = Object.freeze({
  * @property {number} minOutputTokens
  * @property {number} minInputDeltaTokens
  * @property {number} batchToolThreshold
+ * @property {readonly string[]} compoundBatchTools
  * @property {number} consecutiveThreshold
  * @property {number} escalationThreshold
  * @property {number} cooldownSteps
@@ -155,6 +164,13 @@ export function normalizeConfig(raw = {}) {
     batchToolThreshold: asPositiveInt(
       source.batchToolThreshold,
       DEFAULT_CONFIG.batchToolThreshold,
+    ),
+    compoundBatchTools: Object.freeze(
+      Array.isArray(source.compoundBatchTools)
+        ? source.compoundBatchTools
+            .filter((name) => typeof name === "string" && name.trim().length > 0)
+            .map((name) => name.trim().toLowerCase())
+        : [...DEFAULT_COMPOUND_BATCH_TOOLS],
     ),
     consecutiveThreshold,
     escalationThreshold,

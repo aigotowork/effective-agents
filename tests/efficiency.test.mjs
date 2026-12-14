@@ -254,6 +254,96 @@ test("supports English prompt templates, system injection target, and inline sla
   assert.match(status.summary, /patterns=\[micro-patching=1\]/);
 });
 
+test("exempts failure-free compound batch tools (browser_batch, execute) while still flagging failed calls", () => {
+  const coordinator = new EfficiencyCoordinator({ enableBaseline: false, consecutiveThreshold: 2 });
+  feed(coordinator, makeStepEvents({ messageID: "m0", input: 9500, output: 200, tools: [{ name: "shell", input: { command: "ls" } }] }));
+  feed(coordinator, makeStepEvents({ messageID: "m1", input: 9900, output: 200, tools: [{ name: "shell", input: { command: "pwd" } }] }));
+  feed(coordinator, makeStepEvents({ messageID: "m2", input: 10300, output: 180, tools: [{ name: "browser_batch", input: { actions: [] } }] }));
+  feed(coordinator, makeStepEvents({ messageID: "m3", input: 10700, output: 200, tools: [{ name: "execute", input: { code: "return 1" } }] }));
+  assert.equal(coordinator.handleContextHook({ sessionID: "ses_1", system: [], messages: [] }), null);
+
+  // Failed compound tool must NOT be treated as a clean batch
+  feed(
+    coordinator,
+    makeStepEvents({
+      messageID: "m4",
+      input: 11000,
+      output: 200,
+      tools: [{ callID: "c_fail", name: "execute", input: { code: "throw 1" } }],
+      failedTools: [{ callID: "c_fail" }],
+    }),
+  );
+  feed(
+    coordinator,
+    makeStepEvents({
+      messageID: "m5",
+      input: 11300,
+      output: 200,
+      tools: [{ callID: "c_fail2", name: "execute", input: { code: "throw 2" } }],
+      failedTools: [{ callID: "c_fail2" }],
+    }),
+  );
+  const injected = coordinator.handleContextHook({ sessionID: "ses_1", system: [], messages: [] });
+  assert.ok(injected);
+  assert.match(injected, /pattern="retry-loop"/);
+});
+
+test("handles async event-bus race: preserves cooldown for delayed pre-intervention step and cancels stale alert on in-flight batch", () => {
+  const coordinator = new EfficiencyCoordinator({
+    enableBaseline: false,
+    consecutiveThreshold: 2,
+    escalationThreshold: 6,
+    cooldownSteps: 2,
+  });
+
+  // Reach L1 pending intervention
+  feed(coordinator, makeStepEvents({ messageID: "r0", input: 9500, output: 200, tools: [{ name: "shell", input: { command: "a" } }] }));
+  feed(coordinator, makeStepEvents({ messageID: "r1", input: 9800, output: 200, tools: [{ name: "shell", input: { command: "b" } }] }));
+  feed(coordinator, makeStepEvents({ messageID: "r2", input: 10100, output: 200, tools: [{ name: "shell", input: { command: "c" } }] }));
+
+  // Simulate r3 already in-flight on the event bus when context hook fires
+  coordinator.handleEvent({
+    type: "session.step.started",
+    data: { sessionID: "ses_1", assistantMessageID: "r3", agent: "build" },
+  });
+  coordinator.handleEvent({
+    type: "session.tool.called",
+    data: { sessionID: "ses_1", assistantMessageID: "r3", id: "c3", name: "shell", input: { command: "d" } },
+  });
+
+  const injected = coordinator.handleContextHook({ sessionID: "ses_1", system: [], messages: [] });
+  assert.ok(injected);
+  assert.equal(coordinator.sessions.get("ses_1").cooldownRemaining, 2);
+
+  // Delayed step.ended for r3 arrives after context hook: must NOT burn cooldown or count as suppressed
+  const r3Outcome = coordinator.handleEvent({
+    type: "session.step.ended",
+    data: {
+      sessionID: "ses_1",
+      assistantMessageID: "r3",
+      finish: "tool-calls",
+      tokens: { input: 10400, output: 200, reasoning: 0, cache: { read: 0, write: 0 } },
+    },
+  });
+  assert.equal(r3Outcome.preIntervention, true);
+  assert.equal(r3Outcome.suppressedByCooldown, false);
+  assert.equal(coordinator.sessions.get("ses_1").cooldownRemaining, 2);
+
+  // Case 2: fresh session where an in-flight step already batched before context hook consumes pending alert
+  feed(coordinator, makeStepEvents({ sessionID: "ses_2", messageID: "b0", input: 9500, output: 200, tools: [{ name: "shell", input: { command: "a" } }] }));
+  feed(coordinator, makeStepEvents({ sessionID: "ses_2", messageID: "b1", input: 9800, output: 200, tools: [{ name: "shell", input: { command: "b" } }] }));
+  feed(coordinator, makeStepEvents({ sessionID: "ses_2", messageID: "b2", input: 10100, output: 200, tools: [{ name: "shell", input: { command: "c" } }] }));
+  coordinator.handleEvent({
+    type: "session.step.started",
+    data: { sessionID: "ses_2", assistantMessageID: "b3", agent: "build" },
+  });
+  coordinator.handleEvent({
+    type: "session.tool.called",
+    data: { sessionID: "ses_2", assistantMessageID: "b3", id: "cb", name: "browser_batch", input: { actions: [] } },
+  });
+  assert.equal(coordinator.handleContextHook({ sessionID: "ses_2", system: [], messages: [] }), null);
+});
+
 test("OpenCode V2 server plugin wires baseline, targeted intervention, and cleanup cleanly", async () => {
   assert.equal(plugin.id, PLUGIN_ID);
 

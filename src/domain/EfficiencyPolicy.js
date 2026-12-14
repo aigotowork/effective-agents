@@ -31,6 +31,33 @@ export class EfficiencyPolicy {
    */
   constructor(config) {
     this.config = config;
+    this.compoundBatchTools = new Set(
+      (config.compoundBatchTools || []).map((name) => String(name).toLowerCase()),
+    );
+  }
+
+  /**
+   * True when a step's tool invocations represent high-density batched work:
+   * either >= batchToolThreshold parallel calls, or a failure-free compound
+   * batch tool (e.g. `browser_batch`, `execute`, `multiedit`, `apply_patch`).
+   * @param {readonly string[]} toolNames
+   * @param {number} [failedCount]
+   * @returns {{ batched: boolean, reason: string | null }}
+   */
+  classifyBatchActivity(toolNames, failedCount = 0) {
+    const list = Array.isArray(toolNames) ? toolNames : [];
+    if (list.length >= this.config.batchToolThreshold) {
+      return { batched: true, reason: `batched_tools(${list.length})` };
+    }
+    if (failedCount === 0) {
+      for (const name of list) {
+        const lower = String(name).toLowerCase();
+        if (this.compoundBatchTools.has(lower)) {
+          return { batched: true, reason: `compound_batch(${lower})` };
+        }
+      }
+    }
+    return { batched: false, reason: null };
   }
 
   /**
@@ -57,12 +84,13 @@ export class EfficiencyPolicy {
       });
     }
 
-    if (step.toolCount >= this.config.batchToolThreshold) {
+    const batchActivity = this.classifyBatchActivity(step.toolNames, step.failedToolCount);
+    if (batchActivity.batched) {
       return Object.freeze({
         exempt: false,
         lowEfficiency: false,
         batched: true,
-        reasons: Object.freeze([`batched_tools(${step.toolCount})`]),
+        reasons: Object.freeze([batchActivity.reason]),
       });
     }
 

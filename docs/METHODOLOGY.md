@@ -29,7 +29,8 @@
 - 由 `StepMetrics`（值对象）、`EfficiencyPolicy`（策略契约）、`SessionEfficiencyState`（单会话聚合根）构成，面向契约解耦。
 - **低吞吐判定（防误伤校准）**：
   - 默认 `tokenMatchMode: "both"`：严格要求具备上一轮 `input` 基线（冷启动首步不误伤小任务），且同时满足 `output < 2000` 与 `input_delta < 2000`。
-  - **并行批量豁免**：单步并行发起 `>= 3` 个工具调用（`batchToolThreshold`）直接判定为高密度批量步，重置连续低效计数。
+  - **并行与复合批量豁免**：单步并行发起 `>= 3` 个工具调用（`batchToolThreshold`），或无报错调用复合批处理工具（`browser_batch` / `execute` / `multiedit` / `apply_patch`），直接判定为高密度批量步并重置连续低效计数。
+  - **异步事件总线竞态保护**：当 `context` 钩子早于上一步 `session.step.ended` 到达时，若在途步已完成批处理则直接取消过时干预；否则标记该在途步为 `preIntervention`，避免误扣冷却步数或污染干预前后效果配对。
   - **正常收尾豁免**：无工具调用的 `finish === "stop"` 直接豁免并清零计数。
   - **冷却与严格升级**：触发后进入 `cooldownSteps: 2` 冷却；同级别干预必须遵守冷却，只有从 L1 严格升级至 L2 时才允许穿透冷却。
 - **高 Token 死循环兜底**：即便单步输出超过 2000 token，只要出现连续工具失败（覆盖 `session.tool.failed` 以及 `shell`/`execute` 在 `session.tool.success` 中的非零退出/测试断言失败，`repeatedFailureThreshold: 2`）或在窗口内反复触碰同一文件/同一 shell 命令（对完整命令做 SHA-1 哈希防止前缀碰撞，`repeatedTargetThreshold: 3`），直接触发 L2。

@@ -80,6 +80,8 @@ function analyzeTelemetry(records, filterSessionID = null) {
   let afterOutSum = 0;
   let measuredPairs = 0;
   let improvedPairs = 0;
+  let batchedAfter = 0;
+  let stoppedAfter = 0;
 
   for (const [sessionID, items] of bySession.entries()) {
     const steps = items.filter((r) => r.kind === "step.ended");
@@ -105,17 +107,31 @@ function analyzeTelemetry(records, filterSessionID = null) {
       patternTotals[p] = (patternTotals[p] || 0) + 1;
     }
 
-    // Measure before -> after intervention effect within the same session
+    // Measure before -> after intervention effect within the same session.
+    // Skip delayed `step.ended` records that belonged to a step already in-flight
+    // before the intervention was injected (flagged `preIntervention: true`, or
+    // arriving < 500ms after `intervention.enforced` in pre-0.6.1 logs).
+    const ASYNC_BUS_RACE_MS = 500;
     for (let i = 0; i < items.length; i += 1) {
       if (items[i].kind !== "intervention.enforced") continue;
+      const iv = items[i];
       const prevStep = items.slice(0, i).reverse().find((r) => r.kind === "step.ended");
-      const nextStep = items.slice(i + 1).find((r) => r.kind === "step.ended");
+      const nextStep = items.slice(i + 1).find((r) => {
+        if (r.kind !== "step.ended") return false;
+        if (r.preIntervention === true) return false;
+        if (typeof r.ts === "number" && typeof iv.ts === "number" && r.ts - iv.ts < ASYNC_BUS_RACE_MS) {
+          return false;
+        }
+        return true;
+      });
       if (prevStep && nextStep) {
         measuredPairs += 1;
         beforeToolsSum += prevStep.toolCount || 0;
         afterToolsSum += nextStep.toolCount || 0;
         beforeOutSum += prevStep.outputTokens || 0;
         afterOutSum += nextStep.outputTokens || 0;
+        if (nextStep.batched === true) batchedAfter += 1;
+        if (nextStep.finish === "stop") stoppedAfter += 1;
         const improved =
           (nextStep.toolCount || 0) > (prevStep.toolCount || 0) ||
           nextStep.batched === true ||
@@ -149,6 +165,8 @@ function analyzeTelemetry(records, filterSessionID = null) {
       measuredPairs,
       improvedPairs,
       improvementRatePct: measuredPairs > 0 ? +((improvedPairs / measuredPairs) * 100).toFixed(1) : null,
+      batchedNext: batchedAfter,
+      stoppedNext: stoppedAfter,
       avgToolsBefore: measuredPairs > 0 ? +(beforeToolsSum / measuredPairs).toFixed(2) : null,
       avgToolsAfter: measuredPairs > 0 ? +(afterToolsSum / measuredPairs).toFixed(2) : null,
       avgOutBefore: measuredPairs > 0 ? Math.round(beforeOutSum / measuredPairs) : null,

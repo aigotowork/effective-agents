@@ -217,6 +217,7 @@ export class EfficiencyCoordinator {
           structuralSignals: outcome.structural.signals,
           consecutiveLowSteps: state.consecutiveLowSteps,
           suppressedByCooldown: outcome.suppressedByCooldown,
+          preIntervention: outcome.preIntervention,
           queuedLevel: outcome.intervention?.level ?? 0,
           queuedPattern: outcome.intervention?.pattern ?? "none",
         });
@@ -252,6 +253,7 @@ export class EfficiencyCoordinator {
     const pending = state.consumePendingIntervention({
       shadow: isShadow,
       cooldownSteps: this.config.cooldownSteps,
+      policy: this.policy,
     });
     if (!pending) return null;
 
