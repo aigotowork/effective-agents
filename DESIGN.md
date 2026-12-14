@@ -1,30 +1,29 @@
-# Effective Agents Design System — Swiss Execution Monolith
+# Effective Agents Design System — Obsidian Telemetry Instrument
 
-## Visual World
+## Visual Direction
 
-**Swiss Execution Monolith** is grounded in Josef Müller-Brockmann architectural poster grids and precision laboratory telemetry printouts. It rejects generic dark-glass SaaS cards, rounded boxes, and decorative gradients in favor of structural hairline rules, colossal condensed grotesque typography, and a single vermilion architectural signal.
+**Obsidian Telemetry Instrument** pairs Linear/Raycast-grade dark surface craft with real-time execution telemetry instrumentation. Every surface is built on deep carbon layers (`#07090D` → `#0D1117` → `#131923`), 1px hairline borders with subtle top specular highlights, a restrained micro dot-grid field, and tight typographic hierarchy.
 
 ## Color Palette
 
-| Token | Light (Archival Bone) | Dark (Darkroom Invert) | Role |
+| Token | Dark (Default) | Light (Paper Precision) | Role |
 | --- | --- | --- | --- |
-| `--ea-ground` | `#F2EDE2` | `#0B0B0A` | Primary page canvas |
-| `--ea-surface` | `#EAE3D4` | `#141412` | Recessed architectural panel |
-| `--ea-ink` | `#0A0A09` | `#F2EDE2` | Primary ink, display type, solid monolith bars |
-| `--ea-ink-muted` | `#4A463E` | `#A9A395` | Secondary copy and captions |
-| `--ea-vermilion` | `#C22D14` | `#FF6B4A` | Architectural anchor pillar, circuit breaker trigger, active signal |
-| `--ea-line` | `rgba(10, 10, 9, 0.16)` | `rgba(242, 237, 226, 0.16)` | Structural 1px grid rules |
-| `--ea-line-strong` | `#0A0A09` | `#F2EDE2` | Primary ledger rules and active dividers |
+| `--ea-bg` | `#07090D` | `#F7F8FA` | Root canvas with micro dot-grid |
+| `--ea-surface` | `#0D1117` | `#FFFFFF` | Primary instrument panels |
+| `--ea-surface-2` | `#131923` | `#F1F3F7` | Nested console & table rows |
+| `--ea-ink` | `#F3F5F8` | `#0E1116` | Primary text & headlines |
+| `--ea-ink-muted` | `#9AA4B2` | `#4E5968` | Body copy & descriptions |
+| `--ea-ink-subtle` | `#7A8596` | `#5C6776` | Metadata, axis labels, table headers |
+| `--ea-emerald` | `#22D399` | `#0D8A63` | High-density batching & KV-Cache hit |
+| `--ea-amber` | `#FF6B3D` | `#C93B18` | Circuit breaker trigger & anti-pattern alert |
+| `--ea-cyan` | `#56A8FF` | `#1769C8` | Parallel write rails & active selection |
+| `--ea-border` | `rgba(255, 255, 255, 0.08)` | `rgba(14, 17, 22, 0.10)` | Structural 1px hairlines |
 
 ## Typography
 
-- **Display**: `Barlow Condensed` (700/800, self-hosted WOFF2) paired with heavy Chinese sans (`PingFang SC`, `Noto Sans SC`). Tight tracking (`-0.025em`), sculptural line height (`0.88–0.96`).
-- **Body**: `Space Grotesk` (400/500/700, self-hosted WOFF2) + system CJK sans. Measure constrained to `65–72ch`.
-- **Telemetry & Code**: `IBM Plex Mono` (400/500/600, self-hosted WOFF2) exclusively for commands, file paths, metrics, and tabular numbers (`font-variant-numeric: tabular-nums`).
+- **UI & Display**: `Inter` (self-hosted variable WOFF2) + system CJK sans (`PingFang SC`, `Noto Sans SC`). Display H1 restrained to `clamp(2.35rem, 4.1vw, 3.5rem)` with `-0.03em` tracking.
+- **Telemetry & Code**: `JetBrains Mono` (self-hosted variable WOFF2) with `font-variant-numeric: tabular-nums`.
 
-## Structural Rules
+## Brand Mark
 
-1. **Zero SaaS Cards**: Sections divide with full-bleed `1px` architectural rules and open typographic columns, never floating rounded cards.
-2. **No Eyebrow Kickers**: Headings carry their own weight without decorative uppercase kickers above them.
-3. **Signature Kinetic Device**: The Convergence Engine renders fragmented chaotic agent tool trajectories on the left and compresses them through a vermilion breaker pillar into clean parallel monolith bars on the right.
-4. **Brand Mark**: A vertical vermilion circuit-breaker bar paired with three parallel solid ink batch rails (`site/brand/mark.svg`). Legible from `16×16` favicon to architectural poster scale.
+Three precision angled parallel rails converging through a crisp optical gate into a single forward vector (`site/brand/mark.svg`), accented by an emerald cache node and a vermilion-orange breaker cut. Frameless, optically balanced, legible from `16×16` favicon to presentation scale.

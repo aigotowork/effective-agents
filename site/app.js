@@ -12,12 +12,12 @@
 
   if (themeToggle) {
     themeToggle.addEventListener("click", () => {
-      const curr = root.getAttribute("data-theme") === "dark" ? "dark" : "light";
+      const curr = root.getAttribute("data-theme") === "light" ? "light" : "dark";
       setTheme(curr === "dark" ? "light" : "dark");
     });
   }
 
-  // ── Install Command Switcher & Copy ──────────────────────────────────
+  // ── Install Switcher ────────────────────────────────────────────────
   const INSTALL_CMDS = {
     curl: "curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh",
     npx: "npx github:aigotowork/effective-agents install",
@@ -43,42 +43,266 @@
 
   if (installCopy) {
     installCopy.addEventListener("click", async () => {
-      const text = INSTALL_CMDS[activeInstall];
       try {
-        await navigator.clipboard.writeText(text);
+        await navigator.clipboard.writeText(INSTALL_CMDS[activeInstall]);
         installCopy.textContent = "COPIED";
         installCopy.classList.add("copied");
         setTimeout(() => {
           installCopy.textContent = "COPY";
           installCopy.classList.remove("copied");
-        }, 1600);
+        }, 1500);
       } catch {
         installCopy.textContent = "SELECT";
       }
     });
   }
 
-  // Generic copy buttons on docs/brand pages
-  document.querySelectorAll("[data-copy]").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      const text = btn.getAttribute("data-copy") || "";
-      try {
-        await navigator.clipboard.writeText(text);
-        const orig = btn.textContent;
-        btn.textContent = "COPIED";
-        setTimeout(() => {
-          btn.textContent = orig;
-        }, 1400);
-      } catch {}
+  // ── Hero Telemetry Workbench ────────────────────────────────────────
+  const WORKBENCH_DATA = {
+    governed: {
+      densityText: "6.25 tools/step · 75% batched",
+      densityWarn: false,
+      metaText: "Batch ID: 0xAF24 · 23.6k out peak",
+      kv: "88.5%",
+      breaker: "CONVERGED",
+      rows: [
+        { step: "S01", reads: 7, writes: 0, breaks: 0, tag: "7 reads" },
+        { step: "S02", reads: 7, writes: 0, breaks: 0, tag: "7 reads" },
+        { step: "S03", reads: 2, writes: 13, breaks: 0, tag: "13 writes" },
+        { step: "S04", reads: 1, writes: 16, breaks: 0, tag: "17 edits" },
+        { step: "S05", reads: 4, writes: 4, breaks: 1, tag: "verify ✓" },
+      ],
+      curveA: [12, 24, 58, 86, 94, 98],
+      curveB: [10, 18, 42, 68, 82, 89],
+    },
+    unfiltered: {
+      densityText: "1.50 tools/step · 10.2% batched",
+      densityWarn: true,
+      metaText: "Serial probing · 3 retry loops",
+      kv: "77.1%",
+      breaker: "UNGUARDED",
+      rows: [
+        { step: "S01", reads: 1, writes: 0, breaks: 0, tag: "1 read" },
+        { step: "S02", reads: 1, writes: 0, breaks: 1, tag: "1 read" },
+        { step: "S03", reads: 0, writes: 1, breaks: 1, tag: "1 patch" },
+        { step: "S04", reads: 0, writes: 1, breaks: 2, tag: "retry fail" },
+        { step: "S05", reads: 1, writes: 1, breaks: 2, tag: "retry fail" },
+      ],
+      curveA: [10, 14, 17, 15, 19, 22],
+      curveB: [8, 10, 12, 11, 13, 14],
+    },
+  };
+
+  const ledMatrix = document.getElementById("led-matrix");
+  const wbDensity = document.getElementById("wb-density");
+  const wbMeta = document.getElementById("wb-throughput-meta");
+  const meterKv = document.getElementById("meter-kv");
+  const meterBreaker = document.getElementById("meter-breaker");
+  const modeBtns = Array.from(document.querySelectorAll(".mode-btn"));
+  const chartCanvas = document.getElementById("throughput-canvas");
+  let activeMode = "governed";
+
+  function renderMatrix(mode) {
+    const data = WORKBENCH_DATA[mode];
+    if (!ledMatrix || !data) return;
+    if (wbDensity) {
+      wbDensity.textContent = data.densityText;
+      wbDensity.classList.toggle("is-warn", data.densityWarn);
+    }
+    if (wbMeta) wbMeta.textContent = data.metaText;
+    if (meterKv) meterKv.textContent = data.kv;
+    if (meterBreaker) meterBreaker.textContent = data.breaker;
+
+    ledMatrix.innerHTML = data.rows
+      .map((row) => {
+        const cells = [];
+        for (let i = 0; i < 18; i += 1) {
+          let cls = "led-cell";
+          if (i < row.reads) cls += " is-read";
+          else if (i < row.reads + row.writes) cls += " is-write";
+          else if (i < row.reads + row.writes + row.breaks) cls += " is-break";
+          cells.push(`<span class="${cls}"></span>`);
+        }
+        return `<div class="led-row"><span class="led-step">${row.step}</span><div class="led-cells">${cells.join("")}</div><span class="led-tag">${row.tag}</span></div>`;
+      })
+      .join("");
+  }
+
+  function drawChart(mode) {
+    if (!chartCanvas) return;
+    const ctx = chartCanvas.getContext("2d");
+    const rect = chartCanvas.parentElement.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    chartCanvas.width = Math.max(1, Math.floor(rect.width * dpr));
+    chartCanvas.height = Math.max(1, Math.floor(rect.height * dpr));
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const w = rect.width;
+    const h = rect.height;
+    const cs = getComputedStyle(root);
+    const border = cs.getPropertyValue("--ea-border").trim() || "rgba(255,255,255,0.08)";
+    const subtle = cs.getPropertyValue("--ea-ink-subtle").trim() || "#808b9b";
+    const emerald = cs.getPropertyValue("--ea-emerald").trim() || "#22d399";
+    const cyan = cs.getPropertyValue("--ea-cyan").trim() || "#6cb4ff";
+    const amber = cs.getPropertyValue("--ea-amber").trim() || "#ff7a4d";
+
+    ctx.clearRect(0, 0, w, h);
+    const padL = 28;
+    const padR = 10;
+    const padT = 10;
+    const padB = 18;
+    const plotW = w - padL - padR;
+    const plotH = h - padT - padB;
+
+    ctx.strokeStyle = border;
+    ctx.lineWidth = 1;
+    ctx.font = "10px 'JetBrains Mono', monospace";
+    ctx.fillStyle = subtle;
+    for (let i = 0; i <= 3; i += 1) {
+      const y = Math.round(padT + (plotH * i) / 3) + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(padL, y);
+      ctx.lineTo(w - padR, y);
+      ctx.stroke();
+      const label = `${100 - i * 33}%`;
+      ctx.fillText(label, 0, y + 3);
+    }
+
+    const data = WORKBENCH_DATA[mode];
+    const primaryColor = mode === "governed" ? cyan : amber;
+    const secondaryColor = mode === "governed" ? emerald : subtle;
+
+    function plotCurve(vals, stroke, fillAlpha) {
+      const pts = vals.map((v, i) => [
+        padL + (plotW * i) / (vals.length - 1),
+        padT + plotH * (1 - v / 100),
+      ]);
+      ctx.beginPath();
+      pts.forEach(([x, y], i) => {
+        if (i === 0) ctx.moveTo(x, y);
+        else {
+          const [px, py] = pts[i - 1];
+          const cx = (px + x) / 2;
+          ctx.bezierCurveTo(cx, py, cx, y, x, y);
+        }
+      });
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      if (fillAlpha > 0) {
+        ctx.lineTo(pts[pts.length - 1][0], padT + plotH);
+        ctx.lineTo(pts[0][0], padT + plotH);
+        ctx.closePath();
+        const grad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+        grad.addColorStop(0, stroke);
+        grad.addColorStop(1, "transparent");
+        ctx.save();
+        ctx.globalAlpha = fillAlpha;
+        ctx.fillStyle = grad;
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    plotCurve(data.curveB, secondaryColor, 0.12);
+    plotCurve(data.curveA, primaryColor, 0.22);
+  }
+
+  modeBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      activeMode = btn.dataset.mode === "unfiltered" ? "unfiltered" : "governed";
+      modeBtns.forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+      renderMatrix(activeMode);
+      drawChart(activeMode);
     });
   });
 
-  // ── Anti-Pattern Inspector ───────────────────────────────────────────
+  if (ledMatrix) {
+    renderMatrix(activeMode);
+    drawChart(activeMode);
+    window.addEventListener("resize", () => drawChart(activeMode));
+    window.addEventListener("ea-theme-change", () => drawChart(activeMode));
+  }
+
+  // ── Three-Layer Pipeline Tabs ───────────────────────────────────────
+  const PIPELINE_STAGES = {
+    baseline: {
+      kvs: [
+        ["Hook Point", "ctx.session.hook('context') → event.system"],
+        ["Cache Property", "100% 静态不变前缀，KV Cache 零击穿"],
+        ["Source Asset", "prompts/zh-CN/baseline.md · prompts/en/baseline.md"],
+        ["Live Impact", "架构重构会话 0 干预即达 6.25 tools/step"],
+      ],
+      code: `# Effective Execution Baseline (Pinned in event.system)
+1. 按任务规模决策：微小改动 1–2 步直接收敛，禁止过度设计。
+2. 中大型任务强制三段式批处理：
+   - Phase 1: 一次性并行读取全部相关上下文
+   - Phase 2: 推演未来 ~10 步依赖，压缩为 1–2 批并行写入
+   - Phase 3: 单条脚本完成构建与测试验证
+3. 面向领域模型与接口契约解决问题，禁止局部打补丁。`,
+    },
+    classifier: {
+      kvs: [
+        ["Hook Point", "session.step.ended / session.tool.success / failed"],
+        ["Batch Exemption", "toolCount >= 3 自动豁免，绝不误伤高密度并行步"],
+        ["Implicit Failure", "解析 shell 输出中的 exit code != 0，防止假成功"],
+        ["Command Hashing", "完整 shell 命令 SHA-1 哈希，消除前缀碰撞误判"],
+      ],
+      code: `// src/domain/EfficiencyPolicy.js
+if (metrics.toolCount >= config.batchToolThreshold) {
+  return { level: 0, pattern: "none", batched: true };
+}
+if (state.repeatedFailureStreak >= config.repeatedFailureThreshold) {
+  return { level: 2, pattern: "retry-loop" };
+}
+if (lowEfficiency && streak >= config.consecutiveThreshold) {
+  return { level: 1, pattern: metrics.readOnly ? "serial-exploration" : "micro-patching" };
+}`,
+    },
+    breaker: {
+      kvs: [
+        ["Hook Point", "event.messages[tail] (messages-tail)"],
+        ["Payload Budget", "80–150 tokens 精炼指令，内含反注水护栏"],
+        ["History Hygiene", "仅当次请求生效，不污染 OpenCode 持久化历史"],
+        ["Cooldown Guard", "L1 触发后进入 2 步冷却，避免连续刷屏干扰"],
+      ],
+      code: `// src/domain/InterventionComposer.js
+// Never mutates event.system prefix — preserves 88.5% KV Cache Hit
+event.messages.push({
+  role: "user",
+  content: "<system-reminder>\n" + directive + "\n</system-reminder>",
+});`,
+    },
+  };
+
+  const pipeBtns = Array.from(document.querySelectorAll(".pipe-stage"));
+  const pipeKvList = document.getElementById("pipe-kv-list");
+  const pipeCode = document.getElementById("pipe-code");
+
+  function renderPipe(key) {
+    const stage = PIPELINE_STAGES[key];
+    if (!stage || !pipeKvList || !pipeCode) return;
+    pipeKvList.innerHTML = stage.kvs
+      .map(([k, v]) => `<div class="pipe-kv"><span>${k}</span><strong>${v}</strong></div>`)
+      .join("");
+    pipeCode.textContent = stage.code;
+  }
+
+  pipeBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      pipeBtns.forEach((b) => b.setAttribute("aria-selected", String(b === btn)));
+      renderPipe(btn.dataset.stage);
+    });
+  });
+  if (pipeBtns.length) renderPipe("baseline");
+
+  // ── Anti-Pattern Inspector ──────────────────────────────────────────
   const PATTERNS = {
     "serial-exploration": {
       id: "PATTERN · serial-exploration",
-      level: "LEVEL 1 · BATCH REPLAN",
-      rule: "触发条件：连续 2 步低吞吐（output < 2000 且 input_delta < 2000）且仅包含单次只读工具调用（read / glob / grep），未触发并行豁免（>= 3 tools）。",
+      level: "L1 · BATCH REPLAN",
+      rule: "连续 2 步低吞吐（output < 2000 且 input_delta < 2000）且仅包含单次只读工具调用（read / glob / grep），未触发并行豁免。",
       payload: `<system-reminder>
 [Effective Agents · L1 serial-exploration]
 检测到连续低密度只读探查。下一轮请一次性并行读取所有相关上下文文件，
@@ -87,8 +311,8 @@
     },
     "micro-patching": {
       id: "PATTERN · micro-patching",
-      level: "LEVEL 1 · BATCH REPLAN",
-      rule: "触发条件：连续 2 步低吞吐且混合了零散 edit / write / shell 微调；真实平台重构会话中触发后，下一轮立即拉起 9 个并行 write（88.5% KV 命中）。",
+      level: "L1 · BATCH REPLAN",
+      rule: "连续 2 步低吞吐且混合零散 edit / write / shell 微调。实测触发后下一轮即转为 9 个并行 write（88.5% KV Cache 命中）。",
       payload: `<system-reminder>
 [Effective Agents · L1 micro-patching]
 检测到碎片化读写微调。请暂停零散补丁，推演未来 ~10 步的完整改动与依赖，
@@ -97,18 +321,18 @@
     },
     "retry-loop": {
       id: "PATTERN · retry-loop",
-      level: "LEVEL 2 · ARCHITECTURE REVIEW",
-      rule: "触发条件：同一命令哈希或同一目标连续失败 >= 2 次，或反复修改同一文件 >= 3 次仍未通过（包含隐式 shell 非零退出码识别，不受 2k Token 豁免）。",
+      level: "L2 · ARCHITECTURE REVIEW",
+      rule: "同一命令哈希或同一目标连续失败 >= 2 次，或反复改动同一文件 >= 3 次仍未通过（含隐式 shell 非零退出码，不受 2k Token 豁免）。",
       payload: `<system-reminder>
 [Effective Agents · L2 retry-loop]
 检测到重复打补丁死循环。立即停止继续局部修补，重新审视领域模型、
-接口契约与前置假设；若连续架构级排查仍冲突，直接向用户汇报方案权衡。
+接口契约与前置假设；若架构级排查仍冲突，直接向用户汇报方案权衡。
 </system-reminder>`,
     },
     "stalled-drift": {
       id: "PATTERN · stalled-drift",
-      level: "LEVEL 2 · ARCHITECTURE REVIEW",
-      rule: "触发条件：连续 4 步以上低效漂移且冷却窗口内未出现并行批处理或收敛信号，强制升级为 L2 止损审查。",
+      level: "L2 · ARCHITECTURE REVIEW",
+      rule: "连续 4 步以上低效漂移且冷却窗口内未出现并行批处理或收敛信号，强制升级为 L2 止损审查。",
       payload: `<system-reminder>
 [Effective Agents · L2 stalled-drift]
 会话已连续多轮未能收敛。请立即停止发散探索，列出当前阻塞假设与最小可验证
@@ -117,7 +341,7 @@
     },
   };
 
-  const patternBtns = Array.from(document.querySelectorAll(".pattern-btn"));
+  const patternRows = Array.from(document.querySelectorAll(".pattern-row"));
   const consoleId = document.getElementById("console-id");
   const consoleLevel = document.getElementById("console-level");
   const consoleRule = document.getElementById("console-rule");
@@ -132,218 +356,50 @@
     consolePayload.textContent = data.payload;
   }
 
-  patternBtns.forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const key = btn.dataset.pattern;
-      patternBtns.forEach((b) => b.setAttribute("aria-selected", String(b === btn)));
-      renderPattern(key);
+  patternRows.forEach((row) => {
+    row.addEventListener("click", () => {
+      patternRows.forEach((r) => r.setAttribute("aria-selected", String(r === row)));
+      renderPattern(row.dataset.pattern);
     });
   });
-  if (patternBtns.length) renderPattern("serial-exploration");
+  if (patternRows.length) renderPattern("serial-exploration");
 
-  // ── Kinetic Convergence Engine (Swiss Poster Canvas) ─────────────────
-  const canvas = document.getElementById("convergence-canvas");
-  const modeBtns = Array.from(document.querySelectorAll(".mode-btn"));
-  const stageCaption = document.getElementById("stage-caption");
-  const readoutEls = {
-    density: document.querySelector('[data-metric="density"]'),
-    batched: document.querySelector('[data-metric="batched"]'),
-    cache: document.querySelector('[data-metric="cache"]'),
-    state: document.querySelector('[data-metric="state"]'),
+  // ── CLI Showcase Tabs ───────────────────────────────────────────────
+  const CLI_SNIPPETS = {
+    install: `$ curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh
+
+  EFFECTIVE AGENTS · OPENCODE V2 INSTALLER
+  ────────────────────────────────────────
+  Fetching aigotowork/effective-agents (main)...
+  [effective-agents] Installed to ~/.config/opencode/plugins/effective-agents
+  OpenCode watches plugin directories and reloads automatically.`,
+    doctor: `$ npx github:aigotowork/effective-agents doctor
+
+EFFECTIVE AGENTS DOCTOR v0.4.0
+  [PASS] Node.js runtime       v24.21.0 (requires >=20)
+  [PASS] Plugin entrypoint     ~/.config/opencode/plugins/effective-agents/src/server.js
+  [PASS] Prompt templates      zh-CN + en present
+  [PASS] OpenCode CLI          /usr/local/bin/opencode
+  [PASS] Telemetry directory   ~/.local/share/opencode
+
+All checks passed. Use /effective-agents status inside OpenCode.`,
+    slash: `> /effective-agents status
+[effective-agents] mode=enforce | baseline=on | guard=on | target=messages-tail
+thresholds: out<2000 & inDelta<2000 | batchExempt>=3 | cooldown=2
+session: streak=0 | cooldownRemaining=0 | patterns={serial:0, micro:1, retry:0, drift:0}
+
+> /effective-agents shadow   # 只记录 JSONL 遥测，不注入指令
+> /effective-agents enforce  # 开启三层完整治理`,
   };
 
-  let simMode = "governed";
-  let morph = 1; // 1 = governed, 0 = unfiltered
-  let targetMorph = 1;
+  const cliTabs = Array.from(document.querySelectorAll(".cli-tab"));
+  const cliOutput = document.getElementById("cli-output");
 
-  const MODE_DATA = {
-    unfiltered: {
-      caption: "UNFILTERED · 137 步实测基线：单步串行试探与重复打补丁拉长对话链路",
-      density: "1.50 tools/step",
-      batched: "10.2%",
-      cache: "77.1% HIT",
-      state: "FRAGMENTED",
-    },
-    governed: {
-      caption: "EFFECTIVE AGENTS · 碎片化微步经熔断轴压缩为高密度并行批轨",
-      density: "6.25 tools/step",
-      batched: "75.0%",
-      cache: "88.5% HIT",
-      state: "CONVERGED",
-    },
-  };
-
-  modeBtns.forEach((btn) => {
-    btn.addEventListener("click", () => {
-      simMode = btn.dataset.mode === "unfiltered" ? "unfiltered" : "governed";
-      targetMorph = simMode === "governed" ? 1 : 0;
-      modeBtns.forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
-      const d = MODE_DATA[simMode];
-      if (stageCaption) stageCaption.textContent = d.caption;
-      if (readoutEls.density) readoutEls.density.textContent = d.density;
-      if (readoutEls.batched) readoutEls.batched.textContent = d.batched;
-      if (readoutEls.cache) readoutEls.cache.textContent = d.cache;
-      if (readoutEls.state) readoutEls.state.textContent = d.state;
+  cliTabs.forEach((tab) => {
+    tab.addEventListener("click", () => {
+      cliTabs.forEach((t) => t.setAttribute("aria-selected", String(t === tab)));
+      if (cliOutput) cliOutput.textContent = CLI_SNIPPETS[tab.dataset.cli] || "";
     });
   });
-
-  if (canvas) {
-    const ctx = canvas.getContext("2d");
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-    // Deterministic chaotic polylines on the left, converging to 7 monolith bars on the right
-    const tracks = [
-      { pts: [[0.03, 0.14], [0.14, 0.42], [0.23, 0.18], [0.35, 0.34]], lane: 0, len: 0.72, accent: false, dot: true },
-      { pts: [[0.05, 0.76], [0.16, 0.34], [0.26, 0.68], [0.36, 0.42]], lane: 1, len: 0.84, accent: true, dot: true },
-      { pts: [[0.04, 0.44], [0.18, 0.84], [0.28, 0.22], [0.37, 0.56]], lane: 2, len: 0.66, accent: false, dot: false },
-      { pts: [[0.07, 0.88], [0.19, 0.52], [0.31, 0.78], [0.39, 0.48]], lane: 3, len: 0.92, accent: false, dot: true },
-      { pts: [[0.04, 0.28], [0.15, 0.64], [0.24, 0.44], [0.35, 0.72]], lane: 4, len: 0.78, accent: true, dot: false },
-      { pts: [[0.06, 0.58], [0.17, 0.16], [0.29, 0.54], [0.38, 0.28]], lane: 5, len: 0.88, accent: false, dot: true },
-      { pts: [[0.02, 0.36], [0.13, 0.74], [0.25, 0.32], [0.36, 0.66]], lane: 6, len: 0.62, accent: true, dot: true },
-      { pts: [[0.08, 0.2], [0.21, 0.62], [0.32, 0.26], [0.4, 0.52]], lane: 1, len: 0.84, accent: false, dot: false },
-      { pts: [[0.05, 0.66], [0.16, 0.48], [0.27, 0.84], [0.38, 0.62]], lane: 4, len: 0.78, accent: false, dot: false },
-      { pts: [[0.09, 0.82], [0.22, 0.28], [0.33, 0.64], [0.41, 0.38]], lane: 3, len: 0.92, accent: true, dot: false },
-    ];
-
-    const laneLengths = [0.72, 0.84, 0.66, 0.92, 0.78, 0.88, 0.62];
-    const laneDot = [true, true, false, true, false, true, true];
-    let t = 0;
-
-    function getColors() {
-      const cs = getComputedStyle(root);
-      return {
-        ink: cs.getPropertyValue("--ea-ink").trim() || "#0a0a09",
-        vermilion: cs.getPropertyValue("--ea-vermilion").trim() || "#df3b20",
-        line: cs.getPropertyValue("--ea-line").trim() || "rgba(10,10,9,0.16)",
-        ground: cs.getPropertyValue("--ea-ground").trim() || "#f2ede2",
-      };
-    }
-
-    function resize() {
-      const rect = canvas.parentElement.getBoundingClientRect();
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.max(1, Math.floor(rect.width * dpr));
-      canvas.height = Math.max(1, Math.floor(rect.height * dpr));
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    }
-
-    resize();
-    window.addEventListener("resize", resize);
-
-    function draw() {
-      const w = canvas.parentElement.clientWidth;
-      const h = canvas.parentElement.clientHeight;
-      const colors = getColors();
-
-      morph += (targetMorph - morph) * (reducedMotion ? 1 : 0.08);
-      if (!reducedMotion) t += 0.016;
-
-      ctx.clearRect(0, 0, w, h);
-
-      // Subtle architectural vertical grid rules
-      ctx.strokeStyle = colors.line;
-      ctx.lineWidth = 1;
-      const axisX = w * 0.45;
-      for (let gx = 0.15; gx < 1; gx += 0.15) {
-        ctx.beginPath();
-        ctx.moveTo(Math.round(w * gx) + 0.5, 0);
-        ctx.lineTo(Math.round(w * gx) + 0.5, h);
-        ctx.stroke();
-      }
-
-      // Breaker vertical axis
-      ctx.save();
-      ctx.strokeStyle = colors.vermilion;
-      ctx.globalAlpha = 0.25 + morph * 0.55;
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(axisX, 16);
-      ctx.lineTo(axisX, h - 16);
-      ctx.stroke();
-      ctx.restore();
-
-      const padY = 36;
-      const laneCount = 7;
-      const laneStep = (h - padY * 2) / (laneCount - 1);
-
-      // Left tangled micro-stepping polylines
-      tracks.forEach((tr, idx) => {
-        const targetY = padY + tr.lane * laneStep;
-        ctx.beginPath();
-        ctx.strokeStyle = tr.accent ? colors.vermilion : colors.ink;
-        ctx.lineWidth = tr.accent ? 1.4 : 1.7;
-        ctx.globalAlpha = tr.accent ? 0.85 : 0.72;
-
-        tr.pts.forEach(([px, py], i) => {
-          const wobble = reducedMotion ? 0 : Math.sin(t * 1.4 + idx * 1.7 + i) * (3 + (1 - morph) * 6);
-          const x = px * w;
-          const y = py * h + wobble;
-          if (i === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        });
-
-        if (morph > 0.05) {
-          ctx.lineTo(axisX, targetY);
-        } else {
-          // Unfiltered mode: chaos spills across the whole right side
-          const spill1X = w * (0.56 + (idx % 3) * 0.08);
-          const spill1Y = h * (0.18 + ((idx * 37) % 68) / 100);
-          const spill2X = w * (0.78 + (idx % 2) * 0.1);
-          const spill2Y = h * (0.22 + ((idx * 53) % 62) / 100);
-          ctx.lineTo(spill1X, spill1Y);
-          ctx.lineTo(spill2X, spill2Y);
-        }
-        ctx.stroke();
-      });
-      ctx.globalAlpha = 1;
-
-      // Right compressed parallel monolith bars (governed)
-      const barStartX = axisX + 14;
-      const maxBarW = Math.max(40, w - barStartX - 52);
-      const barH = Math.max(8, Math.min(13, laneStep * 0.42));
-
-      for (let i = 0; i < laneCount; i += 1) {
-        const y = padY + i * laneStep;
-        const pulse = reducedMotion ? 0 : Math.sin(t * 2.1 + i * 0.9) * 0.025;
-        const bw = maxBarW * (laneLengths[i] + pulse) * morph;
-
-        if (bw > 2) {
-          // Thin vermilion leader line
-          ctx.fillStyle = colors.ink;
-          ctx.fillRect(barStartX, y - barH / 2, bw, barH);
-
-          if (laneDot[i]) {
-            const dotX = barStartX + bw + 22;
-            ctx.strokeStyle = colors.vermilion;
-            ctx.lineWidth = 1.2;
-            ctx.beginPath();
-            ctx.moveTo(barStartX + bw, y);
-            ctx.lineTo(dotX - 5, y);
-            ctx.stroke();
-
-            ctx.fillStyle = colors.vermilion;
-            ctx.beginPath();
-            ctx.arc(dotX, y, 4.5, 0, Math.PI * 2);
-            ctx.fill();
-          }
-        } else if (morph < 0.25) {
-          // Unfiltered fragmented tiny ticks
-          ctx.fillStyle = colors.vermilion;
-          ctx.globalAlpha = (1 - morph) * 0.75;
-          for (let k = 0; k < 5; k += 1) {
-            const tx = barStartX + k * (maxBarW / 5.5) + ((i * 19) % 28);
-            ctx.fillRect(tx, y - 2, 14, 4);
-          }
-          ctx.globalAlpha = 1;
-        }
-      }
-
-      if (!reducedMotion) {
-        requestAnimationFrame(draw);
-      }
-    }
-
-    draw();
-    window.addEventListener("ea-theme-change", () => { if (reducedMotion) draw(); });
-  }
+  if (cliOutput) cliOutput.textContent = CLI_SNIPPETS.install;
 })();

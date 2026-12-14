@@ -1,18 +1,18 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="light">
+<html lang="zh-CN" data-theme="dark">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Effective Agents — 高密度编码 Agent 执行引擎</title>
+    <title>Effective Agents — OpenCode V2 高密度批处理执行引擎</title>
     <meta
       name="description"
-      content="OpenCode V2 效率守卫插件：通过静态执行基线、4 类运行时反模式分类器与 KV Cache 安全的尾部熔断，把碎片化短步试探压缩为高密度并行批次交付。"
+      content="OpenCode V2 效率守卫插件：通过静态执行基线、4 类运行时反模式分类器与 KV Cache 安全的尾部熔断，把碎片化微步压缩为高密度并行批次交付。"
     />
     <link rel="canonical" href="https://effective-agents.aigotowork.work/" />
-    <meta property="og:title" content="Effective Agents — 高密度编码 Agent 执行引擎" />
+    <meta property="og:title" content="Effective Agents — OpenCode V2 高密度批处理执行引擎" />
     <meta
       property="og:description"
-      content="Stop micro-stepping. Compress fragmented coding agent turns into high-density parallel batches without breaking KV Prompt Cache."
+      content="Stop micro-stepping. High-density parallel batch execution and KV-cache-safe circuit breakers for AI coding agents."
     />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://effective-agents.aigotowork.work/" />
@@ -33,335 +33,339 @@
     <header class="site-header">
       <div class="container header-inner">
         <a class="brand-link" href="./" aria-label="Effective Agents 首页">
-          <img class="brand-wordmark wordmark-light" src="brand/wordmark-light.svg" alt="Effective Agents" width="190" height="28" />
-          <img class="brand-wordmark wordmark-dark" src="brand/wordmark-dark.svg" alt="Effective Agents" width="190" height="28" />
+          <img class="brand-wordmark wordmark-dark" src="brand/wordmark-dark.svg" alt="Effective Agents" width="186" height="26" />
+          <img class="brand-wordmark wordmark-light" src="brand/wordmark-light.svg" alt="Effective Agents" width="186" height="26" />
         </a>
         <nav class="nav-links" aria-label="主导航">
-          <a href="#architecture">三层架构</a>
+          <a href="#pipeline">三层管线</a>
           <a href="#patterns">反模式熔断</a>
-          <a href="#benchmarks">实测账本</a>
+          <a href="#benchmarks">实测数据</a>
           <a href="docs/">安装文档</a>
-          <a href="brand/">品牌规范</a>
+          <a href="brand/">品牌套件</a>
         </nav>
         <div class="header-actions">
           <button id="theme-toggle" class="icon-btn" type="button" aria-label="切换明暗主题" title="切换明暗主题">
-            <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square">
+            <svg class="icon-sun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
               <circle cx="12" cy="12" r="4" />
-              <path d="M12 2v3m0 14v3M2 12h3m14 0h3M4.9 4.9l2.1 2.1m10 10 2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1" />
+              <path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M19.07 4.93l-1.41 1.41M6.34 17.66l-1.41 1.41" />
             </svg>
-            <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square">
+            <svg class="icon-moon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
               <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
             </svg>
           </button>
-          <a class="btn btn-secondary" href="https://github.com/aigotowork/effective-agents" target="_blank" rel="noopener noreferrer">GitHub</a>
+          <a class="btn" href="https://github.com/aigotowork/effective-agents" target="_blank" rel="noopener noreferrer">GitHub</a>
         </div>
       </div>
     </header>
 
     <main>
-      <section class="hero" aria-label="核心概览">
-        <div class="container">
-          <div class="hero-top">
-            <h1 class="hero-display">EFFECTIVE<br />AGENTS</h1>
-            <div class="hero-spec">
-              <div class="spec-row"><span>TARGET</span><strong>OPENCODE V2 PLUGIN</strong></div>
-              <div class="spec-row"><span>VERSION</span><strong>0.3.0 · ZERO DEPS</strong></div>
-              <div class="spec-row"><span>CACHE SAFETY</span><strong class="status-live">88.5% KV HIT</strong></div>
-              <p class="hero-thesis">
-                停止挤牙膏式单步试探。以静态执行基线前置批处理纪律，用运行时反模式分类器拦截重复打补丁循环，并从消息尾部无损熔断——不击穿前缀缓存，不污染会话历史。
-              </p>
+      <section class="hero" aria-label="产品概览与实时遥测台">
+        <div class="container hero-grid">
+          <div>
+            <div class="hero-meta">
+              <span class="pulse-dot" aria-hidden="true"></span>
+              <span>OpenCode V2 Plugin · v0.4.0 · MIT</span>
+            </div>
+            <h1 class="hero-title">停止挤牙膏式试探，<br />让 Agent 高密度批量交付。</h1>
+            <p class="hero-lead">
+              通过静态执行基线前置并行纪律，实时监测 Token 吞吐、工具批密度与隐式 shell 失败，在出现碎片化探查或打补丁死循环时从消息尾部无损熔断——不击穿 KV Prompt Cache，不污染会话历史。
+            </p>
+
+            <div class="install-box">
+              <div class="install-bar-head">
+                <div class="install-tabs" role="tablist" aria-label="安装方式">
+                  <button class="install-tab" role="tab" type="button" aria-selected="true" data-install="curl">curl</button>
+                  <button class="install-tab" role="tab" type="button" aria-selected="false" data-install="npx">npx</button>
+                  <button class="install-tab" role="tab" type="button" aria-selected="false" data-install="project">project</button>
+                </div>
+                <span class="install-hint">Node.js 20+ · 自动热加载</span>
+              </div>
+              <div class="install-bar-body">
+                <div class="install-cmd">
+                  <span class="sigil">$</span>
+                  <code id="install-code">curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh</code>
+                </div>
+                <button id="install-copy" class="copy-btn" type="button">COPY</button>
+              </div>
+            </div>
+
+            <div class="hero-metrics">
+              <div class="hero-metric">
+                <strong class="is-emerald">+316%</strong>
+                <span>并行批密度提升</span>
+              </div>
+              <div class="hero-metric">
+                <strong>88.5%</strong>
+                <span>KV Cache 命中率</span>
+              </div>
+              <div class="hero-metric">
+                <strong>19.6%</strong>
+                <span>回放标定触发率</span>
+              </div>
+              <div class="hero-metric">
+                <strong>0 deps</strong>
+                <span>纯标准库实现</span>
+              </div>
             </div>
           </div>
 
-          <div class="convergence-stage" aria-label="执行轨迹收敛引擎">
-            <div class="vermilion-pillar" aria-hidden="true"><span>CIRCUIT BREAKER</span></div>
-            <div class="stage-main">
-              <div class="stage-toolbar">
-                <span id="stage-caption" class="stage-caption">LIVE TELEMETRY · 碎片化微步经熔断轴压缩为高密度并行批轨</span>
-                <div class="mode-switch" role="group" aria-label="切换执行模式对比">
-                  <button class="mode-btn" type="button" data-mode="unfiltered" aria-pressed="false">无守卫 · 1.50/步</button>
-                  <button class="mode-btn" type="button" data-mode="governed" aria-pressed="true">Effective Agents · 6.25/步</button>
-                </div>
+          <!-- Interactive Telemetry Workbench -->
+          <div class="workbench" aria-label="交互式执行遥测台">
+            <div class="wb-header">
+              <div class="wb-title">
+                <span class="wb-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                <span>TELEMETRY WORKBENCH · LIVE TRACE</span>
               </div>
-              <div class="canvas-wrap">
-                <canvas id="convergence-canvas" aria-label="动态轨迹收敛图"></canvas>
-              </div>
-              <div class="stage-readout" id="stage-readout">
-                <div class="readout-cell">
-                  <span class="readout-label">Batch Density</span>
-                  <span class="readout-value" data-metric="density">6.25 tools/step</span>
-                </div>
-                <div class="readout-cell">
-                  <span class="readout-label">Batched Steps (&ge;3)</span>
-                  <span class="readout-value" data-metric="batched">75.0%</span>
-                </div>
-                <div class="readout-cell">
-                  <span class="readout-label">KV Prompt Cache</span>
-                  <span class="readout-value" data-metric="cache">88.5% HIT</span>
-                </div>
-                <div class="readout-cell">
-                  <span class="readout-label">Breaker State</span>
-                  <span class="readout-value is-alert" data-metric="state">CONVERGED</span>
-                </div>
+              <div class="mode-switch" role="group" aria-label="切换模式对比">
+                <button class="mode-btn" type="button" data-mode="unfiltered" aria-pressed="false">无守卫</button>
+                <button class="mode-btn" type="button" data-mode="governed" aria-pressed="true">Effective Agents</button>
               </div>
             </div>
-          </div>
+            <div class="wb-body">
+              <div class="wb-panel">
+                <div class="wb-panel-head">
+                  <span>Parallel Tool Batches</span>
+                  <span id="wb-density" class="val">6.25 tools/step · 75% batched</span>
+                </div>
+                <div id="led-matrix" class="led-matrix"></div>
+              </div>
 
-          <div class="install-strip" aria-label="一行安装命令">
-            <div class="install-tabs" role="tablist" aria-label="选择安装方式">
-              <button class="install-tab" role="tab" type="button" aria-selected="true" data-install="curl">curl</button>
-              <button class="install-tab" role="tab" type="button" aria-selected="false" data-install="npx">npx</button>
-              <button class="install-tab" role="tab" type="button" aria-selected="false" data-install="project">project</button>
+              <div class="wb-panel">
+                <div class="wb-panel-head">
+                  <span>Token Throughput &amp; Prefix Cache</span>
+                  <span id="wb-throughput-meta">Batch ID: 0xAF24 · 23.6k out peak</span>
+                </div>
+                <div class="chart-wrap">
+                  <canvas id="throughput-canvas" aria-label="吞吐量曲线"></canvas>
+                </div>
+              </div>
+
+              <div class="wb-meters">
+                <div class="meter-box is-emerald">
+                  <div>
+                    <div class="meter-label">KV-CACHE HIT</div>
+                    <div id="meter-kv" class="meter-value">88.5%</div>
+                  </div>
+                  <svg class="meter-wave" viewBox="0 0 68 28" fill="none" aria-hidden="true">
+                    <path d="M2 15H14L19 6L24 22L29 11L34 15H46L51 4L56 23L61 15H66" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="color:var(--ea-emerald)"/>
+                  </svg>
+                </div>
+                <div class="meter-box is-amber">
+                  <div>
+                    <div class="meter-label">CIRCUIT BREAKER</div>
+                    <div id="meter-breaker" class="meter-value">CONVERGED</div>
+                  </div>
+                  <svg class="meter-wave" viewBox="0 0 68 28" fill="none" aria-hidden="true">
+                    <path d="M2 14H15L20 5L25 23L31 8L36 19L41 14H50L55 9L60 17L66 14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="color:var(--ea-amber)"/>
+                  </svg>
+                </div>
+              </div>
             </div>
-            <div class="install-cmd">
-              <span class="prompt-sigil">$</span>
-              <code id="install-code">curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh</code>
-            </div>
-            <button id="install-copy" class="copy-btn" type="button">COPY</button>
           </div>
         </div>
       </section>
 
-      <section class="band band-tight" aria-label="核心实测指标">
+      <section id="pipeline" class="section">
         <div class="container">
-          <div class="ledger-strip">
-            <div class="ledger-cell">
-              <div class="ledger-num"><span class="accent">+</span>316%</div>
-              <div class="ledger-desc">真实重构会话并行批密度提升（1.50 &rarr; 6.25 tools/step）</div>
-              <div class="ledger-meta">LIVE OPENCODE TELEMETRY</div>
-            </div>
-            <div class="ledger-cell">
-              <div class="ledger-num">19.6<span class="accent">%</span></div>
-              <div class="ledger-desc">25 条真实历史会话离线回放触发率（较朴素阈值 84.9% 压降 65pt）</div>
-              <div class="ledger-meta">25-SESSION REPLAY · 357 STEPS</div>
-            </div>
-            <div class="ledger-cell">
-              <div class="ledger-num">88.5<span class="accent">%</span></div>
-              <div class="ledger-desc">messages-tail 尾部注入实测 KV Prompt Cache 命中率</div>
-              <div class="ledger-meta">ZERO SYSTEM PREFIX MUTATION</div>
-            </div>
-            <div class="ledger-cell">
-              <div class="ledger-num">0 <span class="accent">DEPS</span></div>
-              <div class="ledger-desc">纯 Node.js 20+ 标准库实现，多项目共享服务零事件串扰</div>
-              <div class="ledger-meta">LOCATION-SCOPED SERVER PLUGIN</div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section id="architecture" class="band">
-        <div class="container">
-          <div class="band-header">
-            <h2 class="band-title">三层执行治理闭环</h2>
-            <p class="band-lead">
-              单纯的「少于 2k Token 就报警」在真实会话中误报率高达 84.9%，还会破坏前缀缓存或诱发废话注水。Effective Agents 将治理拆解为静态基线、运行时分类与尾部无损熔断。
+          <div class="section-head">
+            <h2 class="section-title">三层执行治理管线</h2>
+            <p class="section-desc">
+              单纯按 <code>&lt; 2k Token</code> 报警会在真实会话中产生 84.9% 误报，还会击穿前缀缓存。点击下方各阶段查看 OpenCode V2 钩子边界与实际契约。
             </p>
           </div>
-          <div class="arch-list">
-            <article class="arch-row">
-              <div class="arch-index">01</div>
-              <div class="arch-name">
+          <div class="pipeline-shell">
+            <div class="pipeline-rail" role="tablist" aria-label="三层治理阶段">
+              <button class="pipe-stage" role="tab" type="button" aria-selected="true" data-stage="baseline">
+                <div class="pipe-top"><span>STAGE 01</span><span class="pipe-hook">event.system</span></div>
                 <h3>静态执行基线</h3>
-                <div class="arch-path">prompts/{lang}/baseline.md</div>
-              </div>
-              <p class="arch-body">
-                固定挂载于 <code>event.system</code> 静态前缀，从第 1 步建立按规模决策纪律：微小改动 1–2 步收敛，中大型任务强制「并行批量读 &rarr; 10 步推演并批量写 &rarr; 单脚本验证」。
-              </p>
-              <div class="arch-guarantee">
-                100% KV-CACHE PINNED<br />
-                架构重构会话实测 0 次干预即达 6.25 tools/step
-              </div>
-            </article>
-            <article class="arch-row">
-              <div class="arch-index">02</div>
-              <div class="arch-name">
+                <p>固定挂载于系统前缀，100% 命中 KV Cache，从第 1 步确立批量读写纪律。</p>
+              </button>
+              <button class="pipe-stage" role="tab" type="button" aria-selected="false" data-stage="classifier">
+                <div class="pipe-top"><span>STAGE 02</span><span class="pipe-hook">session.step.ended</span></div>
                 <h3>运行时反模式分类器</h3>
-                <div class="arch-path">src/domain/EfficiencyPolicy.js</div>
-              </div>
-              <p class="arch-body">
-                同步追踪 output、input_delta、并行批处理豁免（&ge; 3 tools）、隐式 shell 非零退出码识别与完整命令 SHA-1 哈希，精准识别 4 类低效病态并严格执行 L1 &rarr; L2 冷却升级。
-              </p>
-              <div class="arch-guarantee">
-                FALSE-POSITIVE CALIBRATED<br />
-                误报率由 84.87% 压降至 19.61%
-              </div>
-            </article>
-            <article class="arch-row">
-              <div class="arch-index">03</div>
-              <div class="arch-name">
+                <p>豁免 &ge;3 并行工具步，追踪隐式 shell 非零退出码与全命令 SHA-1 哈希。</p>
+              </button>
+              <button class="pipe-stage" role="tab" type="button" aria-selected="false" data-stage="breaker">
+                <div class="pipe-top"><span>STAGE 03</span><span class="pipe-hook">event.messages[tail]</span></div>
                 <h3>尾部无损熔断器</h3>
-                <div class="arch-path">src/domain/InterventionComposer.js</div>
-              </div>
-              <p class="arch-body">
-                仅在分类器命中时，于 <code>event.messages</code> 尾部临时注入 80–150 token 的 <code>&lt;system-reminder&gt;</code>，强制反注水、反过度设计与止损审查，不落盘、不修改历史消息。
-              </p>
-              <div class="arch-guarantee">
-                EPHEMERAL TAIL INJECTION<br />
-                实测触发后下一轮即拉起 9 个并行 write
-              </div>
-            </article>
+                <p>仅在命中时临时追加 80–150 token 指令，不落盘、不修改历史消息。</p>
+              </button>
+            </div>
+            <div class="pipeline-detail" id="pipeline-detail">
+              <div id="pipe-kv-list" class="pipe-kv-list"></div>
+              <pre id="pipe-code" class="code-pane"></pre>
+            </div>
           </div>
         </div>
       </section>
 
-      <section id="patterns" class="band">
+      <section id="patterns" class="section">
         <div class="container">
-          <div class="band-header">
-            <h2 class="band-title">四类反模式靶向熔断</h2>
-            <p class="band-lead">
-              选择左侧任一运行时病态，查看触发条件与实际注入到模型消息尾部的精准纠偏指令。
+          <div class="section-head">
+            <h2 class="section-title">四类反模式靶向熔断</h2>
+            <p class="section-desc">
+              针对不同低效病态输出差异化纠偏指令，内置反注水、反过度设计与止损退出约束。
             </p>
           </div>
-          <div class="inspector-grid">
-            <div class="pattern-ledger" role="tablist" aria-label="反模式列表">
-              <button class="pattern-btn" role="tab" type="button" aria-selected="true" data-pattern="serial-exploration">
-                <span class="severity-tag">L1</span>
+          <div class="inspector-shell">
+            <div class="pattern-list" role="tablist" aria-label="反模式列表">
+              <button class="pattern-row" role="tab" type="button" aria-selected="true" data-pattern="serial-exploration">
+                <span class="sev-pill">L1</span>
                 <div>
                   <h3>serial-exploration</h3>
-                  <p>连续低吞吐只读探查，一次只翻一个文件或搜一个关键词</p>
+                  <p>连续低吞吐只读探查，逐个翻文件或零散搜索</p>
                 </div>
-                <span class="pattern-arrow">&rarr;</span>
+                <span class="pattern-caret">&rarr;</span>
               </button>
-              <button class="pattern-btn" role="tab" type="button" aria-selected="false" data-pattern="micro-patching">
-                <span class="severity-tag">L1</span>
+              <button class="pattern-row" role="tab" type="button" aria-selected="false" data-pattern="micro-patching">
+                <span class="sev-pill">L1</span>
                 <div>
                   <h3>micro-patching</h3>
-                  <p>碎片化读写微步：改两行、跑一次检查、再读一行</p>
+                  <p>碎片化读写微步：改两行、跑一次、再读一行</p>
                 </div>
-                <span class="pattern-arrow">&rarr;</span>
+                <span class="pattern-caret">&rarr;</span>
               </button>
-              <button class="pattern-btn" role="tab" type="button" aria-selected="false" data-pattern="retry-loop">
-                <span class="severity-tag is-l2">L2</span>
+              <button class="pattern-row" role="tab" type="button" aria-selected="false" data-pattern="retry-loop">
+                <span class="sev-pill is-l2">L2</span>
                 <div>
                   <h3>retry-loop</h3>
-                  <p>同类失败或同目标反复打补丁（即使 &gt;2k Token 也会强制熔断）</p>
+                  <p>同类失败或同目标反复打补丁（不受 2k Token 豁免）</p>
                 </div>
-                <span class="pattern-arrow">&rarr;</span>
+                <span class="pattern-caret">&rarr;</span>
               </button>
-              <button class="pattern-btn" role="tab" type="button" aria-selected="false" data-pattern="stalled-drift">
-                <span class="severity-tag is-l2">L2</span>
+              <button class="pattern-row" role="tab" type="button" aria-selected="false" data-pattern="stalled-drift">
+                <span class="sev-pill is-l2">L2</span>
                 <div>
                   <h3>stalled-drift</h3>
                   <p>连续 4 步以上低效漂移仍未收敛到核心交付</p>
                 </div>
-                <span class="pattern-arrow">&rarr;</span>
+                <span class="pattern-caret">&rarr;</span>
               </button>
             </div>
-            <div class="inspector-console" id="pattern-console" aria-live="polite">
+            <div class="inspector-console" aria-live="polite">
               <div>
-                <div class="console-meta">
+                <div class="console-head">
                   <span id="console-id">PATTERN · serial-exploration</span>
-                  <span id="console-level" class="tag-live">LEVEL 1 · BATCH REPLAN</span>
+                  <span id="console-level" class="badge">LEVEL 1 · BATCH REPLAN</span>
                 </div>
                 <p id="console-rule" class="console-rule"></p>
                 <pre id="console-payload" class="console-payload"></pre>
               </div>
               <div class="console-foot">
                 <span>TARGET: event.messages[tail]</span>
-                <span>PERSISTENCE: NONE (EPHEMERAL)</span>
+                <span>PERSISTENCE: EPHEMERAL</span>
               </div>
             </div>
           </div>
         </div>
       </section>
 
-      <section id="benchmarks" class="band">
+      <section id="benchmarks" class="section">
         <div class="container">
-          <div class="band-header">
-            <h2 class="band-title">25 条真实会话回放账本</h2>
-            <p class="band-lead">
-              通过 <code>effective-agents replay --compare</code> 在 25 条本机真实开发会话（357 个工具步）上横向对比 4 套策略触发率与冷却抑制表现。
+          <div class="section-head">
+            <h2 class="section-title">真实会话回放与四臂实测</h2>
+            <p class="section-desc">
+              所有数据均可在本机通过 <code>effective-agents replay --compare</code> 与 <code>npm run eval:ab</code> 复现。
             </p>
           </div>
-          <div class="data-table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Policy Profile</th>
-                  <th class="num">Tool Steps</th>
-                  <th class="num">Batched Exempt</th>
-                  <th class="num">L1</th>
-                  <th class="num">L2</th>
-                  <th class="num">Cooldown Suppressed</th>
-                  <th>Trigger Rate</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td class="mono">naive_either_no_batch</td>
-                  <td class="num mono">357</td>
-                  <td class="num mono">0</td>
-                  <td class="num mono">72</td>
-                  <td class="num mono">231</td>
-                  <td class="num mono">0</td>
-                  <td>
-                    <div class="bar-meter">
-                      <div class="bar-track"><div class="bar-fill" style="width:84.87%"></div></div>
-                      <span class="mono">84.87%</span>
-                    </div>
-                  </td>
-                </tr>
-                <tr class="is-calibrated">
-                  <td class="mono">default_calibrated (SHIPPED)</td>
-                  <td class="num mono">357</td>
-                  <td class="num mono">63</td>
-                  <td class="num mono">47</td>
-                  <td class="num mono">23</td>
-                  <td class="num mono">51</td>
-                  <td>
-                    <div class="bar-meter">
-                      <div class="bar-track"><div class="bar-fill is-vermilion" style="width:19.61%"></div></div>
-                      <span class="mono">19.61%</span>
-                    </div>
-                  </td>
-                </tr>
-                <tr>
-                  <td class="mono">strict_3_steps</td>
-                  <td class="num mono">357</td>
-                  <td class="num mono">63</td>
-                  <td class="num mono">31</td>
-                  <td class="num mono">16</td>
-                  <td class="num mono">28</td>
-                  <td>
-                    <div class="bar-meter">
-                      <div class="bar-track"><div class="bar-fill" style="width:13.17%"></div></div>
-                      <span class="mono">13.17%</span>
-                    </div>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
+          <div class="bench-grid">
+            <div class="table-shell">
+              <div class="table-bar">
+                <span>25-SESSION OFFLINE REPLAY</span>
+                <span>357 REAL TOOL STEPS</span>
+              </div>
+              <div class="data-table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Policy Profile</th>
+                      <th class="num">Exempt</th>
+                      <th class="num">L1 / L2</th>
+                      <th class="num">Cooldown</th>
+                      <th>Trigger Rate</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td class="mono">naive_either_no_batch</td>
+                      <td class="num mono">0</td>
+                      <td class="num mono">72 / 231</td>
+                      <td class="num mono">0</td>
+                      <td>
+                        <div class="meter-inline">
+                          <div class="meter-track"><div class="meter-fill is-amber" style="width:84.87%"></div></div>
+                          <span class="mono">84.87%</span>
+                        </div>
+                      </td>
+                    </tr>
+                    <tr class="is-active">
+                      <td class="mono">default_calibrated</td>
+                      <td class="num mono">63</td>
+                      <td class="num mono">47 / 23</td>
+                      <td class="num mono">51</td>
+                      <td>
+                        <div class="meter-inline">
+                          <div class="meter-track"><div class="meter-fill is-emerald" style="width:19.61%"></div></div>
+                          <span class="mono">19.61%</span>
+                        </div>
+                      </td>
+                    </tr>
+                    <tr>
+                      <td class="mono">strict_3_steps</td>
+                      <td class="num mono">63</td>
+                      <td class="num mono">31 / 16</td>
+                      <td class="num mono">28</td>
+                      <td>
+                        <div class="meter-inline">
+                          <div class="meter-track"><div class="meter-fill" style="width:13.17%"></div></div>
+                          <span class="mono">13.17%</span>
+                        </div>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="ab-panel">
+              <div class="table-bar">
+                <span>LIVE &amp; 4-ARM A/B DELTA</span>
+                <span>VERIFIED</span>
+              </div>
+              <div class="ab-rows">
+                <div class="ab-item">
+                  <div class="ab-item-head"><span>真实重构会话批密度</span><strong>1.50 &rarr; 6.25 / step</strong></div>
+                  <p class="ab-note">0 次事中拦截即自发达成 7读 → 7读 → 13写 → 17写 → 1验证（+316%）。</p>
+                </div>
+                <div class="ab-item">
+                  <div class="ab-item-head"><span>熔断后下一轮收敛</span><strong>9 parallel writes</strong></div>
+                  <p class="ab-note">平台重构命中 micro-patching 后，下一轮单步输出 23.6k token，KV 命中 88.5%。</p>
+                </div>
+                <div class="ab-item">
+                  <div class="ab-item-head"><span>T1 多文件重构 A/B</span><strong>-25% steps · +77% density</strong></div>
+                  <p class="ab-note">full 组 6 步完成（对照组 8 步），KV Cache 命中率 86.8% vs 77.1%。</p>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </section>
 
-      <section class="band">
+      <section class="section">
         <div class="container">
-          <div class="band-header">
-            <h2 class="band-title">三十秒接入工作流</h2>
-            <p class="band-lead">
-              零手动克隆、零配置样板。一条命令装入全局插件目录，OpenCode V2 自动热加载。
+          <div class="section-head">
+            <h2 class="section-title">零门槛接入与日常诊断</h2>
+            <p class="section-desc">
+              内置零依赖 <code>effective-agents</code> CLI 与 OpenCode 对话内斜杠命令，安装、诊断与观测一步到位。
             </p>
           </div>
-          <div class="flow-grid">
-            <div class="flow-step">
-              <div class="arch-index">01</div>
-              <h3>一行安装</h3>
-              <p>自动校验 Node 20+ 并写入 <code>~/.config/opencode/plugins/effective-agents</code>，支持 <code>--project</code> 项目级安装。</p>
-              <pre class="code-line">curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh</pre>
+          <div class="cli-shell">
+            <div class="cli-tabs" role="tablist" aria-label="CLI 示例">
+              <button class="cli-tab" role="tab" type="button" aria-selected="true" data-cli="install">01 · One-Line Install</button>
+              <button class="cli-tab" role="tab" type="button" aria-selected="false" data-cli="doctor">02 · Doctor &amp; Status</button>
+              <button class="cli-tab" role="tab" type="button" aria-selected="false" data-cli="slash">03 · Slash Controls</button>
             </div>
-            <div class="flow-step">
-              <div class="arch-index">02</div>
-              <h3>对话内实时控制</h3>
-              <p>任意 OpenCode 会话中随时查看当前连击、冷却状态或切换 <code>shadow</code> 只观测不干预模式。</p>
-              <pre class="code-line">/effective-agents status</pre>
-            </div>
-            <div class="flow-step">
-              <div class="arch-index">03</div>
-              <h3>量化复盘与自检</h3>
-              <p>一键审计本地 JSONL 遥测与干预前后批密度变化，或运行环境诊断。</p>
-              <pre class="code-line">npx github:aigotowork/effective-agents observe</pre>
-            </div>
+            <pre id="cli-output" class="cli-output"></pre>
           </div>
         </div>
       </section>
@@ -369,12 +373,12 @@
 
     <footer class="site-footer">
       <div class="container footer-inner">
-        <span>EFFECTIVE AGENTS v0.3.0 · MIT LICENSE · © 2026 AIGOTOWORK</span>
+        <span>EFFECTIVE AGENTS v0.4.0 · MIT LICENSE · © 2026 AIGOTOWORK</span>
         <div class="footer-links">
-          <a href="docs/">DOCS</a>
-          <a href="brand/">BRAND KIT</a>
-          <a href="install.sh">INSTALL.SH</a>
-          <a href="https://github.com/aigotowork/effective-agents" target="_blank" rel="noopener noreferrer">GITHUB</a>
+          <a href="docs/">Docs</a>
+          <a href="brand/">Brand Kit</a>
+          <a href="install.sh">install.sh</a>
+          <a href="https://github.com/aigotowork/effective-agents" target="_blank" rel="noopener noreferrer">GitHub</a>
         </div>
       </div>
     </footer>

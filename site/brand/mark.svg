@@ -1,8 +1,24 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
-  <rect width="64" height="64" fill="#0A0A09"/>
-  <rect x="12" y="12" width="10" height="40" fill="#C22D14"/>
-  <rect x="28" y="12" width="24" height="9" fill="#F2EDE2"/>
-  <rect x="28" y="27.5" width="24" height="9" fill="#F2EDE2"/>
-  <rect x="28" y="43" width="16" height="9" fill="#F2EDE2"/>
-  <circle cx="50" cy="47.5" r="3.5" fill="#C22D14"/>
+  <defs>
+    <linearGradient id="ea-rail-top" x1="8" y1="12" x2="56" y2="32" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#C8D3E3"/>
+    </linearGradient>
+    <linearGradient id="ea-rail-mid" x1="8" y1="32" x2="58" y2="32" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#22D399"/>
+      <stop offset="1" stop-color="#56A8FF"/>
+    </linearGradient>
+    <linearGradient id="ea-rail-bot" x1="8" y1="52" x2="56" y2="32" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#8A96A8"/>
+      <stop offset="1" stop-color="#FFFFFF"/>
+    </linearGradient>
+  </defs>
+  <!-- Top converging batch rail -->
+  <path d="M10 13H26.5L47 26.5H36.5L22.5 18H10V13Z" fill="url(#ea-rail-top)"/>
+  <!-- Center high-density parallel core -->
+  <path d="M10 29H54L46.5 35H10V29Z" fill="url(#ea-rail-mid)"/>
+  <!-- Bottom converging batch rail -->
+  <path d="M10 46H22.5L36.5 37.5H47L26.5 51H10V46Z" fill="url(#ea-rail-bot)"/>
+  <!-- Circuit breaker precision pulse node -->
+  <rect x="49" y="29" width="6" height="6" rx="1.5" fill="#FF6B3D"/>
 </svg>

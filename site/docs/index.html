@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="light">
+<html lang="zh-CN" data-theme="dark">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -19,35 +19,35 @@
     <header class="site-header">
       <div class="container header-inner">
         <a class="brand-link" href="../" aria-label="Effective Agents 首页">
-          <img class="brand-wordmark wordmark-light" src="../brand/wordmark-light.svg" alt="Effective Agents" width="190" height="28" />
-          <img class="brand-wordmark wordmark-dark" src="../brand/wordmark-dark.svg" alt="Effective Agents" width="190" height="28" />
+          <img class="brand-wordmark wordmark-dark" src="../brand/wordmark-dark.svg" alt="Effective Agents" width="186" height="26" />
+          <img class="brand-wordmark wordmark-light" src="../brand/wordmark-light.svg" alt="Effective Agents" width="186" height="26" />
         </a>
         <nav class="nav-links" aria-label="主导航">
           <a href="../">首页</a>
           <a href="./" aria-current="page">安装文档</a>
-          <a href="../brand/">品牌规范</a>
+          <a href="../brand/">品牌套件</a>
         </nav>
         <div class="header-actions">
           <button id="theme-toggle" class="icon-btn" type="button" aria-label="切换明暗主题">
-            <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square">
+            <svg class="icon-sun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
               <circle cx="12" cy="12" r="4" />
-              <path d="M12 2v3m0 14v3M2 12h3m14 0h3" />
+              <path d="M12 2v2m0 16v2M2 12h2m16 0h2" />
             </svg>
-            <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square">
+            <svg class="icon-moon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
               <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
             </svg>
           </button>
-          <a class="btn btn-secondary" href="https://github.com/aigotowork/effective-agents" target="_blank" rel="noopener noreferrer">GitHub</a>
+          <a class="btn" href="https://github.com/aigotowork/effective-agents" target="_blank" rel="noopener noreferrer">GitHub</a>
         </div>
       </div>
     </header>
 
     <main>
-      <section class="subpage-hero">
+      <section class="sub-hero">
         <div class="container">
-          <h1 class="subpage-title">DOCUMENTATION</h1>
-          <p class="subpage-lead">
-            要求 Node.js 20+ 与 OpenCode V2。零外部依赖，一行命令完成全局或项目级安装，自动热加载生效。
+          <h1 class="sub-title">安装与使用文档</h1>
+          <p class="sub-lead">
+            要求 Node.js 20+ 与 OpenCode V2。零外部依赖，一行命令装入全局或项目插件目录并自动热加载。
           </p>
         </div>
       </section>
@@ -64,7 +64,7 @@
         <div>
           <section id="install" class="doc-section">
             <h2>01 · 一行安装</h2>
-            <p>推荐通过官方安装脚本直接安装到全局插件目录 <code>~/.config/opencode/plugins/effective-agents</code>：</p>
+            <p>推荐通过官方脚本直接安装至 <code>~/.config/opencode/plugins/effective-agents</code>：</p>
             <pre class="code-block"># 全局安装（推荐）
 curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh
 
@@ -73,51 +73,55 @@ curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh -s -- --proj
 
 # 卸载
 curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh -s -- --uninstall</pre>
-            <p>也可通过 <code>npx</code> 直接运行，无需手动 <code>git clone</code>：</p>
+            <p>也支持免克隆 <code>npx</code> 安装：</p>
             <pre class="code-block">npx github:aigotowork/effective-agents install</pre>
           </section>
 
           <section id="cli" class="doc-section">
             <h2>02 · 统一 CLI</h2>
-            <p>仓库内置零依赖 <code>effective-agents</code> CLI，封装安装、状态检查、环境诊断与遥测分析：</p>
-            <div class="data-table-wrap">
-              <table class="data-table">
-                <thead>
-                  <tr><th>Command</th><th>Description</th></tr>
-                </thead>
-                <tbody>
-                  <tr><td class="mono">effective-agents install [--project]</td><td>安装或更新插件至全局 / 当前项目目录</td></tr>
-                  <tr><td class="mono">effective-agents status</td><td>查看安装版本、目录路径与累计观测的批密度摘要</td></tr>
-                  <tr><td class="mono">effective-agents doctor</td><td>自检 Node 20+、插件入口、提示词模板、OpenCode CLI 与日志写权限</td></tr>
-                  <tr><td class="mono">effective-agents observe [--limit 10]</td><td>分析 <code>~/.local/share/opencode/effective-agents.jsonl</code> 干预改善率</td></tr>
-                  <tr><td class="mono">effective-agents replay --compare</td><td>回放本机历史会话，对比 4 套策略触发率</td></tr>
-                  <tr><td class="mono">effective-agents uninstall</td><td>干净移除已安装插件目录</td></tr>
-                </tbody>
-              </table>
+            <p>内置零依赖 <code>effective-agents</code> CLI，覆盖安装、状态查看、环境自检与遥测复盘：</p>
+            <div class="table-shell">
+              <div class="data-table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr><th>Command</th><th>Description</th></tr>
+                  </thead>
+                  <tbody>
+                    <tr><td class="mono">effective-agents install [--project]</td><td>安装或更新插件至全局 / 当前项目目录</td></tr>
+                    <tr><td class="mono">effective-agents status</td><td>查看安装版本、目录路径与累计观测的批密度摘要</td></tr>
+                    <tr><td class="mono">effective-agents doctor</td><td>自检 Node 20+、插件入口、提示词模板、OpenCode CLI 与日志权限</td></tr>
+                    <tr><td class="mono">effective-agents observe [--limit 10]</td><td>分析 <code>~/.local/share/opencode/effective-agents.jsonl</code> 干预改善率</td></tr>
+                    <tr><td class="mono">effective-agents replay --compare</td><td>回放本机历史会话，对比 4 套策略触发率</td></tr>
+                    <tr><td class="mono">effective-agents uninstall</td><td>干净移除已安装插件目录</td></tr>
+                  </tbody>
+                </table>
+              </div>
             </div>
           </section>
 
           <section id="slash" class="doc-section">
             <h2>03 · 对话内斜杠命令</h2>
-            <p>在任意 OpenCode 对话中直接输入以下命令即时控制当前会话，无需重启：</p>
-            <div class="data-table-wrap">
-              <table class="data-table">
-                <thead>
-                  <tr><th>Slash Command</th><th>Effect</th></tr>
-                </thead>
-                <tbody>
-                  <tr><td class="mono">/effective-agents status</td><td>输出当前模式、阈值、连续低效步数、冷却余量与反模式统计</td></tr>
-                  <tr><td class="mono">/effective-agents shadow</td><td>切换至观测模式：只记录 JSONL 遥测，不注入任何指令</td></tr>
-                  <tr><td class="mono">/effective-agents enforce</td><td>开启完整三层治理（静态基线 + 尾部靶向熔断）</td></tr>
-                  <tr><td class="mono">/effective-agents off / on / reset</td><td>临时关闭、恢复或清零当前会话状态计数器</td></tr>
-                </tbody>
-              </table>
+            <p>在任意 OpenCode 会话中直接输入以下命令即时生效：</p>
+            <div class="table-shell">
+              <div class="data-table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr><th>Slash Command</th><th>Effect</th></tr>
+                  </thead>
+                  <tbody>
+                    <tr><td class="mono">/effective-agents status</td><td>查看当前模式、阈值、连续低效步数、冷却余量与反模式统计</td></tr>
+                    <tr><td class="mono">/effective-agents shadow</td><td>切入只观测模式：仅记录 JSONL 遥测，不向模型注入指令</td></tr>
+                    <tr><td class="mono">/effective-agents enforce</td><td>开启完整三层治理（静态基线 + 尾部靶向熔断）</td></tr>
+                    <tr><td class="mono">/effective-agents off / on / reset</td><td>临时关闭、恢复或清零当前会话计数器</td></tr>
+                  </tbody>
+                </table>
+              </div>
             </div>
           </section>
 
           <section id="config" class="doc-section">
             <h2>04 · opencode.jsonc 配置</h2>
-            <p>开箱即用的默认参数已经过 25 条真实会话回放标定。如需按团队习惯覆写阈值，可在 <code>opencode.jsonc</code> 中声明：</p>
+            <p>默认阈值已通过 25 条真实会话回放标定；如需覆写，可在 <code>opencode.jsonc</code> 中配置：</p>
             <pre class="code-block">{
   "$schema": "https://opencode.ai/config.json",
   "plugins": [
@@ -157,11 +161,11 @@ npm run eval:ab         # 运行 T1~T4 四臂真实 LLM 隔离基准</pre>
 
     <footer class="site-footer">
       <div class="container footer-inner">
-        <span>EFFECTIVE AGENTS v0.3.0 · MIT LICENSE</span>
+        <span>EFFECTIVE AGENTS v0.4.0 · MIT LICENSE</span>
         <div class="footer-links">
-          <a href="../">HOME</a>
-          <a href="../brand/">BRAND KIT</a>
-          <a href="https://github.com/aigotowork/effective-agents" target="_blank" rel="noopener noreferrer">GITHUB</a>
+          <a href="../">Home</a>
+          <a href="../brand/">Brand Kit</a>
+          <a href="https://github.com/aigotowork/effective-agents" target="_blank" rel="noopener noreferrer">GitHub</a>
         </div>
       </div>
     </footer>
