@@ -38,7 +38,7 @@ A naive `< 2k tokens` alarm fails in production — on 25 real OpenCode sessions
 ## Three-Layer Governance
 
 1. **Static Execution Baseline (`prompts/<lang>/baseline.md`)** — Pinned in `event.system` so it stays 100% KV-cached. Sets scope-aware discipline from step 1.
-2. **Runtime Anti-Pattern Classifier (`src/domain/`)** — Tracks `output`, `input_delta`, parallel tool batching (`>= 3` tools exempted), implicit non-zero shell exit codes in `session.tool.success`, full-command SHA-1 hashing, and cooldown with strict L1→L2 escalation across 4 anti-patterns: `serial-exploration`, `micro-patching`, `retry-loop`, and `stalled-drift`.
+2. **Runtime Anti-Pattern Classifier (`src/domain/`)** — Tracks `output`, `input_delta`, parallel/compound/file-backed script batching (`>= 3` tools, `compoundBatchTools`, or failure-free batch scripts exempted), implicit non-zero shell exit codes & tracebacks in `session.tool.success`, read/write-scoped target tracking with full-command SHA-1 hashing, and cooldown with strict L1→L2 escalation across 4 anti-patterns: `serial-exploration`, `micro-patching`, `retry-loop`, and `stalled-drift`.
 3. **KV-Cache-Safe Tail Circuit Breakers (`prompts/<lang>/<pattern>.md`)** — Appends a concise 80–150 token `<system-reminder>` to `event.messages` tail (`messages-tail`), never mutating the static system prefix or persisted session history.
 
 ## Measured Results

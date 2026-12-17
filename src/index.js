@@ -9,7 +9,7 @@ export {
   TOKEN_MATCH_MODES,
   normalizeConfig,
 } from "./contracts.js";
-export { EfficiencyPolicy } from "./domain/EfficiencyPolicy.js";
+export { EfficiencyPolicy, isBatchShellCommand } from "./domain/EfficiencyPolicy.js";
 export { InterventionComposer } from "./domain/InterventionComposer.js";
 export { PromptRegistry } from "./domain/PromptRegistry.js";
 export { SessionEfficiencyState } from "./domain/SessionEfficiencyState.js";

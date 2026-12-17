@@ -23,6 +23,7 @@ export class SessionEfficiencyState {
   constructor(sessionID, { isSubagent = false } = {}) {
     this.sessionID = sessionID;
     this.isSubagent = isSubagent;
+    this.lastActivityAt = Date.now();
     /** @type {StepMetrics[]} */
     this.recentSteps = [];
     this.previousTotalInputTokens = null;
@@ -40,7 +41,7 @@ export class SessionEfficiencyState {
 
     /**
      * Active step accumulator keyed by assistantMessageID.
-     * @type {Map<string, { agent: string, toolNames: string[], targets: string[], failedCount: number, callNames: Map<string, string> }>}
+     * @type {Map<string, { agent: string, toolNames: string[], targets: string[], failedCount: number, scriptBatchCount: number, callNames: Map<string, string> }>}
      */
     this.inFlightSteps = new Map();
 
@@ -58,6 +59,7 @@ export class SessionEfficiencyState {
    * @param {string} [agent]
    */
   #ensureBucket(messageID, agent = "unknown") {
+    this.lastActivityAt = Date.now();
     let bucket = this.inFlightSteps.get(messageID);
     if (!bucket) {
       bucket = {
@@ -65,6 +67,7 @@ export class SessionEfficiencyState {
         toolNames: [],
         targets: [],
         failedCount: 0,
+        scriptBatchCount: 0,
         callNames: new Map(),
       };
       this.inFlightSteps.set(messageID, bucket);
@@ -96,7 +99,7 @@ export class SessionEfficiencyState {
     return this.inFlightSteps.get(messageID)?.callNames.get(callID) || null;
   }
 
-  recordToolEvent(messageID, { callID, toolName, target = null, failed = false }) {
+  recordToolEvent(messageID, { callID, toolName, target = null, failed = false, isScriptBatch = false }) {
     if (!messageID) return;
     const bucket = this.#ensureBucket(messageID);
     if (failed) {
@@ -105,6 +108,9 @@ export class SessionEfficiencyState {
     }
     const resolvedName = toolName || (callID ? bucket.callNames.get(callID) : null) || "tool";
     bucket.toolNames.push(resolvedName);
+    if (isScriptBatch) {
+      bucket.scriptBatchCount += 1;
+    }
     if (target) {
       bucket.targets.push(target);
     }
@@ -306,7 +312,10 @@ export class SessionEfficiencyState {
     // cancel the stale intervention instead of nagging the next turn.
     if (policy && this.inFlightSteps.size > 0) {
       for (const bucket of this.inFlightSteps.values()) {
-        if (policy.classifyBatchActivity(bucket.toolNames, bucket.failedCount).batched) {
+        if (
+          policy.classifyBatchActivity(bucket.toolNames, bucket.failedCount, bucket.scriptBatchCount)
+            .batched
+        ) {
           this.pendingIntervention = null;
           this.consecutiveLowSteps = 0;
           this.lastInterventionLevel = INTERVENTION_LEVELS.NONE;

@@ -22,18 +22,19 @@
 - 模板位于 `prompts/<lang>/baseline.md`，通过 `event.system` 固定挂载。
 - 因为内容跨轮次完全静态，**完整命中 KV Prompt Cache**，从第 1 步建立纪律：
   - 小改动/简单问答/收尾验证：1~2 步直达，不画蛇添足。
-  - 中大型任务：三段式批处理（并行读全上下文 → 规划未来约 10 步并重排压缩为 1~2 批次写入 → 单条脚本验证）。
-  - 领域模型与契约优先：同一问题连续修 2 次未收敛即停止打补丁，转向根因与架构审查。
+  - 批次规划与并行执行：以「批（Batch）」为基本执行单元，每批先明确目标、步骤清单与依赖，做到批量读、批量写、批量执行。
+  - 落盘脚本编排：复杂多步骤操作、跨文件批量提取/转换或组合验证，优先写 Python / Node.js / bash 脚本落盘后执行；若某步报错，直接修正对应方法并重跑。
+  - 代码质量与设计原则：面向对象与面向领域（清晰概念模型与边界，同一问题修 2 次未收敛即停手审查根因）、优先复用与开源成熟方案不造轮子、优雅高信息封装拒绝啰嗦与低价值代码。
 
 ### 第二层：运行时反模式分类器（Runtime Classifier）
 - 由 `StepMetrics`（值对象）、`EfficiencyPolicy`（策略契约）、`SessionEfficiencyState`（单会话聚合根）构成，面向契约解耦。
 - **低吞吐判定（防误伤校准）**：
   - 默认 `tokenMatchMode: "both"`：严格要求具备上一轮 `input` 基线（冷启动首步不误伤小任务），且同时满足 `output < 2000` 与 `input_delta < 2000`。
-  - **并行与复合批量豁免**：单步并行发起 `>= 3` 个工具调用（`batchToolThreshold`），或无报错调用复合批处理工具（`browser_batch` / `execute` / `multiedit` / `apply_patch`），直接判定为高密度批量步并重置连续低效计数。
+  - **并行、复合与脚本批量豁免**：单步并行发起 `>= 3` 个工具调用（`batchToolThreshold`），或无报错调用复合批处理工具（`browser_batch` / `execute` / `multiedit` / `apply_patch`），或无报错执行落盘批处理脚本/多步串联命令（`script_batch`），直接判定为高密度批量步并重置连续低效计数。
   - **异步事件总线竞态保护**：当 `context` 钩子早于上一步 `session.step.ended` 到达时，若在途步已完成批处理则直接取消过时干预；否则标记该在途步为 `preIntervention`，避免误扣冷却步数或污染干预前后效果配对。
   - **正常收尾豁免**：无工具调用的 `finish === "stop"` 直接豁免并清零计数。
   - **冷却与严格升级**：触发后进入 `cooldownSteps: 2` 冷却；同级别干预必须遵守冷却，只有从 L1 严格升级至 L2 时才允许穿透冷却。
-- **高 Token 死循环兜底**：即便单步输出超过 2000 token，只要出现连续工具失败（覆盖 `session.tool.failed` 以及 `shell`/`execute` 在 `session.tool.success` 中的非零退出/测试断言失败，`repeatedFailureThreshold: 2`）或在窗口内反复触碰同一文件/同一 shell 命令（对完整命令做 SHA-1 哈希防止前缀碰撞，`repeatedTargetThreshold: 3`），直接触发 L2。
+- **高 Token 死循环兜底**：即便单步输出超过 2000 token，只要出现连续工具失败（覆盖 `session.tool.failed` 以及 `shell`/`execute` 在 `session.tool.success` 中的非零退出、Python Traceback/AssertionError、JS/TS 报错，`repeatedFailureThreshold: 2`）或在窗口内按读写意图隔离后仍反复触碰同一目标（`read:<path>` / `write:<path>` / 完整命令 SHA-1 哈希，`repeatedTargetThreshold: 3`），直接触发 L2。
 - **四类反模式归类**：
   1. `serial-exploration`：连续纯只读工具低吞吐探查。
   2. `micro-patching`：碎片化读写/小改交替。

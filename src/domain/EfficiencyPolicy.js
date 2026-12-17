@@ -1,6 +1,6 @@
 import { ANTI_PATTERNS, INTERVENTION_LEVELS, TOKEN_MATCH_MODES } from "../contracts.js";
 
-const READ_ONLY_TOOLS = new Set([
+export const READ_ONLY_TOOLS = new Set([
   "read",
   "grep",
   "glob",
@@ -11,7 +11,49 @@ const READ_ONLY_TOOLS = new Set([
   "search",
 ]);
 
-const WRITE_TOOLS = new Set(["write", "edit", "apply_patch", "multiedit", "patch"]);
+export const WRITE_TOOLS = new Set(["write", "edit", "apply_patch", "multiedit", "patch"]);
+
+export const EXEC_TOOLS = new Set(["shell", "bash", "execute", "terminal"]);
+
+const FILE_SCRIPT_EXEC_RE =
+  /^(?:[A-Z_][A-Z0-9_]*=\S+\s+)*(?:env\s+)?(?:python3?|node|bun|deno|tsx|ts-node|bash|sh|zsh)\s+(?:-[a-zA-Z0-9]+\s+)*(?:"[^"*?]+\.(?:py|mjs|cjs|js|ts|sh|bash|zsh)"|'[^'*?]+\.(?:py|mjs|cjs|js|ts|sh|bash|zsh)'|[^\s"'*?]+\.(?:py|mjs|cjs|js|ts|sh|bash|zsh))(?:\s|$)/;
+
+const DIRECT_SCRIPT_EXEC_RE =
+  /^(?:[A-Z_][A-Z0-9_]*=\S+\s+)*(?:\.\/|\/)[^\s"'*?]+\.(?:py|mjs|cjs|js|ts|sh|bash|zsh)(?:\s|$)/;
+
+const HEREDOC_RE = /<<-?\s*['"]?[A-Za-z_][A-Za-z0-9_]*['"]?/;
+
+/**
+ * Identify shell commands that orchestrate a batch workflow:
+ * - Executing a file-backed Python / Node.js / bash script (e.g. `node tmp/batch.mjs`, `python3 scripts/fix.py`, `./run.sh`)
+ * - Multi-step compound orchestration (`>= 3` chained `&&` segments, `>= 3` non-empty script lines, or heredoc)
+ * Excludes test runner invocations like `node --test ...` so single-command test retries remain tracked.
+ * @param {string} command
+ * @returns {boolean}
+ */
+export function isBatchShellCommand(command) {
+  if (typeof command !== "string") return false;
+  const trimmed = command.trim();
+  if (!trimmed) return false;
+
+  if (HEREDOC_RE.test(trimmed)) return true;
+
+  const nonEmptyLines = trimmed
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && !line.startsWith("#"));
+  if (nonEmptyLines.length >= 3) return true;
+
+  const chainedSegments = trimmed
+    .split(/\s*&&\s*/)
+    .map((seg) => seg.trim())
+    .filter(Boolean);
+  if (chainedSegments.length >= 3) return true;
+
+  // Single-line script file execution (excluding `node --test`)
+  if (/\bnode\s+--test\b/.test(trimmed)) return false;
+  return FILE_SCRIPT_EXEC_RE.test(trimmed) || DIRECT_SCRIPT_EXEC_RE.test(trimmed);
+}
 
 /**
  * @typedef {Object} StepEvaluation
@@ -38,13 +80,15 @@ export class EfficiencyPolicy {
 
   /**
    * True when a step's tool invocations represent high-density batched work:
-   * either >= batchToolThreshold parallel calls, or a failure-free compound
-   * batch tool (e.g. `browser_batch`, `execute`, `multiedit`, `apply_patch`).
+   * - `>= batchToolThreshold` parallel calls
+   * - a failure-free compound batch tool (e.g. `browser_batch`, `execute`, `multiedit`, `apply_patch`)
+   * - a failure-free file-backed or multi-step batch script execution
    * @param {readonly string[]} toolNames
    * @param {number} [failedCount]
+   * @param {number} [scriptBatchCount]
    * @returns {{ batched: boolean, reason: string | null }}
    */
-  classifyBatchActivity(toolNames, failedCount = 0) {
+  classifyBatchActivity(toolNames, failedCount = 0, scriptBatchCount = 0) {
     const list = Array.isArray(toolNames) ? toolNames : [];
     if (list.length >= this.config.batchToolThreshold) {
       return { batched: true, reason: `batched_tools(${list.length})` };
@@ -55,6 +99,9 @@ export class EfficiencyPolicy {
         if (this.compoundBatchTools.has(lower)) {
           return { batched: true, reason: `compound_batch(${lower})` };
         }
+      }
+      if (scriptBatchCount > 0) {
+        return { batched: true, reason: `script_batch(${scriptBatchCount})` };
       }
     }
     return { batched: false, reason: null };
@@ -84,7 +131,11 @@ export class EfficiencyPolicy {
       });
     }
 
-    const batchActivity = this.classifyBatchActivity(step.toolNames, step.failedToolCount);
+    const batchActivity = this.classifyBatchActivity(
+      step.toolNames,
+      step.failedToolCount,
+      step.scriptBatchCount,
+    );
     if (batchActivity.batched) {
       return Object.freeze({
         exempt: false,
@@ -139,7 +190,7 @@ export class EfficiencyPolicy {
   /**
    * Detect structural thrashing across a sliding window of recent steps:
    * - Consecutive tool failures (patch-retry loop)
-   * - Repeatedly touching the same file/target across separate steps
+   * - Repeatedly touching the same scoped target (read/write/cmd) across separate steps
    * @param {readonly import("./StepMetrics.js").StepMetrics[]} recentSteps
    * @returns {{ structuralRisk: boolean, signals: readonly string[] }}
    */

@@ -13,6 +13,7 @@ export class StepMetrics {
    * @param {number | null} params.inputDeltaTokens
    * @param {number} params.toolCount
    * @param {number} params.failedToolCount
+   * @param {number} params.scriptBatchCount
    * @param {readonly string[]} params.toolNames
    * @param {readonly string[]} params.targets
    * @param {number} params.timestamp
@@ -27,6 +28,7 @@ export class StepMetrics {
     this.inputDeltaTokens = params.inputDeltaTokens;
     this.toolCount = params.toolCount;
     this.failedToolCount = params.failedToolCount;
+    this.scriptBatchCount = params.scriptBatchCount;
     this.toolNames = Object.freeze([...params.toolNames]);
     this.targets = Object.freeze([...params.targets]);
     this.timestamp = params.timestamp;
@@ -42,7 +44,7 @@ export class StepMetrics {
    * @param {{ input?: number, output?: number, reasoning?: number, cache?: { read?: number, write?: number } }} [input.tokens]
    * @param {number | null} [input.previousTotalInputTokens]
    * @param {boolean} [input.includeReasoningInOutput]
-   * @param {{ toolNames?: string[], targets?: string[], failedCount?: number }} [input.toolActivity]
+   * @param {{ toolNames?: string[], targets?: string[], failedCount?: number, scriptBatchCount?: number }} [input.toolActivity]
    * @param {number} [input.timestamp]
    * @returns {StepMetrics}
    */
@@ -75,6 +77,7 @@ export class StepMetrics {
     const toolNames = Array.isArray(toolActivity.toolNames) ? toolActivity.toolNames : [];
     const targets = Array.isArray(toolActivity.targets) ? toolActivity.targets : [];
     const failedToolCount = Number(toolActivity.failedCount) || 0;
+    const scriptBatchCount = Number(toolActivity.scriptBatchCount) || 0;
 
     return new StepMetrics({
       messageID,
@@ -86,10 +89,18 @@ export class StepMetrics {
       inputDeltaTokens,
       toolCount: toolNames.length,
       failedToolCount,
+      scriptBatchCount,
       toolNames,
       targets,
       timestamp,
     });
+  }
+
+  /**
+   * True when the step invoked at least one file-backed or multi-step batch script.
+   */
+  get hasScriptBatch() {
+    return this.scriptBatchCount > 0;
   }
 
   /**

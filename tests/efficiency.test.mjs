@@ -71,13 +71,17 @@ function feed(coordinator, events) {
   for (const ev of events) coordinator.handleEvent(ev);
 }
 
-test("injects static KV-cache-friendly baseline into system prompt when enabled", () => {
+test("injects static KV-cache-friendly baseline into system prompt when enabled (idempotent)", () => {
   const coordinator = new EfficiencyCoordinator({ enableBaseline: true, enableRuntimeGuard: false });
   const ctx = { sessionID: "ses_1", system: [], messages: [] };
   assert.equal(coordinator.handleContextHook(ctx), null);
+  assert.equal(coordinator.handleContextHook(ctx), null);
   assert.equal(ctx.system.length, 1);
   assert.match(ctx.system[0].text, /Effective Execution Baseline/);
-  assert.match(ctx.system[0].text, /三段式批处理/);
+  assert.match(ctx.system[0].text, /批（Batch）/);
+  assert.match(ctx.system[0].text, /落盘脚本/);
+  assert.match(ctx.system[0].text, /面向对象与面向领域/);
+  assert.match(ctx.system[0].text, /不造轮子/);
 });
 
 test("classifies consecutive read-only low steps as serial-exploration and honors cooldown/escalation", () => {
@@ -247,6 +251,7 @@ test("supports English prompt templates, system injection target, and inline sla
   assert.equal(ctx.system.length, 1);
   assert.match(injected, /pattern="micro-patching"/);
   assert.match(injected, /never pad prose/i);
+  assert.match(injected, /verbose low-value code/i);
 
   assert.equal(coordinator.handlePromptHook({ sessionID: "ses_1", prompt: { text: "/effective-agents shadow" } }).action, "shadow");
   assert.equal(coordinator.handlePromptHook({ sessionID: "ses_1", prompt: { text: "/effective-agents enforce" } }).action, "enforce");
@@ -418,4 +423,53 @@ test("OpenCode V2 server plugin wires baseline, targeted intervention, and clean
   assert.match(outgoing.messages[1].content[0].text, /pattern="serial-exploration"/);
 
   await dispose();
+});
+
+test("exempts failure-free file-backed and multi-step batch shell scripts while flagging failed or single test runs", () => {
+  const coordinator = new EfficiencyCoordinator({ enableBaseline: false, consecutiveThreshold: 2 });
+  feed(coordinator, makeStepEvents({ messageID: "s0", input: 9500, output: 200, tools: [{ name: "shell", input: { command: "ls" } }] }));
+  feed(coordinator, makeStepEvents({ messageID: "s1", input: 9800, output: 200, tools: [{ name: "shell", input: { command: "pwd" } }] }));
+  // File-backed script execution resets streak as script_batch
+  feed(coordinator, makeStepEvents({ messageID: "s2", input: 10100, output: 200, tools: [{ name: "shell", input: { command: "python3 tmp/batch_fix.py --apply" } }] }));
+  // Multi-step chained script also counts as script_batch
+  feed(coordinator, makeStepEvents({ messageID: "s3", input: 10400, output: 200, tools: [{ name: "shell", input: { command: "npm run lint && npm run typecheck && npm test" } }] }));
+  assert.equal(coordinator.handleContextHook({ sessionID: "ses_1", system: [], messages: [] }), null);
+
+  // Single `node --test` invocations are NOT script batches and still trigger low-efficiency detection
+  feed(coordinator, makeStepEvents({ messageID: "s4", input: 10700, output: 200, tools: [{ name: "shell", input: { command: "node --test tests/a.test.mjs" } }] }));
+  feed(coordinator, makeStepEvents({ messageID: "s5", input: 11000, output: 200, tools: [{ name: "shell", input: { command: "node --test tests/b.test.mjs" } }] }));
+  const injected = coordinator.handleContextHook({ sessionID: "ses_1", system: [], messages: [] });
+  assert.ok(injected);
+  assert.match(injected, /pattern="micro-patching"/);
+
+  // Python traceback inside session.tool.success counts as implicit failure
+  const c2 = new EfficiencyCoordinator({ enableBaseline: false, repeatedFailureThreshold: 2 });
+  for (const [idx, msgID] of ["p1", "p2"].entries()) {
+    feed(c2, [
+      { type: "session.step.started", data: { sessionID: "ses_py", assistantMessageID: msgID, agent: "build" } },
+      { type: "session.tool.input.started", data: { sessionID: "ses_py", assistantMessageID: msgID, id: `cp_${idx}`, name: "shell" } },
+      { type: "session.tool.called", data: { sessionID: "ses_py", assistantMessageID: msgID, id: `cp_${idx}`, input: { command: "python3 tmp/batch.py" }, executed: true } },
+      { type: "session.tool.success", data: { sessionID: "ses_py", assistantMessageID: msgID, id: `cp_${idx}`, content: [{ type: "text", text: "Traceback (most recent call last):\nAssertionError: mismatch" }], executed: true } },
+      { type: "session.step.ended", data: { sessionID: "ses_py", assistantMessageID: msgID, finish: "tool-calls", cost: 0.01, tokens: { input: 10000 + idx * 3000, output: 2500, reasoning: 0, cache: { read: 0, write: 0 } } } },
+    ]);
+  }
+  const pyInjected = c2.handleContextHook({ sessionID: "ses_py", system: [], messages: [] });
+  assert.ok(pyInjected);
+  assert.match(pyInjected, /pattern="retry-loop"/);
+});
+
+test("scopes repeated-target detection by read vs write intent to avoid false positives on healthy read->edit flows", () => {
+  const coordinator = new EfficiencyCoordinator({ enableBaseline: false, repeatedTargetThreshold: 3 });
+  // Healthy read -> edit -> edit on the same file: read:src/app.js (1), write:src/app.js (2) -> no thrashing
+  feed(coordinator, makeStepEvents({ messageID: "t1", input: 10000, output: 3000, tools: [{ name: "read", input: { path: "src/app.js" } }] }));
+  feed(coordinator, makeStepEvents({ messageID: "t2", input: 13000, output: 3000, tools: [{ name: "edit", input: { path: "src/app.js" } }] }));
+  feed(coordinator, makeStepEvents({ messageID: "t3", input: 16000, output: 3000, tools: [{ name: "edit", input: { path: "src/app.js" } }] }));
+  assert.equal(coordinator.handleContextHook({ sessionID: "ses_1", system: [], messages: [] }), null);
+
+  // Third write to the same file crosses repeatedTargetThreshold -> triggers retry-loop
+  feed(coordinator, makeStepEvents({ messageID: "t4", input: 19000, output: 3000, tools: [{ name: "edit", input: { path: "src/app.js" } }] }));
+  const injected = coordinator.handleContextHook({ sessionID: "ses_1", system: [], messages: [] });
+  assert.ok(injected);
+  assert.match(injected, /pattern="retry-loop"/);
+  assert.match(injected, /repeated_target\(write:src\/app\.js x3\)/);
 });

@@ -1,12 +1,19 @@
 import crypto from "node:crypto";
 import { INJECTION_TARGETS, RUNTIME_MODES, normalizeConfig } from "../contracts.js";
-import { EfficiencyPolicy } from "../domain/EfficiencyPolicy.js";
+import {
+  EXEC_TOOLS,
+  EfficiencyPolicy,
+  READ_ONLY_TOOLS,
+  WRITE_TOOLS,
+  isBatchShellCommand,
+} from "../domain/EfficiencyPolicy.js";
 import { InterventionComposer } from "../domain/InterventionComposer.js";
 import { SessionEfficiencyState } from "../domain/SessionEfficiencyState.js";
 import { TelemetryRecorder } from "./TelemetryRecorder.js";
 
-const EXEC_TOOLS = new Set(["shell", "bash", "execute", "terminal"]);
-const IMPLICIT_FAILURE_RE = /(?:^|\n)Exit code:\s*[1-9]\d*\b|\bERR_ASSERTION\b|\bCommand failed\b|\bSyntaxError:|\bTypeError:|\berror TS\d{4}:/;
+const MAX_TRACKED_SESSIONS = 200;
+const IMPLICIT_FAILURE_RE =
+  /(?:^|\n)Exit code:\s*[1-9]\d*\b|\bERR_ASSERTION\b|\bCommand failed\b|\bSyntaxError:|\bTypeError:|\bReferenceError:|\bAssertionError\b|Traceback \(most recent call last\):|\berror TS\d{4}:/;
 
 /**
  * Detect non-zero exits or test/build failures inside `session.tool.success` payloads
@@ -25,17 +32,26 @@ function isImplicitExecFailure(toolName, content) {
 }
 
 /**
- * Extract a normalized target identifier (file path or hashed shell command)
- * from a tool invocation payload so repeated thrashing on the same target can be detected.
+ * Extract a normalized, intent-scoped target identifier (`read:<path>`, `write:<path>`,
+ * `cmd:<label>#<hash>`) so healthy read->edit sequences on the same file never falsely
+ * trigger repeated-target thrashing, while repeated reads or repeated edits do.
+ * @param {string | null} toolName
  * @param {Record<string, unknown> | undefined} input
  * @returns {string | null}
  */
-function extractToolTarget(input) {
+function extractToolTarget(toolName, input) {
   if (!input || typeof input !== "object") return null;
+  const lower = toolName ? String(toolName).toLowerCase() : "";
+  const scope = WRITE_TOOLS.has(lower)
+    ? "write"
+    : READ_ONLY_TOOLS.has(lower)
+      ? "read"
+      : "target";
+
   for (const key of ["path", "filePath", "file", "uri", "target", "url"]) {
     const val = input[key];
     if (typeof val === "string" && val.trim().length > 0) {
-      return val.trim();
+      return `${scope}:${val.trim()}`;
     }
   }
   if (typeof input.command === "string" && input.command.trim().length > 0) {
@@ -113,11 +129,23 @@ export class EfficiencyCoordinator {
   getOrCreateSession(sessionID, options = {}) {
     let state = this.sessions.get(sessionID);
     if (!state) {
+      if (this.sessions.size >= MAX_TRACKED_SESSIONS) {
+        let oldestID = null;
+        let oldestTs = Infinity;
+        for (const [id, s] of this.sessions.entries()) {
+          if (s.lastActivityAt < oldestTs) {
+            oldestTs = s.lastActivityAt;
+            oldestID = id;
+          }
+        }
+        if (oldestID) this.sessions.delete(oldestID);
+      }
       state = new SessionEfficiencyState(sessionID, options);
       this.sessions.set(sessionID, state);
     } else if (options.isSubagent) {
       state.isSubagent = true;
     }
+    state.lastActivityAt = Date.now();
     return state;
   }
 
@@ -156,11 +184,19 @@ export class EfficiencyCoordinator {
       case "session.tool.called": {
         if (!sessionID || !data.assistantMessageID) return null;
         const state = this.getOrCreateSession(sessionID);
+        const callID = typeof data.id === "string" ? data.id : undefined;
+        const resolvedToolName =
+          (typeof data.name === "string" ? data.name : null) ||
+          (callID ? state.getToolName(data.assistantMessageID, callID) : null);
+        const isExec = Boolean(resolvedToolName && EXEC_TOOLS.has(resolvedToolName.toLowerCase()));
+        const isScriptBatch =
+          isExec && typeof data.input?.command === "string" && isBatchShellCommand(data.input.command);
         state.recordToolEvent(data.assistantMessageID, {
-          callID: typeof data.id === "string" ? data.id : undefined,
-          toolName: typeof data.name === "string" ? data.name : undefined,
-          target: extractToolTarget(data.input),
+          callID,
+          toolName: resolvedToolName || undefined,
+          target: extractToolTarget(resolvedToolName, data.input),
           failed: false,
+          isScriptBatch,
         });
         return null;
       }
@@ -242,9 +278,15 @@ export class EfficiencyCoordinator {
 
     const isShadow = this.mode === RUNTIME_MODES.SHADOW;
 
-    // Layer 1: static KV-cache-friendly baseline in system prompt
+    // Layer 1: static KV-cache-friendly baseline in system prompt (idempotent per event)
     if (!isShadow && this.config.enableBaseline && Array.isArray(event.system)) {
-      event.system.push({ type: "text", text: this.composer.getBaseline() });
+      const baseline = this.composer.getBaseline();
+      const alreadyInjected = event.system.some(
+        (part) => part && typeof part.text === "string" && part.text === baseline,
+      );
+      if (!alreadyInjected) {
+        event.system.push({ type: "text", text: baseline });
+      }
     }
 
     // Layer 2 & 3: runtime targeted intervention
