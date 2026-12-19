@@ -32,6 +32,8 @@
             <a href="../#architecture">正交架构</a>
             <a href="../#compare">轨迹对比</a>
             <a href="../#flow">交付流</a>
+            <a href="../#guards">运行时守卫</a>
+            <a href="../#benchmarks">实测</a>
             <a href="../docs/">文档</a>
             <a href="./" aria-current="page">品牌</a>
           </nav>
@@ -55,24 +57,47 @@
 
     <main>
       <section class="sub-hero">
-        <div class="container">
-          <h1 class="sub-title">Loom × Trace Monograph 视觉体系</h1>
+        <div class="container sub-layout">
+          <div>
+          <h1 class="sub-title">Effective Agents 品牌规范</h1>
           <p class="sub-lead">
-            融合提花织机并行经纬（暖麻白、深靛蓝、朱红、赭黄、森绿）与实况终端批处理追踪器，表达高密度并行批处理与精准尾部熔断。
+            三条色带代表并行批次，斜梭将它们织成字母 E。浅底用于阅读，深底用于呈现执行轨迹。
           </p>
+          </div>
+          <div class="sub-weave" aria-hidden="true"><img src="../brand/mark.svg" alt="" /></div>
         </div>
       </section>
 
       <section class="section section-alt">
         <div class="container">
           <div class="section-head">
-            <h2 class="section-title">标志与字标资产</h2>
-            <p class="section-desc">三条并行经纬光轨汇聚为一个批处理脉冲节点，矢量 SVG 适配 16px 图标到演示大屏。</p>
+            <div>
+              <h2 class="section-title">标志与字标资产</h2>
+            </div>
+            <p class="section-desc">深色背景使用彩色图标，单色印刷使用留白分隔的版本。字标按背景明暗选择。</p>
           </div>
           <div class="specimen-grid">
             <div class="specimen-item">
+              <div class="specimen-stage" style="background:#162149;">
+                <img src="mark.svg" alt="彩色图标" width="96" height="96" />
+              </div>
+              <div class="specimen-foot">
+                <span class="mono">mark.svg</span>
+                <a class="mono" href="mark.svg" download>下载 SVG</a>
+              </div>
+            </div>
+            <div class="specimen-item">
               <div class="specimen-stage" style="background:#F2ECE0;">
-                <img src="wordmark-light.svg" alt="浅色字标" width="232" height="32" />
+                <img src="mark-mono.svg" alt="单色图标" width="96" height="96" />
+              </div>
+              <div class="specimen-foot">
+                <span class="mono">mark-mono.svg</span>
+                <a class="mono" href="mark-mono.svg" download>下载 SVG</a>
+              </div>
+            </div>
+            <div class="specimen-item">
+              <div class="specimen-stage" style="background:#F2ECE0;">
+                <img src="wordmark-light.svg" alt="浅色字标" width="210" height="36" />
               </div>
               <div class="specimen-foot">
                 <span class="mono">wordmark-light.svg</span>
@@ -81,7 +106,7 @@
             </div>
             <div class="specimen-item">
               <div class="specimen-stage" style="background:#162149;">
-                <img src="wordmark-dark.svg" alt="深色字标" width="232" height="32" />
+                <img src="wordmark-dark.svg" alt="深色字标" width="210" height="36" />
               </div>
               <div class="specimen-foot">
                 <span class="mono">wordmark-dark.svg</span>
@@ -95,8 +120,10 @@
       <section class="section">
         <div class="container">
           <div class="section-head">
-            <h2 class="section-title">核心色板</h2>
-            <p class="section-desc">克制高对比印染色彩，完整定义于 <code>site/brand/design-tokens.css</code>。</p>
+            <div>
+              <h2 class="section-title">核心色板</h2>
+            </div>
+            <p class="section-desc">暖麻白与深靛蓝构成底色，朱红、赭黄和绿色标记不同状态。<a href="design-tokens.css" download>下载 CSS 色板</a></p>
           </div>
           <div class="swatch-grid">
             <div class="swatch-item">

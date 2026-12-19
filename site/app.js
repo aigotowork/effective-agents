@@ -1,6 +1,24 @@
 (function () {
   const root = document.documentElement;
 
+  document.querySelectorAll('[role="tablist"]').forEach((list) => {
+    const tabs = [...list.querySelectorAll('[role="tab"]')];
+    tabs.forEach((tab, i) => {
+      tab.tabIndex = tab.getAttribute('aria-selected') === 'true' ? 0 : -1;
+      tab.addEventListener('click', () => {
+        tabs.forEach((item) => { item.tabIndex = item === tab ? 0 : -1; });
+      });
+      tab.addEventListener('keydown', (event) => {
+        const destinations = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: tabs.length - 1 };
+        if (!Object.hasOwn(destinations, event.key)) return;
+        event.preventDefault();
+        const next = tabs[(destinations[event.key] + tabs.length) % tabs.length];
+        next.focus();
+        next.click();
+      });
+    });
+  });
+
   // Theme toggle
   const themeBtn = document.getElementById("theme-toggle");
   if (themeBtn) {
@@ -34,10 +52,17 @@
   let activeInstall = "curl";
   const installCmdEl = document.getElementById("install-cmd");
   const copyInstallBtn = document.getElementById("copy-install");
+  let copyTimer;
+  function resetCopy() {
+    clearTimeout(copyTimer);
+    copyInstallBtn.classList.remove("copied");
+    copyInstallBtn.textContent = "复制命令";
+  }
 
   document.querySelectorAll(".install-tab").forEach((tab) => {
     tab.addEventListener("click", () => {
       activeInstall = tab.dataset.install;
+      resetCopy();
       document.querySelectorAll(".install-tab").forEach((t) => t.setAttribute("aria-selected", String(t === tab)));
       if (installCmdEl) {
         installCmdEl.innerHTML = `<span class="sigil">$</span>${INSTALL_CMDS[activeInstall]}`;
@@ -45,22 +70,33 @@
     });
   });
 
-  if (copyInstallBtn) {
+  if (copyInstallBtn && installCmdEl) {
+    installCmdEl.innerHTML = `<span class="sigil">$</span>${INSTALL_CMDS[activeInstall]}`;
     copyInstallBtn.addEventListener("click", async () => {
+      resetCopy();
       const text = INSTALL_CMDS[activeInstall];
+      let copied = false;
       try {
         await navigator.clipboard.writeText(text);
-      } catch {}
-      copyInstallBtn.classList.add("copied");
-      copyInstallBtn.textContent = "已复制";
-      setTimeout(() => {
-        copyInstallBtn.classList.remove("copied");
-        copyInstallBtn.textContent = "复制命令";
-      }, 1500);
+        copied = true;
+      } catch {
+        if (text !== INSTALL_CMDS[activeInstall]) return;
+        const selection = window.getSelection();
+        const range = document.createRange();
+        range.selectNodeContents(installCmdEl.lastChild);
+        selection.removeAllRanges();
+        selection.addRange(range);
+        try { copied = document.execCommand("copy"); } catch {}
+        if (copied) selection.removeAllRanges();
+      }
+      if (text !== INSTALL_CMDS[activeInstall]) return;
+      copyInstallBtn.classList.toggle("copied", copied);
+      copyInstallBtn.textContent = copied ? "已复制" : "请手动复制";
+      copyTimer = setTimeout(resetCopy, copied ? 1500 : 4000);
     });
   }
 
-  // Hero: Live OpenCode Session Trace Inspector
+  // Hero: Example OpenCode Session Trace Inspector
   const TRACE_MODES = {
     standard: {
       toolsMetric: "1.5 → <em>6.25</em>",
@@ -72,7 +108,7 @@
       groups: [
         {
           ts: "13:23:23",
-          title: "Step 1: 7 parallel reads",
+          title: "Step 1: 5 parallel reads",
           tone: "emerald",
           collapsed: false,
           items: [
@@ -85,7 +121,7 @@
         },
         {
           ts: "13:23:41",
-          title: "Step 2: 9 parallel writes",
+          title: "Step 2: 3 parallel writes",
           tone: "emerald",
           collapsed: false,
           items: [
@@ -153,14 +189,15 @@
           items: [
             "subagent(api/) → standard profile",
             "subagent(ui/) → standard profile",
+            "subagent(tests/) → standard profile",
             "lead shell(verify-all.mjs) → PASS",
           ],
         },
       ],
     },
     flow: {
-      toolsMetric: "6 Phases <em>.ea/</em>",
-      stepsMetric: "Audit <em>Isolated</em>",
+      toolsMetric: "5 阶段 <em>+ SPIKE</em>",
+      stepsMetric: "<em>上下文隔离</em>",
       meta: "CMD: /effective-agents flow &lt;目标&gt;<br/>STATE: .ea/flow.json (persisted)<br/>SKILLS: project-local only",
       kvLabel: "Friendly (Phase-Scoped)",
       reminderTitle: "红线约束 · 本地技能 & 盲评隔离",
@@ -198,6 +235,16 @@
   function renderTrace(modeKey) {
     if (!inspTimeline) return;
     const cfg = TRACE_MODES[modeKey] || TRACE_MODES.standard;
+    const labels = {
+      standard: ["历史 tools/step", "T1+T4 · 步数"],
+      sprint: ["单 Agent 预算", "节奏提醒"],
+      team: ["主 Agent 预算", "子 Agent 模式"],
+      flow: ["项目交付流", "盲评范围"],
+    };
+    document.querySelectorAll(".m-label").forEach((label, i) => {
+      label.textContent = labels[modeKey][i];
+      label.parentElement.querySelector(".spark").style.display = modeKey === "standard" ? "" : "none";
+    });
     if (mTools) mTools.innerHTML = cfg.toolsMetric;
     if (mSteps) mSteps.innerHTML = cfg.stepsMetric;
     if (mMeta) mMeta.innerHTML = cfg.meta;
@@ -362,6 +409,7 @@
 
   function playComparison() {
     if (replayTimer) clearInterval(replayTimer);
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return renderComparison(Infinity);
     const s = SCENARIOS[activeScenario];
     const total = Math.max(s.before.length, s.after.length);
     let step = 0;

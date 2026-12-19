@@ -1,10 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 232 32" width="232" height="32" fill="none">
-  <g transform="translate(0, 0) scale(0.5)">
-    <rect x="4" y="4" width="56" height="56" rx="10" fill="#233163"/>
-    <path d="M14 17H30L46 27H37L27 21H14V17Z" fill="#F26444"/>
-    <path d="M14 29H50L44 35H14V29Z" fill="#E8B243"/>
-    <path d="M14 43H27L37 37H46L30 47H14V43Z" fill="#34D399"/>
-    <rect x="46" y="29" width="6" height="6" fill="#F2ECE0"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 210 36" width="210" height="36">
+  <g transform="scale(.5625)">
+  <path fill="#F2ECE0" d="M19 6H31L17 58H5Z"/>
+  <path fill="#F26444" d="M19 6H61L58 17H16Z"/>
+  <path fill="#E8B243" d="M27 26H51L48 37H24Z"/>
+  <path fill="#34D399" d="M5 58L8 47H53L50 58Z"/>
   </g>
-  <text x="40" y="21.5" fill="#F2EFE9" font-family="'IBM Plex Sans', -apple-system, sans-serif" font-size="16" font-weight="700" letter-spacing="-0.3">Effective Agents</text>
+  <text x="44" y="25" fill="#F2ECE0" font-family="Helvetica Neue, Arial, sans-serif" font-size="21" font-weight="700" letter-spacing="-.55">Effective Agents</text>
 </svg>

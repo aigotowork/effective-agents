@@ -41,6 +41,7 @@
             <a href="#guards">运行时守卫</a>
             <a href="#benchmarks">实测</a>
             <a href="docs/">文档</a>
+            <a href="brand/">品牌</a>
           </nav>
         </div>
 
@@ -65,7 +66,7 @@
 
     <main>
       <!-- Hero: Full-Bleed Loom Left × Deep Indigo Trace Stage Right -->
-      <section class="hero" aria-label="产品概览与实时批处理追踪">
+      <section class="hero" aria-label="产品概览与批处理演示">
         <div class="container hero-grid">
           <div class="hero-left">
             <div>
@@ -73,7 +74,7 @@
                 一次<span class="accent">梭织</span>，并行交付
               </h1>
               <p class="hero-lead" style="margin-top:16px;">
-                Effective Agents v1.0.0 专为 OpenCode V2 打造。停止碎片化的单文件探查与打补丁死循环，通过正交三层架构（<code>Profile</code> × <code>Flow + SPIKE</code> × <code>Runtime Guard</code>），在单回合内同步并行完成大块工程交付。
+                Effective Agents v1.0.0 专为 OpenCode V2 打造。让 Agent 先理清文件依赖，再并行读取、成批修改、集中验证。遇到反复报错，运行时守卫会提醒它停下来查找根因。
               </p>
             </div>
 
@@ -91,7 +92,7 @@
                   <code class="install-cmd" id="install-cmd">
                     <span class="sigil">$</span>curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh
                   </code>
-                  <button id="copy-install" class="copy-btn" type="button">复制命令</button>
+                  <button id="copy-install" aria-live="polite" class="copy-btn" type="button">复制命令</button>
                 </div>
               </div>
             </div>
@@ -101,7 +102,7 @@
                 <div class="proof-card is-indigo">
                   <div class="proof-text">
                     <div class="proof-val">1.50 → 6.25<small>tools/step</small></div>
-                    <div class="proof-label">真实会话并行批密度提升 +316%</div>
+                    <div class="proof-label">历史会话每步工具调用数</div>
                   </div>
                   <svg class="proof-arrow" viewBox="0 0 32 40" fill="none" aria-hidden="true">
                     <path d="M16 4L28 17H21V26H11V17H4L16 4Z" fill="#D99B26"/>
@@ -112,7 +113,7 @@
                 <div class="proof-card is-ochre">
                   <div class="proof-text">
                     <div class="proof-val">84.87% → 19.61%</div>
-                    <div class="proof-label">25 会话离线回放触发率收敛</div>
+                    <div class="proof-label">25 个会话的离线提醒触发率</div>
                   </div>
                   <svg class="proof-arrow" viewBox="0 0 32 40" fill="none" aria-hidden="true">
                     <rect x="11" y="4" width="10" height="2" fill="#162149"/>
@@ -124,13 +125,13 @@
             </div>
           </div>
 
-          <!-- Right: Full-Bleed Deep Indigo Stage + Live OpenCode Session Trace Inspector -->
+          <!-- Right: Full-Bleed Deep Indigo Stage + OpenCode · 轨迹示例 Inspector -->
           <div class="hero-right-stage">
-            <aside class="trace-inspector" aria-label="OpenCode 实况批处理追踪器">
+            <aside class="trace-inspector" aria-label="OpenCode 批处理示例">
               <div class="insp-chrome">
                 <div class="insp-title">
                   <span class="live-dot" aria-hidden="true"></span>
-                  <span>Live OpenCode Session Trace</span>
+                  <span>OpenCode · 轨迹示例</span>
                 </div>
                 <div class="insp-tabs" role="tablist" aria-label="切换执行模式追踪">
                   <button class="insp-tab" role="tab" type="button" aria-selected="true" data-trace="standard">standard</button>
@@ -163,14 +164,14 @@
                   <div class="m-meta" id="m-meta">
                     CMD: /effective-agents standard<br />
                     SYSTEM: baseline.md (static)<br />
-                    SUBAGENT: isolated
+                    SUBAGENT: standard
                   </div>
                 </div>
               </div>
 
               <div class="insp-foot">
-                <span>OpenCode V2: <b>Active</b></span>
-                <span id="insp-foot-right">History: 0 pollution · 点击批次可折叠</span>
+                <span>OpenCode V2 · <b>演示</b></span>
+                <span id="insp-foot-right">点击批次展开或折叠</span>
               </div>
             </aside>
           </div>
@@ -205,15 +206,17 @@
       <section id="architecture" class="section section-alt">
         <div class="container">
           <div class="section-head">
-            <h2 class="section-title">三层正交架构，职责零重叠</h2>
+            <div>
+              <h2 class="section-title">三层架构，各管一件事</h2>
+            </div>
             <p class="section-desc">
-              不把所有提示词揉成一团，也不硬编码项目测试命令。三层独立组合：小改动 1~2 步直达，大工程自动批量并发。
+              Profile 控制会话节奏，Flow 记录项目阶段，守卫在低效行为反复出现时提醒 Agent。
             </p>
           </div>
 
           <div class="layer-ledger">
             <article class="layer-row is-vermilion">
-              <div>
+              <div class="layer-slab">
                 <div class="layer-tag">01 · 执行节奏</div>
                 <span class="layer-sub mono">Profile（会话级三选一）</span>
               </div>
@@ -234,7 +237,7 @@
             </article>
 
             <article class="layer-row is-ochre">
-              <div>
+              <div class="layer-slab">
                 <div class="layer-tag">02 · 软性交付流</div>
                 <span class="layer-sub mono">Flow + SPIKE（项目级可选）</span>
               </div>
@@ -256,7 +259,7 @@
             </article>
 
             <article class="layer-row is-forest">
-              <div>
+              <div class="layer-slab">
                 <div class="layer-tag">03 · 运行时守卫</div>
                 <span class="layer-sub mono">Runtime Guard（旁路自动）</span>
               </div>
@@ -279,13 +282,15 @@
         </div>
       </section>
 
-      <!-- Section 2: Before / After Replay -->
-      <section id="compare" class="section">
+      <!-- Section 2: Before / After Replay (Deep Indigo Console Stage) -->
+      <section id="compare" class="section section-dark">
         <div class="container">
           <div class="section-head">
-            <h2 class="section-title">同一任务，执行轨迹对比</h2>
+            <div>
+              <h2 class="section-title">同一任务，执行轨迹对比</h2>
+            </div>
             <p class="section-desc">
-              切换场景并点击重播，观察并行批处理基线与尾部熔断如何把碎片回合压成高密度批次。
+              选择场景，重播两条示例轨迹。左侧逐个处理文件，右侧将独立操作合并到同一批次。
             </p>
           </div>
 
@@ -332,9 +337,11 @@
       <section id="flow" class="section section-alt">
         <div class="container">
           <div class="section-head">
-            <h2 class="section-title">4+1+1 软性交付与范式实验流</h2>
+            <div>
+              <h2 class="section-title">从设计到交付，五个阶段</h2>
+            </div>
             <p class="section-desc">
-              点击阶段节点查看对应视角、硬红线与落盘路径。阶段由用户显式推进，状态持久化于 <code>.ea/flow.json</code>。
+              选择阶段查看指令。SPIKE 是可选实验分支。阶段由用户显式推进，状态持久化于 <code>.ea/flow.json</code>。
             </p>
           </div>
 
@@ -366,7 +373,7 @@
           </div>
 
           <div class="flow-detail">
-            <div>
+            <div class="flow-detail-copy">
               <h3 id="flow-title">DESIGN · 溯源决策与契约冻结</h3>
               <p id="flow-desc"></p>
               <ul id="flow-rules" class="flow-rules"></ul>
@@ -376,11 +383,13 @@
         </div>
       </section>
 
-      <!-- Section 4: Runtime Guard Inspector -->
-      <section id="guards" class="section">
+      <!-- Section 4: Runtime Guard Inspector (Deep Indigo Console Stage) -->
+      <section id="guards" class="section section-dark is-vermilion-spine">
         <div class="container">
           <div class="section-head">
-            <h2 class="section-title">5 类运行时反模式守卫</h2>
+            <div>
+              <h2 class="section-title">5 类运行时反模式守卫</h2>
+            </div>
             <p class="section-desc">
               只在连续低效、窗口交替失败或冲刺偏航时于出站 <code>event.messages</code> 末尾追加短指令，内置冷却与 L1→L2 升级防骚扰。
             </p>
@@ -419,12 +428,14 @@
       </section>
 
       <!-- Section 5: Benchmarks -->
-      <section id="benchmarks" class="section section-alt">
+      <section id="benchmarks" class="section">
         <div class="container">
           <div class="section-head">
-            <h2 class="section-title">实测回放与隔离 A/B 数据</h2>
+            <div>
+              <h2 class="section-title">实测回放与隔离 A/B 数据</h2>
+            </div>
             <p class="section-desc">
-              所有阈值均基于本机真实会话回放与隔离 A/B 脚本校准，所有数据均明确标注范围，不做超纲归因。
+              离线回放统计的是提醒触发率，不是误报率。A/B 仅覆盖 T1 和 T4 各一次，三组均未触发守卫，不能把差异归因于守卫。
             </p>
           </div>
 
@@ -502,7 +513,7 @@
                   </tbody>
                 </table>
               </div>
-              <p class="bench-note">复现命令：<code>node evals/ab-bench.mjs --tasks T1,T4 --arms control,baseline-only,full</code>。三组在 T4 单行微调均为 0 干预；单次跑分仅作趋势参考。</p>
+              <p class="bench-note">复现命令：<code>node evals/ab-bench.mjs --tasks T1,T4 --arms control,baseline-only,full</code>。</p>
             </div>
           </div>
         </div>

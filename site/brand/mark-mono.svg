@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
-  <path d="M10 13H26.5L47 26.5H36.5L22.5 18H10V13Z" fill="currentColor"/>
-  <path d="M10 29H54L46.5 35H10V29Z" fill="currentColor"/>
-  <path d="M10 46H22.5L36.5 37.5H47L26.5 51H10V46Z" fill="currentColor"/>
-  <rect x="49" y="29" width="6" height="6" rx="1.5" fill="currentColor"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <path fill="currentColor" d="M15 20H27L20.5 44H8.5Z"/>
+  <path fill="currentColor" d="M19 6H61L58 17H16Z"/>
+  <path fill="currentColor" d="M29 26H51L48 37H26Z"/>
+  <path fill="currentColor" d="M5 58L8 47H53L50 58Z"/>
 </svg>

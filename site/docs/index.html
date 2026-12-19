@@ -33,6 +33,7 @@
             <a href="../#compare">轨迹对比</a>
             <a href="../#flow">交付流</a>
             <a href="../#guards">运行时守卫</a>
+            <a href="../#benchmarks">实测</a>
             <a href="./" aria-current="page">文档</a>
             <a href="../brand/">品牌</a>
           </nav>
@@ -56,26 +57,30 @@
 
     <main>
       <section class="sub-hero">
-        <div class="container">
-          <h1 class="sub-title">使用文档与命令速查（v1.0.0）</h1>
+        <div class="container sub-layout">
+          <div>
+          <h1 class="sub-title">使用文档与命令速查</h1>
           <p class="sub-lead">
             零外部依赖，适配 OpenCode V2。包含一行安装、会话级执行节奏（Profile）、项目级软性交付流（Flow + SPIKE）以及 CLI 诊断与评测命令。
           </p>
+          </div>
+          <div class="sub-weave" aria-hidden="true"><img src="../brand/mark.svg" alt="" /></div>
         </div>
       </section>
 
+      <div class="doc-wrap">
       <div class="container doc-grid">
         <aside class="doc-toc" aria-label="文档目录">
-          <a href="#install">一、安装与卸载</a>
-          <a href="#slash">二、对话内斜杠命令</a>
-          <a href="#flow-guide">三、Flow 交付流与红线</a>
-          <a href="#cli">四、终端 CLI 工具</a>
-          <a href="#evals">五、离线回放与 A/B 评测</a>
+          <a href="#install">安装与卸载</a>
+          <a href="#slash">对话内斜杠命令</a>
+          <a href="#flow-guide">Flow 交付流与红线</a>
+          <a href="#cli">终端 CLI 工具</a>
+          <a href="#evals">离线回放与 A/B 评测</a>
         </aside>
 
         <div>
           <section id="install" class="doc-section">
-            <h2>一、安装与卸载</h2>
+            <h2>安装与卸载</h2>
             <p>要求 Node.js 20+ 与 OpenCode V2。安装脚本仅复制零依赖源码与中英文提示词模板至 OpenCode 插件目录。</p>
             <pre class="code-frame"># 全局安装（推荐）
 curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh
@@ -88,7 +93,7 @@ curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh -s -- --unin
           </section>
 
           <section id="slash" class="doc-section">
-            <h2>二、对话内斜杠命令</h2>
+            <h2>对话内斜杠命令</h2>
             <p>Profile 与模式控制严格作用于<strong>当前会话</strong>，多会话并发互不串台；Flow 状态持久化于项目目录 <code>.ea/flow.json</code>。</p>
             <pre class="code-frame">/effective-agents status                  # 查看当前模式、节奏、计数与活跃 Flow
 /effective-agents sprint                  # 单 Agent 10 步高密度冲刺
@@ -105,7 +110,7 @@ curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh -s -- --unin
           </section>
 
           <section id="flow-guide" class="doc-section">
-            <h2>三、Flow 交付流与安全红线</h2>
+            <h2>Flow 交付流与安全红线</h2>
             <p>工作流为软性阶段提示词机制：阶段切换由用户通过 <code>/effective-agents flow next</code> 显式推进，不对项目文件或测试脚本做硬阻断。</p>
             <div class="table-shell">
               <table class="data-table">
@@ -153,7 +158,7 @@ curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh -s -- --unin
           </section>
 
           <section id="cli" class="doc-section">
-            <h2>四、终端 CLI 工具</h2>
+            <h2>终端 CLI 工具</h2>
             <pre class="code-frame">effective-agents status           # 查看已安装版本与本地遥测摘要
 effective-agents doctor           # 检查 Node 20+、入口文件、模板与日志权限
 effective-agents observe          # 分析 ~/.local/share/opencode/effective-agents.jsonl
@@ -161,7 +166,7 @@ effective-agents replay --compare # 对比多组阈值在历史会话上的触�
           </section>
 
           <section id="evals" class="doc-section">
-            <h2>五、离线回放与隔离 A/B 评测</h2>
+            <h2>离线回放与隔离 A/B 评测</h2>
             <p>所有评测脚本均在仓库 <code>evals/</code> 目录中开源，可在本地一键复现：</p>
             <pre class="code-frame"># 22 项核心单元测试与契约回归
 npm test
@@ -173,6 +178,7 @@ npm run eval:compare
 node evals/ab-bench.mjs --tasks T1,T4 --arms control,baseline-only,full --timeout 120000</pre>
           </section>
         </div>
+      </div>
       </div>
     </main>
 

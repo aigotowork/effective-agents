@@ -1,11 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
-  <rect x="4" y="4" width="56" height="56" rx="10" fill="#162149"/>
-  <!-- Top vermilion warp rail -->
-  <path d="M14 17H30L46 27H37L27 21H14V17Z" fill="#D94426"/>
-  <!-- Center ochre shuttle beam -->
-  <path d="M14 29H50L44 35H14V29Z" fill="#D99B26"/>
-  <!-- Bottom emerald batch rail -->
-  <path d="M14 43H27L37 37H46L30 47H14V43Z" fill="#34D399"/>
-  <!-- Convergence pulse -->
-  <rect x="46" y="29" width="6" height="6" fill="#F2ECE0"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <path fill="#F2ECE0" d="M19 6H31L17 58H5Z"/>
+  <path fill="#F26444" d="M19 6H61L58 17H16Z"/>
+  <path fill="#E8B243" d="M27 26H51L48 37H24Z"/>
+  <path fill="#34D399" d="M5 58L8 47H53L50 58Z"/>
 </svg>
