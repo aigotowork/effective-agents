@@ -1,5 +1,35 @@
-/* Effective Agents — Obsidian Telemetry Instrument Design Tokens */
+/* Effective Agents — Swiss Technical Broadsheet Design Tokens */
 
+@font-face {
+  font-family: "Barlow Condensed";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("../fonts/barlow-condensed-700-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Barlow Condensed";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("../fonts/barlow-condensed-700-latin.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Barlow Condensed";
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+  src: url("../fonts/barlow-condensed-800-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Barlow Condensed";
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+  src: url("../fonts/barlow-condensed-800-latin.woff2") format("woff2");
+}
 @font-face {
   font-family: "IBM Plex Sans";
   font-style: normal;
@@ -17,69 +47,80 @@
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 @font-face {
-  font-family: "JetBrains Mono";
+  font-family: "IBM Plex Mono";
   font-style: normal;
-  font-weight: 400 600;
+  font-weight: 400;
   font-display: swap;
-  src: url("../fonts/jetbrains-mono-latin-ext.woff2") format("woff2");
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+  src: url("../fonts/ibm-plex-mono-400-latin.woff2") format("woff2");
 }
 @font-face {
-  font-family: "JetBrains Mono";
+  font-family: "IBM Plex Mono";
   font-style: normal;
-  font-weight: 400 600;
+  font-weight: 500;
   font-display: swap;
-  src: url("../fonts/jetbrains-mono-latin.woff2") format("woff2");
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+  src: url("../fonts/ibm-plex-mono-500-latin.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("../fonts/ibm-plex-mono-600-latin.woff2") format("woff2");
 }
 
 :root,
-[data-theme="dark"] {
-  --ea-bg: #07090d;
-  --ea-bg-dot: rgba(255, 255, 255, 0.055);
-  --ea-surface: #0d1117;
-  --ea-surface-2: #121822;
-  --ea-surface-3: #18202c;
-  --ea-ink: #f3f5f8;
-  --ea-ink-muted: #9aa4b2;
-  --ea-ink-subtle: #808b9b;
-  --ea-emerald: #22d399;
-  --ea-emerald-bg: rgba(34, 211, 153, 0.1);
-  --ea-emerald-border: rgba(34, 211, 153, 0.3);
-  --ea-amber: #ff7a4d;
-  --ea-amber-bg: rgba(255, 122, 77, 0.11);
-  --ea-amber-border: rgba(255, 122, 77, 0.34);
-  --ea-cyan: #6cb4ff;
-  --ea-cyan-bg: rgba(108, 180, 255, 0.1);
-  --ea-cyan-border: rgba(108, 180, 255, 0.32);
-  --ea-border: rgba(255, 255, 255, 0.085);
-  --ea-border-strong: rgba(255, 255, 255, 0.16);
-  --ea-specular: rgba(255, 255, 255, 0.12);
-  --ea-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+[data-theme="light"] {
+  --ea-bg: #f5f2eb;
+  --ea-surface: #fbf9f4;
+  --ea-surface-2: #ece7dc;
+  --ea-surface-3: #e1dacb;
+  --ea-code-bg: #17191c;
+  --ea-code-ink: #f1eee6;
+  --ea-code-muted: #9da4ae;
+  --ea-ink: #141618;
+  --ea-ink-muted: #464b52;
+  --ea-ink-subtle: #646a72;
+  --ea-vermilion: #c93b1d;
+  --ea-vermilion-soft: rgba(201, 59, 29, 0.1);
+  --ea-vermilion-line: rgba(201, 59, 29, 0.34);
+  --ea-cobalt: #1b4fd6;
+  --ea-cobalt-soft: rgba(27, 79, 214, 0.09);
+  --ea-cobalt-line: rgba(27, 79, 214, 0.32);
+  --ea-viridian: #127351;
+  --ea-viridian-soft: rgba(18, 115, 81, 0.1);
+  --ea-viridian-line: rgba(18, 115, 81, 0.32);
+  --ea-border: rgba(20, 22, 24, 0.14);
+  --ea-border-strong: rgba(20, 22, 24, 0.32);
+  --ea-shadow-sm: 0 2px 8px rgba(20, 22, 24, 0.05);
+  --ea-shadow-md: 0 12px 32px rgba(20, 22, 24, 0.08);
+  --ea-font-display: "IBM Plex Sans", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", sans-serif;
+  --ea-font-num: "Barlow Condensed", "IBM Plex Sans", sans-serif;
   --ea-font-sans: "IBM Plex Sans", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", -apple-system, sans-serif;
-  --ea-font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --ea-font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
 }
 
-[data-theme="light"] {
-  --ea-bg: #f6f8fb;
-  --ea-bg-dot: rgba(14, 17, 22, 0.06);
-  --ea-surface: #ffffff;
-  --ea-surface-2: #f1f4f8;
-  --ea-surface-3: #e7ecf3;
-  --ea-ink: #0e1116;
-  --ea-ink-muted: #4b5665;
-  --ea-ink-subtle: #596575;
-  --ea-emerald: #0a7b58;
-  --ea-emerald-bg: rgba(10, 123, 88, 0.08);
-  --ea-emerald-border: rgba(10, 123, 88, 0.28);
-  --ea-amber: #c73714;
-  --ea-amber-bg: rgba(199, 55, 20, 0.08);
-  --ea-amber-border: rgba(199, 55, 20, 0.28);
-  --ea-cyan: #155eb5;
-  --ea-cyan-bg: rgba(21, 94, 181, 0.08);
-  --ea-cyan-border: rgba(21, 94, 181, 0.26);
-  --ea-border: rgba(14, 17, 22, 0.09);
-  --ea-border-strong: rgba(14, 17, 22, 0.18);
-  --ea-specular: rgba(255, 255, 255, 0.9);
-  --ea-shadow: 0 14px 36px rgba(14, 17, 22, 0.07);
+[data-theme="dark"] {
+  --ea-bg: #111315;
+  --ea-surface: #171a1e;
+  --ea-surface-2: #1f2329;
+  --ea-surface-3: #282d35;
+  --ea-code-bg: #0c0e10;
+  --ea-code-ink: #f1eee6;
+  --ea-code-muted: #98a0aa;
+  --ea-ink: #efece4;
+  --ea-ink-muted: #aeb4bc;
+  --ea-ink-subtle: #88909a;
+  --ea-vermilion: #f26b4e;
+  --ea-vermilion-soft: rgba(242, 107, 78, 0.14);
+  --ea-vermilion-line: rgba(242, 107, 78, 0.4);
+  --ea-cobalt: #74a9ff;
+  --ea-cobalt-soft: rgba(116, 169, 255, 0.13);
+  --ea-cobalt-line: rgba(116, 169, 255, 0.38);
+  --ea-viridian: #34d399;
+  --ea-viridian-soft: rgba(52, 211, 153, 0.13);
+  --ea-viridian-line: rgba(52, 211, 153, 0.36);
+  --ea-border: rgba(239, 236, 228, 0.14);
+  --ea-border-strong: rgba(239, 236, 228, 0.3);
+  --ea-shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.28);
+  --ea-shadow-md: 0 18px 40px rgba(0, 0, 0, 0.42);
 }

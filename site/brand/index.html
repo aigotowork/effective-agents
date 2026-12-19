@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="dark">
+<html lang="zh-CN" data-theme="light">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>品牌套件与视觉规范 · Effective Agents</title>
+    <title>品牌套件与视觉规范 · Effective Agents v1.0.0</title>
     <link rel="icon" type="image/svg+xml" href="mark.svg" />
     <link rel="stylesheet" href="../styles.css" />
     <script>
@@ -19,16 +19,16 @@
     <header class="site-header">
       <div class="container header-inner">
         <a class="brand-link" href="../" aria-label="Effective Agents 首页">
-          <img class="brand-wordmark wordmark-dark" src="wordmark-dark.svg" alt="Effective Agents" width="186" height="26" />
-          <img class="brand-wordmark wordmark-light" src="wordmark-light.svg" alt="Effective Agents" width="186" height="26" />
+          <img class="brand-wordmark wordmark-light" src="wordmark-light.svg" alt="Effective Agents" width="184" height="26" />
+          <img class="brand-wordmark wordmark-dark" src="wordmark-dark.svg" alt="Effective Agents" width="184" height="26" />
         </a>
         <nav class="nav-links" aria-label="主导航">
           <a href="../">首页</a>
-          <a href="../docs/">安装文档</a>
-          <a href="./" aria-current="page">品牌套件</a>
+          <a href="../docs/">使用文档</a>
+          <a href="./" aria-current="page">品牌规范</a>
         </nav>
         <div class="header-actions">
-          <button id="theme-toggle" class="icon-btn" type="button" aria-label="切换明暗主题">
+          <button id="theme-toggle" class="icon-btn" type="button" aria-label="切换纸感亮色 / 石墨暗色">
             <svg class="icon-sun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
               <circle cx="12" cy="12" r="4" />
               <path d="M12 2v2m0 16v2M2 12h2m16 0h2" />
@@ -47,52 +47,52 @@
         <div class="container">
           <h1 class="sub-title">品牌套件与视觉规范</h1>
           <p class="sub-lead">
-            Obsidian Telemetry Instrument：三条平行批处理轨道穿过光学汇聚闸门收束为前向执行向量，右侧单枚信号橙节点象征尾部熔断器。无外框设计，16px 至大屏皆保持清晰几何识别度。
+            Swiss Technical Broadsheet：暖棉纸底色、1px 建筑发丝线、非对称工程规格排版，搭配朱砂红（熔断信号）、制图钴蓝（并行轨道）与铬绿（验证通过）。
           </p>
         </div>
       </section>
 
-      <section class="section">
+      <section class="section section-alt">
         <div class="container">
           <div class="section-head">
             <h2 class="section-title">标志与文字标</h2>
-            <p class="section-desc">全矢量 SVG，支持暗色与浅色背景直接复用。</p>
+            <p class="section-desc">三条并行轨道收敛为单一执行向量，右侧朱砂方块象征尾部熔断节点。全矢量 SVG，支持纸感亮色与石墨暗色双主题。</p>
           </div>
           <div class="specimen-grid">
             <div class="specimen-item">
-              <div class="specimen-stage" style="background:#07090d">
+              <div class="specimen-stage" style="background:#f5f2eb">
                 <img src="mark.svg" alt="Primary Mark" width="56" height="56" />
               </div>
               <div class="specimen-foot">
-                <span>mark.svg</span>
-                <a class="btn" href="mark.svg" download>SVG</a>
+                <span class="mono">mark.svg</span>
+                <a class="btn" href="mark.svg" download>下载 SVG</a>
               </div>
             </div>
             <div class="specimen-item">
-              <div class="specimen-stage" style="background:#f6f8fb;color:#0e1116">
+              <div class="specimen-stage" style="background:#fbf9f4;color:#141618">
                 <img src="mark-mono.svg" alt="Mono Mark" width="56" height="56" />
               </div>
               <div class="specimen-foot">
-                <span>mark-mono.svg</span>
-                <a class="btn" href="mark-mono.svg" download>SVG</a>
+                <span class="mono">mark-mono.svg</span>
+                <a class="btn" href="mark-mono.svg" download>下载 SVG</a>
               </div>
             </div>
             <div class="specimen-item">
-              <div class="specimen-stage" style="background:#07090d">
-                <img src="wordmark-dark.svg" alt="Wordmark Dark" height="28" />
-              </div>
-              <div class="specimen-foot">
-                <span>wordmark-dark.svg</span>
-                <a class="btn" href="wordmark-dark.svg" download>SVG</a>
-              </div>
-            </div>
-            <div class="specimen-item">
-              <div class="specimen-stage" style="background:#f6f8fb">
+              <div class="specimen-stage" style="background:#f5f2eb">
                 <img src="wordmark-light.svg" alt="Wordmark Light" height="28" />
               </div>
               <div class="specimen-foot">
-                <span>wordmark-light.svg</span>
-                <a class="btn" href="wordmark-light.svg" download>SVG</a>
+                <span class="mono">wordmark-light.svg</span>
+                <a class="btn" href="wordmark-light.svg" download>下载 SVG</a>
+              </div>
+            </div>
+            <div class="specimen-item">
+              <div class="specimen-stage" style="background:#111315">
+                <img src="wordmark-dark.svg" alt="Wordmark Dark" height="28" />
+              </div>
+              <div class="specimen-foot">
+                <span class="mono">wordmark-dark.svg</span>
+                <a class="btn" href="wordmark-dark.svg" download>下载 SVG</a>
               </div>
             </div>
           </div>
@@ -103,53 +103,44 @@
         <div class="container">
           <div class="section-head">
             <h2 class="section-title">色彩 Token</h2>
-            <p class="section-desc">深碳黑曜石分层表面搭配翡翠绿（批处理 / KV 命中）、冰蓝（并行写入）与信号橙（熔断警报）。</p>
+            <p class="section-desc">默认 Rag Paper（暖棉纸亮色）+ 可切换 Graphite Plate（石墨暗色），全色阶满足 WCAG AA 对比度。</p>
           </div>
           <div class="swatch-grid">
             <div class="swatch-item">
-              <div class="swatch-color" style="background:#07090d"></div>
-              <div class="swatch-meta"><strong>#07090D</strong><span>Obsidian Canvas</span></div>
+              <div class="swatch-color" style="background:#f5f2eb"></div>
+              <div class="swatch-meta"><strong class="mono">#F5F2EB</strong><span>Rag Paper Ground</span></div>
             </div>
             <div class="swatch-item">
-              <div class="swatch-color" style="background:#0d1117"></div>
-              <div class="swatch-meta"><strong>#0D1117</strong><span>Instrument Surface</span></div>
+              <div class="swatch-color" style="background:#141618"></div>
+              <div class="swatch-meta"><strong class="mono">#141618</strong><span>Primary Ink</span></div>
             </div>
             <div class="swatch-item">
-              <div class="swatch-color" style="background:#22d399"></div>
-              <div class="swatch-meta"><strong>#22D399</strong><span>Cache Emerald</span></div>
+              <div class="swatch-color" style="background:#111315"></div>
+              <div class="swatch-meta"><strong class="mono">#111315</strong><span>Graphite Plate</span></div>
             </div>
             <div class="swatch-item">
-              <div class="swatch-color" style="background:#6cb4ff"></div>
-              <div class="swatch-meta"><strong>#6CB4FF</strong><span>Parallel Cyan</span></div>
+              <div class="swatch-color" style="background:#c93b1d"></div>
+              <div class="swatch-meta"><strong class="mono">#C93B1D</strong><span>Signal Vermilion</span></div>
             </div>
             <div class="swatch-item">
-              <div class="swatch-color" style="background:#ff7a4d"></div>
-              <div class="swatch-meta"><strong>#FF7A4D</strong><span>Breaker Signal</span></div>
+              <div class="swatch-color" style="background:#1b4fd6"></div>
+              <div class="swatch-meta"><strong class="mono">#1B4FD6</strong><span>Drafting Cobalt</span></div>
+            </div>
+            <div class="swatch-item">
+              <div class="swatch-color" style="background:#127351"></div>
+              <div class="swatch-meta"><strong class="mono">#127351</strong><span>Verified Viridian</span></div>
             </div>
           </div>
-        </div>
-      </section>
-
-      <section class="section">
-        <div class="container">
-          <div class="section-head">
-            <h2 class="section-title">社交分享图 (1200×630)</h2>
-            <p class="section-desc">用于 GitHub Social Preview、社区发布与技术文章头图。</p>
-          </div>
-          <div style="border:1px solid var(--ea-border-strong);border-radius:12px;overflow:hidden;margin-bottom:16px;">
-            <img src="../assets/og-social.svg" alt="Effective Agents OG Social Preview" style="width:100%" />
-          </div>
-          <a class="btn btn-primary" href="../assets/og-social.svg" download>下载 og-social.svg</a>
         </div>
       </section>
     </main>
 
     <footer class="site-footer">
       <div class="container footer-inner">
-        <span>EFFECTIVE AGENTS v0.6.0 · DESIGN SYSTEM</span>
+        <span class="mono">EFFECTIVE AGENTS v1.0.0 · MIT LICENSE</span>
         <div class="footer-links">
-          <a href="../">Home</a>
-          <a href="../docs/">Docs</a>
+          <a href="../">首页</a>
+          <a href="../docs/">使用文档</a>
           <a href="https://github.com/aigotowork/effective-agents" target="_blank" rel="noopener noreferrer">GitHub</a>
         </div>
       </div>

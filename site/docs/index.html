@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="dark">
+<html lang="zh-CN" data-theme="light">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>安装与使用文档 · Effective Agents</title>
+    <title>使用文档与命令速查 · Effective Agents v1.0.0</title>
     <link rel="icon" type="image/svg+xml" href="../brand/mark.svg" />
     <link rel="stylesheet" href="../styles.css" />
     <script>
@@ -19,13 +19,13 @@
     <header class="site-header">
       <div class="container header-inner">
         <a class="brand-link" href="../" aria-label="Effective Agents 首页">
-          <img class="brand-wordmark wordmark-dark" src="../brand/wordmark-dark.svg" alt="Effective Agents" width="186" height="26" />
-          <img class="brand-wordmark wordmark-light" src="../brand/wordmark-light.svg" alt="Effective Agents" width="186" height="26" />
+          <img class="brand-wordmark wordmark-light" src="../brand/wordmark-light.svg" alt="Effective Agents" width="184" height="26" />
+          <img class="brand-wordmark wordmark-dark" src="../brand/wordmark-dark.svg" alt="Effective Agents" width="184" height="26" />
         </a>
         <nav class="nav-links" aria-label="主导航">
           <a href="../">首页</a>
-          <a href="./" aria-current="page">安装文档</a>
-          <a href="../brand/">品牌套件</a>
+          <a href="./" aria-current="page">使用文档</a>
+          <a href="../brand/">品牌规范</a>
         </nav>
         <div class="header-actions">
           <button id="theme-toggle" class="icon-btn" type="button" aria-label="切换明暗主题">
@@ -54,81 +54,95 @@
 
       <div class="container doc-grid">
         <aside class="doc-toc" aria-label="文档目录">
-          <a href="#install">01 · 一行安装</a>
-          <a href="#cli">02 · 统一 CLI</a>
-          <a href="#slash">03 · 对话内斜杠命令</a>
-          <a href="#config">04 · opencode.jsonc 配置</a>
-          <a href="#evals">05 · 观测、回放与 A/B</a>
+          <a href="#install">一行安装</a>
+          <a href="#slash">对话内斜杠命令</a>
+          <a href="#flow-guide">软性交付流与红线</a>
+          <a href="#cli">终端 CLI</a>
+          <a href="#config">opencode.jsonc 配置</a>
+          <a href="#evals">测试、回放与 A/B</a>
         </aside>
 
         <div>
           <section id="install" class="doc-section">
-            <h2>01 · 一行安装</h2>
-            <p>推荐通过官方脚本直接安装至 <code>~/.config/opencode/plugins/effective-agents</code>：</p>
-            <pre class="code-block"># 全局安装（推荐）
+            <h2>一行安装</h2>
+            <p>推荐通过官方脚本安装至 <code>~/.config/opencode/plugins/effective-agents</code>，或仅安装到当前项目：</p>
+            <pre class="code-frame"># 全局安装（推荐）
 curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh
 
 # 仅安装到当前项目 .opencode/plugins/effective-agents
 curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh -s -- --project
 
+# 免克隆 npx 安装
+npx github:aigotowork/effective-agents install
+
 # 卸载
 curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh -s -- --uninstall</pre>
-            <p>也支持免克隆 <code>npx</code> 安装：</p>
-            <pre class="code-block">npx github:aigotowork/effective-agents install</pre>
-          </section>
-
-          <section id="cli" class="doc-section">
-            <h2>02 · 统一 CLI</h2>
-            <p>内置零依赖 <code>effective-agents</code> CLI，覆盖安装、状态查看、环境自检与遥测复盘：</p>
-            <div class="table-shell">
-              <div class="data-table-wrap">
-                <table class="data-table">
-                  <thead>
-                    <tr><th>Command</th><th>Description</th></tr>
-                  </thead>
-                  <tbody>
-                    <tr><td class="mono">effective-agents install [--project]</td><td>安装或更新插件至全局 / 当前项目目录</td></tr>
-                    <tr><td class="mono">effective-agents status</td><td>查看安装版本、目录路径与累计观测的批密度摘要</td></tr>
-                    <tr><td class="mono">effective-agents doctor</td><td>自检 Node 20+、插件入口、提示词模板、OpenCode CLI 与日志权限</td></tr>
-                    <tr><td class="mono">effective-agents observe [--limit 10]</td><td>分析 <code>~/.local/share/opencode/effective-agents.jsonl</code> 干预改善率</td></tr>
-                    <tr><td class="mono">effective-agents replay --compare</td><td>回放本机历史会话，对比 4 套策略触发率</td></tr>
-                    <tr><td class="mono">effective-agents uninstall</td><td>干净移除已安装插件目录</td></tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
           </section>
 
           <section id="slash" class="doc-section">
-            <h2>03 · 对话内斜杠命令</h2>
-            <p>在任意 OpenCode 会话中直接输入以下命令即时生效：</p>
+            <h2>对话内斜杠命令</h2>
+            <p>Profile 与模式控制仅作用于当前会话；Flow 状态持久化于当前项目目录 <code>.ea/flow.json</code>：</p>
             <div class="table-shell">
-              <div class="data-table-wrap">
-                <table class="data-table">
-                  <thead>
-                    <tr><th>Slash Command</th><th>Effect</th></tr>
-                  </thead>
-                  <tbody>
-                    <tr><td class="mono">/effective-agents status</td><td>查看当前模式、阈值、连续低效步数、冷却余量与反模式统计</td></tr>
-                    <tr><td class="mono">/effective-agents shadow</td><td>切入只观测模式：仅记录 JSONL 遥测，不向模型注入指令</td></tr>
-                    <tr><td class="mono">/effective-agents enforce</td><td>开启完整三层治理（静态基线 + 尾部靶向熔断）</td></tr>
-                    <tr><td class="mono">/effective-agents off / on / reset</td><td>临时关闭、恢复或清零当前会话计数器</td></tr>
-                  </tbody>
-                </table>
-              </div>
+              <table class="data-table">
+                <thead>
+                  <tr><th>命令</th><th>作用</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td class="mono">/effective-agents sprint</td><td>开启单 Agent 10 步高密度冲刺，配套 sprint-pacing 预算追踪</td></tr>
+                  <tr><td class="mono">/effective-agents team</td><td>开启 8 轮主从并发冲刺（契约先行 + 互斥 subagent，子会话自动降级为 standard）</td></tr>
+                  <tr><td class="mono">/effective-agents standard</td><td>切回默认日常模式（1~2 文件改动直达）</td></tr>
+                  <tr><td class="mono">/effective-agents flow &lt;目标&gt;</td><td>启动软性交付流（Round 1 DESIGN），状态写入 .ea/flow.json</td></tr>
+                  <tr><td class="mono">/effective-agents flow next</td><td>按收敛规则推进下一阶段（TRIAGE 遇 P0/P1 自动回流下一轮 DESIGN）</td></tr>
+                  <tr><td class="mono">/effective-agents flow audit p0=X p1=Y</td><td>记录本轮盲评 P0/P1 计数（控制 TRIAGE 进入 SHIP 或回流）</td></tr>
+                  <tr><td class="mono">/effective-agents flow spike &lt;假设&gt;|&lt;指标&gt;</td><td>启动 6 步预算隔离范式实验（要求独立 git worktree）</td></tr>
+                  <tr><td class="mono">/effective-agents flow stop</td><td>暂停/关闭当前项目的交付工作流</td></tr>
+                  <tr><td class="mono">/effective-agents status</td><td>查看当前模式、Profile、步数统计与活跃 Flow</td></tr>
+                  <tr><td class="mono">/effective-agents shadow | enforce | off | on | reset</td><td>会话级观测、拦截、临时开关与计数器清零</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="flow-guide" class="doc-section">
+            <h2>软性交付流与边界说明</h2>
+            <p>
+              Flow 阶段由用户通过 <code>/effective-agents flow next</code> 显式推进，不强行校验项目源码产物。
+              静态基线、当前 Profile 与当前 Flow 阶段模板均挂载于 <code>event.system</code>，保持同阶段前缀静态、对 KV Cache 友好。
+            </p>
+            <p>
+              <strong>两条核心边界：</strong>（1）在 <code>DESIGN</code> 阶段按需引入外部技能（如 <code>npx skills</code>）时，<strong>仅允许安装到当前项目本地目录（如 <code>.opencode/skills/</code>），严禁全局安装</strong>；（2）Flow 指令仅注入主会话、不注入子会话，配合 <code>BLIND_AUDIT</code> 提示词禁读源码，减少盲评上下文污染（属提示词与上下文层隔离，非底层文件系统沙箱）。
+            </p>
+          </section>
+
+          <section id="cli" class="doc-section">
+            <h2>终端 CLI</h2>
+            <div class="table-shell">
+              <table class="data-table">
+                <thead>
+                  <tr><th>命令</th><th>说明</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td class="mono">effective-agents status</td><td>查看已安装版本、插件路径与本地遥测批密度摘要</td></tr>
+                  <tr><td class="mono">effective-agents doctor</td><td>一键自检 Node 20+、插件入口、双语模板、OpenCode CLI 与日志目录</td></tr>
+                  <tr><td class="mono">effective-agents observe [--limit 10]</td><td>分析 ~/.local/share/opencode/effective-agents.jsonl 干预前后改善率</td></tr>
+                  <tr><td class="mono">effective-agents replay --compare</td><td>回放本机历史会话，对比 4 套策略触发率</td></tr>
+                  <tr><td class="mono">effective-agents uninstall</td><td>干净移除已安装插件目录</td></tr>
+                </tbody>
+              </table>
             </div>
           </section>
 
           <section id="config" class="doc-section">
-            <h2>04 · opencode.jsonc 配置</h2>
-            <p>默认阈值已通过 25 条真实会话回放标定；如需覆写，可在 <code>opencode.jsonc</code> 中配置：</p>
-            <pre class="code-block">{
+            <h2>opencode.jsonc 配置</h2>
+            <p>默认参数已完成离线回放标定；如需覆写，可在 <code>opencode.jsonc</code> 中配置：</p>
+            <pre class="code-frame">{
   "$schema": "https://opencode.ai/config.json",
   "plugins": [
     {
       "package": "~/.config/opencode/plugins/effective-agents",
       "options": {
         "mode": "enforce",
+        "profile": "standard",
         "enableBaseline": true,
         "enableRuntimeGuard": true,
         "injectionTarget": "messages-tail",
@@ -138,7 +152,9 @@ curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh -s -- --unin
         "consecutiveThreshold": 2,
         "escalationThreshold": 4,
         "cooldownSteps": 2,
-        "tokenMatchMode": "both",
+        "sprintBudgetSteps": 10,
+        "sprintTeamBudgetSteps": 8,
+        "spikeBudgetSteps": 6,
         "language": "zh-CN"
       }
     }
@@ -147,13 +163,11 @@ curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh -s -- --unin
           </section>
 
           <section id="evals" class="doc-section">
-            <h2>05 · 观测、回放与 A/B 基准</h2>
-            <pre class="code-block">npm test                # 运行 10 项核心契约与 OpenCode V2 集成测试
-npm run status          # 查看插件安装状态与本地遥测摘要
-npm run doctor          # 运行环境与权限健康检查
-npm run eval:observe    # 统计 JSONL 遥测与干预前后批密度变化
-npm run eval:compare    # 回放本机最近 25 个真实会话对比 4 套策略
-npm run eval:ab         # 运行 T1~T4 四臂真实 LLM 隔离基准</pre>
+            <h2>测试、回放与 A/B 基准</h2>
+            <pre class="code-frame">npm test                                              # 22 项核心契约与 V2 集成测试
+npm run eval:observe                                  # 统计本地 JSONL 遥测改善率
+npm run eval:compare                                  # 历史会话离线回放对比
+node evals/ab-bench.mjs --tasks T1,T4 --arms control,baseline-only,full,sprint</pre>
           </section>
         </div>
       </div>
@@ -161,10 +175,10 @@ npm run eval:ab         # 运行 T1~T4 四臂真实 LLM 隔离基准</pre>
 
     <footer class="site-footer">
       <div class="container footer-inner">
-        <span>EFFECTIVE AGENTS v0.6.0 · MIT LICENSE</span>
+        <span class="mono">EFFECTIVE AGENTS v1.0.0 · MIT LICENSE</span>
         <div class="footer-links">
-          <a href="../">Home</a>
-          <a href="../brand/">Brand Kit</a>
+          <a href="../">首页</a>
+          <a href="../brand/">品牌规范</a>
           <a href="https://github.com/aigotowork/effective-agents" target="_blank" rel="noopener noreferrer">GitHub</a>
         </div>
       </div>

@@ -1,15 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 228 32" width="228" height="32" fill="none">
-  <defs>
-    <linearGradient id="wml-mid" x1="2" y1="16" x2="26" y2="16" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#0D8A63"/>
-      <stop offset="1" stop-color="#1769C8"/>
-    </linearGradient>
-  </defs>
   <g transform="translate(0, 0) scale(0.5)">
-    <path d="M10 13H26.5L47 26.5H36.5L22.5 18H10V13Z" fill="#0E1116"/>
-    <path d="M10 29H54L46.5 35H10V29Z" fill="url(#wml-mid)"/>
-    <path d="M10 46H22.5L36.5 37.5H47L26.5 51H10V46Z" fill="#5C6776"/>
-    <rect x="49" y="29" width="6" height="6" rx="1.5" fill="#C93B18"/>
+    <path d="M8 13H26L46.5 26.5H36L22 18H8V13Z" fill="#141618"/>
+    <path d="M8 29H52L44.5 35H8V29Z" fill="#1B4FD6"/>
+    <path d="M8 46H22L36 37.5H46.5L26 51H8V46Z" fill="#127351"/>
+    <rect x="49" y="29" width="7" height="6" fill="#C93B1D"/>
   </g>
-  <text x="38" y="21.5" fill="#0E1116" font-family="'Inter', -apple-system, BlinkMacSystemFont, sans-serif" font-size="15.5" font-weight="600" letter-spacing="-0.25">Effective Agents</text>
+  <text x="38" y="21.5" fill="#141618" font-family="'IBM Plex Sans', -apple-system, sans-serif" font-size="16" font-weight="700" letter-spacing="-0.35">Effective Agents</text>
 </svg>
