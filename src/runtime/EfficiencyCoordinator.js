@@ -1,40 +1,48 @@
 import crypto from "node:crypto";
-import { INJECTION_TARGETS, RUNTIME_MODES, normalizeConfig } from "../contracts.js";
+import { FLOW_PHASES, INJECTION_TARGETS, PROFILES, RUNTIME_MODES, normalizeConfig } from "../contracts.js";
 import {
   EXEC_TOOLS,
   EfficiencyPolicy,
   READ_ONLY_TOOLS,
   WRITE_TOOLS,
   isBatchShellCommand,
+  isReadOnlyShellCommand,
 } from "../domain/EfficiencyPolicy.js";
+import { FlowState } from "../domain/FlowState.js";
 import { InterventionComposer } from "../domain/InterventionComposer.js";
 import { SessionEfficiencyState } from "../domain/SessionEfficiencyState.js";
 import { TelemetryRecorder } from "./TelemetryRecorder.js";
 
 const MAX_TRACKED_SESSIONS = 200;
-const IMPLICIT_FAILURE_RE =
-  /(?:^|\n)Exit code:\s*[1-9]\d*\b|\bERR_ASSERTION\b|\bCommand failed\b|\bSyntaxError:|\bTypeError:|\bReferenceError:|\bAssertionError\b|Traceback \(most recent call last\):|\berror TS\d{4}:/;
+const EXPLICIT_NONZERO_EXIT_RE = /(?:^|\n)Exit code:\s*[1-9]\d*\b/;
+const IMPLICIT_CONTENT_FAILURE_RE =
+  /\bERR_ASSERTION\b|\bCommand failed\b|\bSyntaxError:|\bTypeError:|\bReferenceError:|\bAssertionError\b|Traceback \(most recent call last\):|\berror TS\d{4}:|\berror\[E\d{4}\]:|(?:^|\n)--- FAIL:|(?:^|\n)npm ERR!/;
 
 /**
  * Detect non-zero exits or test/build failures inside `session.tool.success` payloads
- * for execution tools only (never read-only tools whose file contents may mention errors).
+ * for execution tools only (never read-only tools, and never stdout text matches on
+ * read-only shell inspection commands like `git diff` or `rg`).
  * @param {string | null} toolName
+ * @param {string | null} command
  * @param {unknown} content
  * @returns {boolean}
  */
-function isImplicitExecFailure(toolName, content) {
+function isImplicitExecFailure(toolName, command, content) {
   if (!toolName || !EXEC_TOOLS.has(String(toolName).toLowerCase())) return false;
   if (!Array.isArray(content)) return false;
   const text = content
     .map((part) => (part && typeof part.text === "string" ? part.text : ""))
     .join("\n");
-  return IMPLICIT_FAILURE_RE.test(text);
+  if (EXPLICIT_NONZERO_EXIT_RE.test(text)) return true;
+  if (isReadOnlyShellCommand(command)) return false;
+  return IMPLICIT_CONTENT_FAILURE_RE.test(text);
 }
 
 /**
- * Extract a normalized, intent-scoped target identifier (`read:<path>`, `write:<path>`,
- * `cmd:<label>#<hash>`) so healthy read->edit sequences on the same file never falsely
- * trigger repeated-target thrashing, while repeated reads or repeated edits do.
+ * Extract a normalized, intent-scoped target identifier (`read:<path>[@offset:limit]`,
+ * `write:<path>`, `cmd:<label>#<hash>`) so healthy read->edit sequences and paginated
+ * reads of large files never falsely trigger repeated-target thrashing, while repeated
+ * identical reads, repeated writes, or repeated commands do.
  * @param {string | null} toolName
  * @param {Record<string, unknown> | undefined} input
  * @returns {string | null}
@@ -51,7 +59,13 @@ function extractToolTarget(toolName, input) {
   for (const key of ["path", "filePath", "file", "uri", "target", "url"]) {
     const val = input[key];
     if (typeof val === "string" && val.trim().length > 0) {
-      return `${scope}:${val.trim()}`;
+      const base = val.trim();
+      if (scope === "read" && (input.offset !== undefined || input.limit !== undefined)) {
+        const offset = input.offset ?? "";
+        const limit = input.limit ?? "";
+        return `read:${base}@${offset}:${limit}`;
+      }
+      return `${scope}:${base}`;
     }
   }
   if (typeof input.command === "string" && input.command.trim().length > 0) {
@@ -114,11 +128,50 @@ export class EfficiencyCoordinator {
     this.config = normalizeConfig(rawConfig);
     this.enabled = this.config.enabled;
     this.mode = this.config.mode;
+    this.profile = this.config.profile;
     this.policy = new EfficiencyPolicy(this.config);
     this.composer = new InterventionComposer(this.config);
+    this.flow = new FlowState(this.config.projectDir);
     this.telemetry = new TelemetryRecorder(this.config.telemetryLogPath);
     /** @type {Map<string, SessionEfficiencyState>} */
     this.sessions = new Map();
+  }
+
+  /**
+   * @param {SessionEfficiencyState | null | undefined} state
+   * @returns {boolean}
+   */
+  isSessionEnabled(state) {
+    if (state && typeof state.enabledOverride === "boolean") {
+      return state.enabledOverride;
+    }
+    return this.enabled;
+  }
+
+  /**
+   * @param {SessionEfficiencyState | null | undefined} state
+   * @returns {"enforce" | "shadow"}
+   */
+  getSessionMode(state) {
+    if (state && state.modeOverride) {
+      return state.modeOverride;
+    }
+    return this.mode;
+  }
+
+  /**
+   * Resolve the effective profile for a session.
+   * Subagents automatically downgrade `sprint-team` to `standard` so worker agents
+   * focus on implementing their assigned module instead of recursively spawning teams.
+   * @param {SessionEfficiencyState | null | undefined} state
+   * @returns {"standard" | "sprint" | "sprint-team"}
+   */
+  getSessionProfile(state) {
+    const resolved = state && state.profileOverride ? state.profileOverride : this.profile;
+    if (state?.isSubagent && resolved === PROFILES.SPRINT_TEAM) {
+      return PROFILES.STANDARD;
+    }
+    return resolved;
   }
 
   /**
@@ -188,13 +241,14 @@ export class EfficiencyCoordinator {
         const resolvedToolName =
           (typeof data.name === "string" ? data.name : null) ||
           (callID ? state.getToolName(data.assistantMessageID, callID) : null);
+        const command = typeof data.input?.command === "string" ? data.input.command : null;
         const isExec = Boolean(resolvedToolName && EXEC_TOOLS.has(resolvedToolName.toLowerCase()));
-        const isScriptBatch =
-          isExec && typeof data.input?.command === "string" && isBatchShellCommand(data.input.command);
+        const isScriptBatch = Boolean(isExec && command && isBatchShellCommand(command));
         state.recordToolEvent(data.assistantMessageID, {
           callID,
           toolName: resolvedToolName || undefined,
           target: extractToolTarget(resolvedToolName, data.input),
+          command,
           failed: false,
           isScriptBatch,
         });
@@ -204,8 +258,8 @@ export class EfficiencyCoordinator {
         if (!sessionID || !data.assistantMessageID) return null;
         const state = this.getOrCreateSession(sessionID);
         const callID = typeof data.id === "string" ? data.id : undefined;
-        const toolName = callID ? state.getToolName(data.assistantMessageID, callID) : null;
-        if (isImplicitExecFailure(toolName, data.content)) {
+        const meta = callID ? state.getToolMeta(data.assistantMessageID, callID) : { name: null, command: null };
+        if (isImplicitExecFailure(meta.name, meta.command, data.content)) {
           state.recordToolEvent(data.assistantMessageID, { callID, failed: true });
         }
         return null;
@@ -220,11 +274,15 @@ export class EfficiencyCoordinator {
         return null;
       }
       case "session.step.ended": {
-        if (!this.enabled || !this.config.enableRuntimeGuard || !sessionID || !data.assistantMessageID) {
+        if (!this.config.enableRuntimeGuard || !sessionID || !data.assistantMessageID) {
           return null;
         }
         const state = this.getOrCreateSession(sessionID);
+        if (!this.isSessionEnabled(state)) return null;
         if (this.config.ignoreSubagents && state.isSubagent) return null;
+        const sessionMode = this.getSessionMode(state);
+        const sessionProfile = this.getSessionProfile(state);
+        const flowSnap = this.flow.active ? this.flow.getSnapshot() : null;
         const outcome = state.completeStep(
           {
             messageID: data.assistantMessageID,
@@ -232,11 +290,16 @@ export class EfficiencyCoordinator {
             tokens: data.tokens,
           },
           this.policy,
+          {
+            profile: sessionProfile,
+            flowPhase: flowSnap?.phase || null,
+            spikeBudgetSteps: flowSnap?.spike?.budgetSteps || null,
+          },
         );
         this.telemetry.record({
           kind: "step.ended",
           sessionID,
-          mode: this.mode,
+          mode: sessionMode,
           messageID: outcome.step.messageID,
           agent: outcome.step.agent,
           finish: outcome.step.finish,
@@ -272,20 +335,43 @@ export class EfficiencyCoordinator {
    * @returns {string | null} The injected runtime intervention directive (null if none or shadow).
    */
   handleContextHook(event) {
-    if (!this.enabled || !event || !event.sessionID) return null;
+    if (!event || !event.sessionID) return null;
     const state = this.sessions.get(event.sessionID);
+    if (!this.isSessionEnabled(state)) return null;
     if (state && this.config.ignoreSubagents && state.isSubagent) return null;
 
-    const isShadow = this.mode === RUNTIME_MODES.SHADOW;
+    const sessionMode = this.getSessionMode(state);
+    const isShadow = sessionMode === RUNTIME_MODES.SHADOW;
 
-    // Layer 1: static KV-cache-friendly baseline in system prompt (idempotent per event)
+    // Layer 1: static KV-cache-friendly baseline (+ optional profile) in system prompt
     if (!isShadow && this.config.enableBaseline && Array.isArray(event.system)) {
       const baseline = this.composer.getBaseline();
-      const alreadyInjected = event.system.some(
+      const hasBaseline = event.system.some(
         (part) => part && typeof part.text === "string" && part.text === baseline,
       );
-      if (!alreadyInjected) {
+      if (!hasBaseline) {
         event.system.push({ type: "text", text: baseline });
+      }
+      const profilePrompt = this.composer.getProfilePrompt(this.getSessionProfile(state));
+      if (profilePrompt) {
+        const hasProfile = event.system.some(
+          (part) => part && typeof part.text === "string" && part.text === profilePrompt,
+        );
+        if (!hasProfile) {
+          event.system.push({ type: "text", text: profilePrompt });
+        }
+      }
+      // Phase-aware soft workflow prompt (lead session only; subagents stay focused on assigned work)
+      if (!state?.isSubagent) {
+        const flowPrompt = this.composer.getFlowPhasePrompt(this.flow.sync().getSnapshot());
+        if (flowPrompt) {
+          const hasFlow = event.system.some(
+            (part) => part && typeof part.text === "string" && part.text === flowPrompt,
+          );
+          if (!hasFlow) {
+            event.system.push({ type: "text", text: flowPrompt });
+          }
+        }
       }
     }
 
@@ -328,7 +414,8 @@ export class EfficiencyCoordinator {
   }
 
   /**
-   * Handle inline user control commands inside `ctx.session.hook("prompt")`.
+   * Handle inline user control commands inside `ctx.session.hook("prompt")`,
+   * and reset stale turn-scoped state when a regular user prompt starts a new turn.
    * @param {any} event
    * @returns {{ handled: boolean, action?: string, summary?: string }}
    */
@@ -339,6 +426,9 @@ export class EfficiencyCoordinator {
     const trimmed = text.trim();
     const prefix = this.config.commandPrefix;
     if (trimmed !== prefix && !trimmed.startsWith(`${prefix} `)) {
+      if (event.sessionID) {
+        this.sessions.get(event.sessionID)?.onNewUserTurn();
+      }
       return { handled: false };
     }
 
@@ -346,34 +436,103 @@ export class EfficiencyCoordinator {
     const state = event.sessionID ? this.getOrCreateSession(event.sessionID) : null;
 
     if (arg === "off" || arg === "disable") {
-      this.enabled = false;
-      state?.resetStreak();
-      const summary = "[effective-agents] 已关闭效率守卫。";
+      if (state) {
+        state.enabledOverride = false;
+        state.resetStreak();
+      } else {
+        this.enabled = false;
+      }
+      const summary = "[effective-agents] 已关闭当前会话的效率守卫。";
       event.prompt.text = `请直接向用户确认：${summary}`;
       return { handled: true, action: "off", summary };
     }
 
     if (arg === "on" || arg === "enable") {
-      this.enabled = true;
-      const summary = `[effective-agents] 已开启效率守卫（mode=${this.mode}）。`;
+      if (state) {
+        state.enabledOverride = true;
+      } else {
+        this.enabled = true;
+      }
+      const mode = this.getSessionMode(state);
+      const summary = `[effective-agents] 已开启当前会话的效率守卫（mode=${mode}）。`;
       event.prompt.text = `请直接向用户确认：${summary}`;
       return { handled: true, action: "on", summary };
     }
 
     if (arg === "shadow") {
-      this.enabled = true;
-      this.mode = RUNTIME_MODES.SHADOW;
-      const summary = "[effective-agents] 已切换为 shadow 观测模式（仅记录，不注入提示）。";
+      if (state) {
+        state.enabledOverride = true;
+        state.modeOverride = RUNTIME_MODES.SHADOW;
+      } else {
+        this.enabled = true;
+        this.mode = RUNTIME_MODES.SHADOW;
+      }
+      const summary = "[effective-agents] 当前会话已切换为 shadow 观测模式（仅记录，不注入提示）。";
       event.prompt.text = `请直接向用户确认：${summary}`;
       return { handled: true, action: "shadow", summary };
     }
 
     if (arg === "enforce") {
-      this.enabled = true;
-      this.mode = RUNTIME_MODES.ENFORCE;
-      const summary = "[effective-agents] 已切换为 enforce 拦截模式。";
+      if (state) {
+        state.enabledOverride = true;
+        state.modeOverride = RUNTIME_MODES.ENFORCE;
+      } else {
+        this.enabled = true;
+        this.mode = RUNTIME_MODES.ENFORCE;
+      }
+      const summary = "[effective-agents] 当前会话已切换为 enforce 拦截模式。";
       event.prompt.text = `请直接向用户确认：${summary}`;
       return { handled: true, action: "enforce", summary };
+    }
+
+    if (arg === "sprint" || arg === "sprint on" || arg === "profile sprint") {
+      if (state) {
+        state.profileOverride = PROFILES.SPRINT;
+        state.onNewUserTurn();
+      } else {
+        this.profile = PROFILES.SPRINT;
+      }
+      const summary = `[effective-agents] 当前会话已开启 sprint 单 Agent 冲刺模式（预算 ${this.config.sprintBudgetSteps} 步：上下文收集 → 架构契约 → 按层并行实现 → 统一全量验证收口）。`;
+      event.prompt.text = `请直接向用户确认：${summary}`;
+      return { handled: true, action: "sprint-on", summary };
+    }
+
+    if (
+      arg === "team" ||
+      arg === "team on" ||
+      arg === "sprint-team" ||
+      arg === "sprint-team on" ||
+      arg === "profile sprint-team"
+    ) {
+      if (state) {
+        state.profileOverride = PROFILES.SPRINT_TEAM;
+        state.onNewUserTurn();
+      } else {
+        this.profile = PROFILES.SPRINT_TEAM;
+      }
+      const summary = `[effective-agents] 当前会话已开启 sprint-team 团队并发冲刺模式（预算 ${this.config.sprintTeamBudgetSteps} 轮主控，契约先行 + 互斥 subagent 并发施工）。`;
+      event.prompt.text = `请直接向用户确认：${summary}`;
+      return { handled: true, action: "sprint-team-on", summary };
+    }
+
+    if (arg === "standard" || arg === "sprint off" || arg === "team off" || arg === "sprint-team off") {
+      if (state) {
+        state.profileOverride = PROFILES.STANDARD;
+        state.onNewUserTurn();
+      } else {
+        this.profile = PROFILES.STANDARD;
+      }
+      const summary = "[effective-agents] 当前会话已切回 standard 标准模式。";
+      event.prompt.text = `请直接向用户确认：${summary}`;
+      return { handled: true, action: "profile-standard", summary };
+    }
+
+    if (arg === "flow" || arg.startsWith("flow ")) {
+      return this.#handleFlowCommand(
+        trimmed.slice(prefix.length).trim().slice(4).trim(),
+        event,
+        state,
+      );
     }
 
     if (arg === "reset") {
@@ -388,12 +547,101 @@ export class EfficiencyCoordinator {
     return { handled: true, action: "status", summary: status };
   }
 
+  #handleFlowCommand(rawArgs, event, state = null) {
+    this.flow.sync();
+    const trimmed = rawArgs.trim();
+    if (!trimmed || trimmed.toLowerCase() === "status") {
+      const status = this.flow.formatStatus();
+      event.prompt.text = `请原样向用户展示以下工作流状态（不要多余解释）：\n\n${status}`;
+      return { handled: true, action: "flow-status", summary: status };
+    }
+
+    const parts = trimmed.split(/\s+/);
+    const sub = parts[0].toLowerCase();
+    const rest = trimmed.slice(parts[0].length).trim();
+
+    if (sub === "audit") {
+      const p0Match = rest.match(/p0\s*=\s*(\d+)/i);
+      const p1Match = rest.match(/p1\s*=\s*(\d+)/i);
+      const p2Match = rest.match(/p2\s*=\s*(\d+)/i);
+      if (!p0Match || !p1Match) {
+        const summary =
+          "[effective-agents] 用法：/effective-agents flow audit p0=<数> p1=<数> [p2=<数>]";
+        event.prompt.text = `请直接向用户确认：${summary}`;
+        return { handled: true, action: "flow-audit-invalid", summary };
+      }
+      const snap = this.flow.recordAudit({
+        p0: Number(p0Match[1]),
+        p1: Number(p1Match[1]),
+        p2: p2Match ? Number(p2Match[1]) : 0,
+      });
+      const verdict =
+        snap.audit.p0 === 0 && snap.audit.p1 === 0
+          ? "已满足收敛条件（P0=0, P1=0），执行 flow next 将进入 SHIP。"
+          : "存在阻断项，执行 flow next 将开启下一轮回流 DESIGN。";
+      const summary = `[effective-agents] 已记录 Round ${snap.round} 盲评计数（P0=${snap.audit.p0}, P1=${snap.audit.p1}, P2=${snap.audit.p2}）。${verdict}`;
+      event.prompt.text = `请直接向用户确认：${summary}`;
+      return { handled: true, action: "flow-audit", summary };
+    }
+
+    if (sub === "next") {
+      const force = /--force\b/.test(rest);
+      const res = this.flow.advance({ force });
+      if (!res.ok) {
+        const summary =
+          res.reason === "audit_counts_required"
+            ? "[effective-agents] TRIAGE 阶段推进前请先记录盲评计数（/effective-agents flow audit p0=0 p1=0），或使用 flow next --force 强制进入 SHIP。"
+            : "[effective-agents] 当前没有激活的工作流，请先执行 /effective-agents flow <目标>。";
+        event.prompt.text = `请直接向用户确认：${summary}`;
+        return { handled: true, action: "flow-next-blocked", summary };
+      }
+      const summary = res.completed
+        ? `[effective-agents] 交付工作流已完成（Round ${res.snapshot.round} SHIP 收口）。`
+        : `[effective-agents] 工作流已推进至 Round ${res.snapshot.round} · ${res.snapshot.phase.toUpperCase()}。`;
+      event.prompt.text = `请直接向用户确认：${summary}`;
+      return { handled: true, action: "flow-next", summary };
+    }
+
+    if (sub === "spike") {
+      const segments = rest.split("|").map((s) => s.trim());
+      const hypothesis = segments[0] || "";
+      const winMetric = segments[1] || "";
+      const snap = this.flow.startSpike({
+        hypothesis,
+        winMetric,
+        budgetSteps: this.config.spikeBudgetSteps,
+      });
+      if (state) state.onNewUserTurn();
+      const summary = `[effective-agents] 已启动隔离范式实验 SPIKE s${snap.spike.id}（预算 ${snap.spike.budgetSteps} 步，报告：${snap.spike.reportPath}${hypothesis ? `，假设：${hypothesis}` : ""}）。`;
+      event.prompt.text = `请直接向用户确认：${summary}`;
+      return { handled: true, action: "flow-spike", summary };
+    }
+
+    if (sub === "stop" || sub === "off") {
+      this.flow.stop();
+      const summary = "[effective-agents] 已暂停/关闭当前项目的交付工作流。";
+      event.prompt.text = `请直接向用户确认：${summary}`;
+      return { handled: true, action: "flow-stop", summary };
+    }
+
+    // Default: `/effective-agents flow <目标>` (also accepts `flow start <目标>`) starts Round 1 DESIGN
+    const goal = sub === "start" ? rest : trimmed;
+    const snap = this.flow.start(goal);
+    const summary = `[effective-agents] 已启动交付工作流：Round ${snap.round} · DESIGN${snap.goal ? `（目标：${snap.goal}）` : ""}。状态文件：.ea/flow.json`;
+    event.prompt.text = `请直接向用户确认：${summary}`;
+    return { handled: true, action: "flow-start", summary };
+  }
+
   formatStatus(sessionID) {
-    const snapshot = sessionID ? this.sessions.get(sessionID)?.getSnapshot() : null;
+    const state = sessionID ? this.sessions.get(sessionID) : null;
+    const snapshot = state?.getSnapshot() || null;
+    const effectiveEnabled = this.isSessionEnabled(state);
+    const effectiveMode = this.getSessionMode(state);
+    const effectiveProfile = this.getSessionProfile(state);
     const lines = [
-      `effective-agents: ${this.enabled ? "enabled" : "disabled"} (mode=${this.mode}, baseline=${this.config.enableBaseline}, runtime=${this.config.enableRuntimeGuard}, inject=${this.config.injectionTarget})`,
+      `effective-agents: ${effectiveEnabled ? "enabled" : "disabled"} (mode=${effectiveMode}, profile=${effectiveProfile}, baseline=${this.config.enableBaseline}, runtime=${this.config.enableRuntimeGuard}, inject=${this.config.injectionTarget})`,
       `thresholds: output < ${this.config.minOutputTokens} tok, input_delta < ${this.config.minInputDeltaTokens} tok (${this.config.tokenMatchMode}), batch_exempt >= ${this.config.batchToolThreshold} tools`,
-      `triggers: level1 >= ${this.config.consecutiveThreshold} steps, level2 >= ${this.config.escalationThreshold} steps, cooldown=${this.config.cooldownSteps}`,
+      `triggers: level1 >= ${this.config.consecutiveThreshold} steps, level2 >= ${this.config.escalationThreshold} steps, fail_window=${this.config.repeatedFailureThreshold}/${this.config.failureWindowSteps}, cooldown=${this.config.cooldownSteps}`,
     ];
     if (snapshot) {
       const patterns = Object.entries(snapshot.patternCounts)
@@ -409,6 +657,9 @@ export class EfficiencyCoordinator {
       }
     } else {
       lines.push("session: no steps recorded yet");
+    }
+    if (this.flow.sync().active) {
+      lines.push(this.flow.formatStatus());
     }
     return lines.join("\n");
   }

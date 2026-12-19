@@ -20,25 +20,38 @@
 
 ### 第一层：静态执行基线（Static Baseline）
 - 模板位于 `prompts/<lang>/baseline.md`，通过 `event.system` 固定挂载。
-- 因为内容跨轮次完全静态，**完整命中 KV Prompt Cache**，从第 1 步建立纪律：
-  - 小改动/简单问答/收尾验证：1~2 步直达，不画蛇添足。
-  - 批次规划与并行执行：以「批（Batch）」为基本执行单元，每批先明确目标、步骤清单与依赖，做到批量读、批量写、批量执行。
-  - 落盘脚本编排：复杂多步骤操作、跨文件批量提取/转换或组合验证，优先写 Python / Node.js / bash 脚本落盘后执行；若某步报错，直接修正对应方法并重跑。
-  - 代码质量与设计原则：面向对象与面向领域（清晰概念模型与边界，同一问题修 2 次未收敛即停手审查根因）、优先复用与开源成熟方案不造轮子、优雅高信息封装拒绝啰嗦与低价值代码。
+- 因为内容跨轮次完全静态，**保持系统前缀稳定、对 KV Prompt Cache 友好**，从第 1 步建立系统性高效工程纪律：
+  - **规模分级（Triage）**：1~2 文件微调、简单问答或收尾验证，1~2 步直达，不走重流程、不派子 Agent。
+  - **批次声明与四阶段流（Batch Charter）**：中大型任务按「骨架探查 → 契约与架构设计 → 并行/并发实现 → 自动化验证收口」推进；每批先用 1~3 行明确目标、范围与验证方式再并发执行；读代码先读目录、入口与类型契约，再批量读实现。
+  - **契约即代码、SSOT 与数据驱动**：设计批直接落盘可编译的领域模型、模块边界与接口契约（types/interfaces/schemas），优先复用开源生态，规律性 SDK/Client/校验走单一事实源生成；Web 端先定义数据模型、ViewModel 与完整状态机（空/加载/错误/成功），支持先 Mock 后无缝接服务端 SDK。
+  - **垂直切片与并发扇出（Thin Vertical Slice → Fan-out）**：复杂系统先打通 1 条端到端垂直切片验证地基，再并行扇出——常规多文件改动用原生并行 `edit`/`write`，独立且写入范围互斥的模块派 `subagent` 并发开发；机械批量变换与多步联调/验证用落盘脚本执行（出错原地修正重跑，用完清理），验收标准前置为可执行测试。
+  - **单/双向门自主决策**：可逆或有客观标准的工程决策按「用户/场景锚点 → 契约 → 行业最佳实践」自主拍板推进；仅不可逆单向门停下并附 2 方案 + 推荐项请用户拍板。
+  - **根因止损、最终态与零注水**：面向对象与面向领域建模，同一问题修 2 次未收敛即停手审查根因并必要时向用户汇报架构路径；契约变更在同一次改动中同步所有实现、调用方、测试与文档，严禁遗留兼容层、过渡代码、死代码、过时文档或 TODO。
+- **三档正交执行节奏 Profile（同在 `event.system` 保持 KV Cache 友好，默认 `standard` 零负担）**：
+  - `standard`：日常平衡态，小改动 1~2 步直达。
+  - `sprint`（`/effective-agents sprint`）：单 Agent 10 步高密度冲刺（1~2 步全量上下文收集 → 3~4 步架构契约 → 5~8 步按层全量并行写入且禁重读/中途碎测 → 9~10 步落盘验证脚本统一收集全量结果并根因收口），配套运行时 `sprint-pacing` 动态步数追踪。
+  - `sprint-team`（`/effective-agents team`）：8 轮主从并发冲刺（1~2 轮上下文 → 3~4 轮可编译契约 → 5~6 轮互斥目录并发派发 `subagent` → 7~8 轮集成与全量验证脚本收口），子会话自动降级为 `standard` 防递归拆任务。
+- **4+1+1 软性交付与范式实验流（Phase-Aware Flow + SPIKE，`/effective-agents flow ...`）**：
+  - 状态持久化在项目目录 `.ea/flow.json`，由用户通过 `/effective-agents flow ...` 推进阶段；按当前阶段在主会话 `event.system` 仅注入该阶段短指令（同阶段内静态前缀不变，对 KV Cache 友好；子会话不注入 Flow 指令，配合提示词约束减少盲评上下文污染，不做项目产物硬阻断）：
+  - `DESIGN`（3 层溯源决策记入 `.ea/decisions.md` + 按需技能装配且**仅限项目本地安装、严禁全局安装** + 冻结 `.ea/spec.md` 与契约/互斥模块表）→ `BUILD`（按互斥边界并发施工 + 统一全量验证）→ `BLIND_AUDIT`（派发禁读源码的干净子 Agent 从人类用户与协作 Agent 双视角盲评，落盘 `.ea/rounds/r{n}/audit.md` 并分级 P0/P1/P2）→ `TRIAGE`（三路收敛：`P0 = 0 && P1 = 0` 进 `SHIP`；常规 P0/P1 自动开启下一轮回流 `DESIGN`；结构性天花板进入 `SPIKE`）→ `SPIKE`（独立 `git worktree` 隔离范式实验，默认 6 步预算 + 胜出指标，赢则整块替换、输则删分支零残留）→ `SHIP`（清理临时产物与死代码、对外文档同步、最终交付）。
 
 ### 第二层：运行时反模式分类器（Runtime Classifier）
 - 由 `StepMetrics`（值对象）、`EfficiencyPolicy`（策略契约）、`SessionEfficiencyState`（单会话聚合根）构成，面向契约解耦。
-- **低吞吐判定（防误伤校准）**：
-  - 默认 `tokenMatchMode: "both"`：严格要求具备上一轮 `input` 基线（冷启动首步不误伤小任务），且同时满足 `output < 2000` 与 `input_delta < 2000`。
-  - **并行、复合与脚本批量豁免**：单步并行发起 `>= 3` 个工具调用（`batchToolThreshold`），或无报错调用复合批处理工具（`browser_batch` / `execute` / `multiedit` / `apply_patch`），或无报错执行落盘批处理脚本/多步串联命令（`script_batch`），直接判定为高密度批量步并重置连续低效计数。
+- **低吞吐与行为拓扑判定（防误伤 + 防漏报校准）**：
+  - 默认 `tokenMatchMode: "both"`：要求具备上一轮 `input` 基线（冷启动首步不误伤小任务），满足 `output < 2000` 且（`input_delta < 2000` 或为单工具纯只读串行探查 `serial_single_read`，防止读大文件漏检）。
+  - **健康 `edit -> 通过测试` 闭环豁免**：紧接在写操作之后的单步无报错执行验证（`healthy_edit_verify`）视为中性步，既不误伤单文件修复，也不重置前序连击。
+  - **并行、复合与脚本批量豁免**：单步并行发起 `>= 3` 个工具调用（`batchToolThreshold`），或无报错调用复合批处理工具（`browser_batch` / `execute` / `multiedit` / `apply_patch` / `subagent`），或无报错执行落盘批处理脚本/多步串联命令（`script_batch`），直接判定为高密度批量步并重置连续低效计数。
+  - **回合边界与会话级隔离**：普通用户新 prompt 自动清理上一轮遗留的 `pendingIntervention` 与连击计数；`/effective-agents off|on|shadow|enforce` 仅作用于当前会话，不串台。
   - **异步事件总线竞态保护**：当 `context` 钩子早于上一步 `session.step.ended` 到达时，若在途步已完成批处理则直接取消过时干预；否则标记该在途步为 `preIntervention`，避免误扣冷却步数或污染干预前后效果配对。
   - **正常收尾豁免**：无工具调用的 `finish === "stop"` 直接豁免并清零计数。
   - **冷却与严格升级**：触发后进入 `cooldownSteps: 2` 冷却；同级别干预必须遵守冷却，只有从 L1 严格升级至 L2 时才允许穿透冷却。
-- **高 Token 死循环兜底**：即便单步输出超过 2000 token，只要出现连续工具失败（覆盖 `session.tool.failed` 以及 `shell`/`execute` 在 `session.tool.success` 中的非零退出、Python Traceback/AssertionError、JS/TS 报错，`repeatedFailureThreshold: 2`）或在窗口内按读写意图隔离后仍反复触碰同一目标（`read:<path>` / `write:<path>` / 完整命令 SHA-1 哈希，`repeatedTargetThreshold: 3`），直接触发 L2。
+- **高 Token 死循环与交替失败兜底**：
+  - 覆盖连续工具失败（`consecutive_tool_failures`）与滑动窗口内交替失败（`windowed_tool_failures`，默认 4 步内 `>= 2` 次失败且当前步失败，精准捕获 `edit -> test fail -> edit -> test fail`）；识别 `session.tool.failed` 及执行工具的非零退出/常见构建测试报错，并自动跳过 `git diff`/`rg`/`cat` 等只读检查命令的 stdout 文本误判。
+  - 重复目标按意图与分页切片隔离（`read:<path>@<offset>:<limit>` / `write:<path>` / 完整命令 SHA-1 哈希），且仅在当前步命中该目标时触发；重复写/命令归类为 L2 `retry-loop`，重复相同读取归类为 L1 `serial-exploration`（不再误扣 `retry-loop`）。
 - **四类反模式归类**：
-  1. `serial-exploration`：连续纯只读工具低吞吐探查。
-  2. `micro-patching`：碎片化读写/小改交替。
-  3. `retry-loop`：连续报错或同目标反复打补丁。
+  1. `serial-exploration`：连续纯只读低吞吐/大文件串行探查，或重复读取同一未分页目标。
+  2. `micro-patching`：碎片化读写/多文件小改（包括无报错但持续 4+ 步未批处理的 L2 升级）。
+  3. `retry-loop`：仅在存在真实失败或重复写/命令证据时触发的 L2 架构审查。
   4. `stalled-drift`：长链路（`>= 4` 步）无实质写入收敛。
 
 ### 第三层：靶向尾部熔断（Targeted Tail Intervention）

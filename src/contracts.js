@@ -19,6 +19,32 @@ export const RUNTIME_MODES = Object.freeze({
   SHADOW: "shadow",
 });
 
+export const PROFILES = Object.freeze({
+  STANDARD: "standard",
+  SPRINT: "sprint",
+  SPRINT_TEAM: "sprint-team",
+});
+
+export const FLOW_PHASES = Object.freeze({
+  DESIGN: "design",
+  BUILD: "build",
+  BLIND_AUDIT: "blind-audit",
+  TRIAGE: "triage",
+  SPIKE: "spike",
+  SHIP: "ship",
+});
+
+export const FLOW_PHASE_ORDER = Object.freeze([
+  FLOW_PHASES.DESIGN,
+  FLOW_PHASES.BUILD,
+  FLOW_PHASES.BLIND_AUDIT,
+  FLOW_PHASES.TRIAGE,
+  FLOW_PHASES.SPIKE,
+  FLOW_PHASES.SHIP,
+]);
+
+export const FLOW_STATE_REL_PATH = ".ea/flow.json";
+
 export const INJECTION_TARGETS = Object.freeze({
   MESSAGES_TAIL: "messages-tail",
   SYSTEM: "system",
@@ -36,6 +62,7 @@ export const ANTI_PATTERNS = Object.freeze({
   MICRO_PATCHING: "micro-patching",
   RETRY_LOOP: "retry-loop",
   STALLED_DRIFT: "stalled-drift",
+  SPRINT_PACING: "sprint-pacing",
 });
 
 export const TOKEN_MATCH_MODES = Object.freeze({
@@ -50,11 +77,13 @@ export const DEFAULT_COMPOUND_BATCH_TOOLS = Object.freeze([
   "execute",
   "multiedit",
   "apply_patch",
+  "subagent",
 ]);
 
 export const DEFAULT_CONFIG = Object.freeze({
   enabled: true,
   mode: RUNTIME_MODES.ENFORCE,
+  profile: PROFILES.STANDARD,
   enableBaseline: true,
   enableRuntimeGuard: true,
   injectionTarget: INJECTION_TARGETS.MESSAGES_TAIL,
@@ -71,16 +100,22 @@ export const DEFAULT_CONFIG = Object.freeze({
   ignoreSubagents: false,
   repeatedTargetThreshold: 3,
   repeatedFailureThreshold: 2,
+  failureWindowSteps: 4,
+  sprintBudgetSteps: 10,
+  sprintTeamBudgetSteps: 8,
+  spikeBudgetSteps: 6,
   windowSize: 12,
   language: "zh-CN",
   commandPrefix: "/effective-agents",
   telemetryLogPath: null,
+  projectDir: null,
 });
 
 /**
  * @typedef {Object} EffectiveAgentsConfig
  * @property {boolean} enabled
  * @property {"enforce"|"shadow"} mode
+ * @property {"standard"|"sprint"|"sprint-team"} profile
  * @property {boolean} enableBaseline
  * @property {boolean} enableRuntimeGuard
  * @property {"messages-tail"|"system"} injectionTarget
@@ -97,10 +132,15 @@ export const DEFAULT_CONFIG = Object.freeze({
  * @property {boolean} ignoreSubagents
  * @property {number} repeatedTargetThreshold
  * @property {number} repeatedFailureThreshold
+ * @property {number} failureWindowSteps
+ * @property {number} sprintBudgetSteps
+ * @property {number} sprintTeamBudgetSteps
+ * @property {number} spikeBudgetSteps
  * @property {number} windowSize
  * @property {"zh-CN"|"en"} language
  * @property {string} commandPrefix
  * @property {string | null} telemetryLogPath
+ * @property {string | null} projectDir
  */
 
 function asPositiveInt(value, fallback) {
@@ -137,6 +177,9 @@ export function normalizeConfig(raw = {}) {
   const validRuntimeModes = new Set(Object.values(RUNTIME_MODES));
   const mode = validRuntimeModes.has(source.mode) ? source.mode : DEFAULT_CONFIG.mode;
 
+  const validProfiles = new Set(Object.values(PROFILES));
+  const profile = validProfiles.has(source.profile) ? source.profile : DEFAULT_CONFIG.profile;
+
   const validTargets = new Set(Object.values(INJECTION_TARGETS));
   const injectionTarget = validTargets.has(source.injectionTarget)
     ? source.injectionTarget
@@ -150,9 +193,19 @@ export function normalizeConfig(raw = {}) {
     telemetryLogPath = source.telemetryLogPath.trim();
   }
 
+  const repeatedFailureThreshold = asPositiveInt(
+    source.repeatedFailureThreshold,
+    DEFAULT_CONFIG.repeatedFailureThreshold,
+  );
+  const failureWindowSteps = Math.max(
+    repeatedFailureThreshold,
+    asPositiveInt(source.failureWindowSteps, DEFAULT_CONFIG.failureWindowSteps),
+  );
+
   return Object.freeze({
     enabled: source.enabled !== false,
     mode,
+    profile,
     enableBaseline: source.enableBaseline !== false,
     enableRuntimeGuard: source.enableRuntimeGuard !== false,
     injectionTarget,
@@ -183,12 +236,17 @@ export function normalizeConfig(raw = {}) {
       source.repeatedTargetThreshold,
       DEFAULT_CONFIG.repeatedTargetThreshold,
     ),
-    repeatedFailureThreshold: asPositiveInt(
-      source.repeatedFailureThreshold,
-      DEFAULT_CONFIG.repeatedFailureThreshold,
+    repeatedFailureThreshold,
+    failureWindowSteps,
+    sprintBudgetSteps: asPositiveInt(source.sprintBudgetSteps, DEFAULT_CONFIG.sprintBudgetSteps),
+    sprintTeamBudgetSteps: asPositiveInt(
+      source.sprintTeamBudgetSteps,
+      DEFAULT_CONFIG.sprintTeamBudgetSteps,
     ),
+    spikeBudgetSteps: asPositiveInt(source.spikeBudgetSteps, DEFAULT_CONFIG.spikeBudgetSteps),
     windowSize: Math.max(
       escalationThreshold + 2,
+      failureWindowSteps + 2,
       asPositiveInt(source.windowSize, DEFAULT_CONFIG.windowSize),
     ),
     language,
@@ -197,5 +255,9 @@ export function normalizeConfig(raw = {}) {
         ? source.commandPrefix
         : DEFAULT_CONFIG.commandPrefix,
     telemetryLogPath,
+    projectDir:
+      typeof source.projectDir === "string" && source.projectDir.trim().length > 0
+        ? source.projectDir.trim()
+        : null,
   });
 }

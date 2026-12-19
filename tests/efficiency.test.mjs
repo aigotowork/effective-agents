@@ -6,8 +6,11 @@ import test from "node:test";
 import {
   ANTI_PATTERNS,
   EfficiencyCoordinator,
+  FLOW_PHASES,
+  FlowState,
   INJECTION_TARGETS,
   PLUGIN_ID,
+  PROFILES,
   RUNTIME_MODES,
   TOKEN_MATCH_MODES,
   plugin,
@@ -79,9 +82,13 @@ test("injects static KV-cache-friendly baseline into system prompt when enabled 
   assert.equal(ctx.system.length, 1);
   assert.match(ctx.system[0].text, /Effective Execution Baseline/);
   assert.match(ctx.system[0].text, /批（Batch）/);
+  assert.match(ctx.system[0].text, /契约/);
+  assert.match(ctx.system[0].text, /垂直切片/);
+  assert.match(ctx.system[0].text, /subagent/);
   assert.match(ctx.system[0].text, /落盘脚本/);
   assert.match(ctx.system[0].text, /面向对象与面向领域/);
-  assert.match(ctx.system[0].text, /不造轮子/);
+  assert.match(ctx.system[0].text, /单\/双向门/);
+  assert.match(ctx.system[0].text, /最终态/);
 });
 
 test("classifies consecutive read-only low steps as serial-exploration and honors cooldown/escalation", () => {
@@ -127,16 +134,20 @@ test("classifies consecutive read-only low steps as serial-exploration and honor
   assert.equal(coordinator.handleContextHook({ sessionID: "ses_1", system: [], messages: [] }), null);
 });
 
-test("classifies mixed edit/shell micro-steps as micro-patching", () => {
+test("exempts clean 1-file edit->passing-test cycle while flagging fragmented multi-step micro-patching", () => {
   const coordinator = new EfficiencyCoordinator({ enableBaseline: false });
+  // Clean 1-file fix: read -> edit -> passing shell test must NOT falsely trigger micro-patching
   feed(coordinator, makeStepEvents({ messageID: "m0", input: 9500, output: 300, tools: [{ name: "read", input: { path: "src/a.js" } }] }));
   feed(coordinator, makeStepEvents({ messageID: "m1", input: 10000, output: 300, tools: [{ name: "edit", input: { path: "src/a.js" } }] }));
   feed(coordinator, makeStepEvents({ messageID: "m2", input: 10300, output: 300, tools: [{ name: "shell", input: { command: "npm test" } }] }));
+  assert.equal(coordinator.handleContextHook({ sessionID: "ses_1", system: [], messages: [] }), null);
 
+  // Continuing with another fragmented single edit accumulates streak -> triggers micro-patching
+  feed(coordinator, makeStepEvents({ messageID: "m3", input: 10600, output: 300, tools: [{ name: "edit", input: { path: "src/b.js" } }] }));
   const injected = coordinator.handleContextHook({ sessionID: "ses_1", system: [], messages: [] });
   assert.ok(injected);
   assert.match(injected, /pattern="micro-patching"/);
-  assert.match(injected, /未来约 10 步/);
+  assert.match(injected, /并行 `edit`\/`write`/);
 });
 
 test("classifies high-token repeated tool failures as retry-loop architecture review", () => {
@@ -259,12 +270,13 @@ test("supports English prompt templates, system injection target, and inline sla
   assert.match(status.summary, /patterns=\[micro-patching=1\]/);
 });
 
-test("exempts failure-free compound batch tools (browser_batch, execute) while still flagging failed calls", () => {
+test("exempts failure-free compound batch tools (browser_batch, execute, subagent) while still flagging failed calls", () => {
   const coordinator = new EfficiencyCoordinator({ enableBaseline: false, consecutiveThreshold: 2 });
   feed(coordinator, makeStepEvents({ messageID: "m0", input: 9500, output: 200, tools: [{ name: "shell", input: { command: "ls" } }] }));
   feed(coordinator, makeStepEvents({ messageID: "m1", input: 9900, output: 200, tools: [{ name: "shell", input: { command: "pwd" } }] }));
   feed(coordinator, makeStepEvents({ messageID: "m2", input: 10300, output: 180, tools: [{ name: "browser_batch", input: { actions: [] } }] }));
   feed(coordinator, makeStepEvents({ messageID: "m3", input: 10700, output: 200, tools: [{ name: "execute", input: { code: "return 1" } }] }));
+  feed(coordinator, makeStepEvents({ messageID: "m3b", input: 11000, output: 200, tools: [{ name: "subagent", input: { agent: "general", description: "build module", prompt: "implement" } }] }));
   assert.equal(coordinator.handleContextHook({ sessionID: "ses_1", system: [], messages: [] }), null);
 
   // Failed compound tool must NOT be treated as a clean batch
@@ -472,4 +484,281 @@ test("scopes repeated-target detection by read vs write intent to avoid false po
   assert.ok(injected);
   assert.match(injected, /pattern="retry-loop"/);
   assert.match(injected, /repeated_target\(write:src\/app\.js x3\)/);
+});
+
+test("detects alternating edit->fail->edit->fail loops via windowed_tool_failures and clears on pass", () => {
+  const coordinator = new EfficiencyCoordinator({ enableBaseline: false, repeatedFailureThreshold: 2, failureWindowSteps: 4 });
+  feed(coordinator, makeStepEvents({ messageID: "a1", input: 10000, output: 2500, tools: [{ callID: "c1", name: "shell", input: { command: "npm test" } }], failedTools: [{ callID: "c1" }] }));
+  feed(coordinator, makeStepEvents({ messageID: "a2", input: 13000, output: 2500, tools: [{ callID: "c2", name: "edit", input: { path: "src/a.js" } }] }));
+  assert.equal(coordinator.handleContextHook({ sessionID: "ses_1", system: [], messages: [] }), null);
+
+  // Second failure within failureWindowSteps triggers retry-loop despite intervening edit
+  feed(coordinator, makeStepEvents({ messageID: "a3", input: 16000, output: 2500, tools: [{ callID: "c3", name: "shell", input: { command: "npm test" } }], failedTools: [{ callID: "c3" }] }));
+  const injected = coordinator.handleContextHook({ sessionID: "ses_1", system: [], messages: [] });
+  assert.ok(injected);
+  assert.match(injected, /pattern="retry-loop"/);
+  assert.match(injected, /windowed_tool_failures\(2\/3\)/);
+});
+
+test("distinguishes paginated file reads from repeated identical reads and catches high-delta serial reads", () => {
+  const coordinator = new EfficiencyCoordinator({ enableBaseline: false, repeatedTargetThreshold: 3, consecutiveThreshold: 2 });
+
+  // Paginated reads of a large file (distinct offset/limit) must NOT trigger repeated_read
+  feed(coordinator, makeStepEvents({ messageID: "p0", input: 10000, output: 2500, tools: [{ name: "read", input: { path: "src/big.js", offset: 1, limit: 200 } }] }));
+  feed(coordinator, makeStepEvents({ messageID: "p1", input: 14000, output: 2500, tools: [{ name: "read", input: { path: "src/big.js", offset: 201, limit: 200 } }] }));
+  feed(coordinator, makeStepEvents({ messageID: "p2", input: 18000, output: 2500, tools: [{ name: "read", input: { path: "src/big.js", offset: 401, limit: 200 } }] }));
+  assert.equal(coordinator.handleContextHook({ sessionID: "ses_1", system: [], messages: [] }), null);
+
+  // Repeated identical read (no pagination) triggers serial-exploration, NEVER retry-loop
+  const c2 = new EfficiencyCoordinator({ enableBaseline: false, repeatedTargetThreshold: 3 });
+  feed(c2, makeStepEvents({ sessionID: "ses_r", messageID: "r0", input: 10000, output: 2500, tools: [{ name: "read", input: { path: "src/same.js" } }] }));
+  feed(c2, makeStepEvents({ sessionID: "ses_r", messageID: "r1", input: 14000, output: 2500, tools: [{ name: "read", input: { path: "src/same.js" } }] }));
+  feed(c2, makeStepEvents({ sessionID: "ses_r", messageID: "r2", input: 18000, output: 2500, tools: [{ name: "read", input: { path: "src/same.js" } }] }));
+  const readAlert = c2.handleContextHook({ sessionID: "ses_r", system: [], messages: [] });
+  assert.ok(readAlert);
+  assert.match(readAlert, /pattern="serial-exploration"/);
+  assert.match(readAlert, /level="1"/);
+
+  // 3 consecutive single-tool reads with high input_delta (>=2000) still trigger serial-exploration
+  const c3 = new EfficiencyCoordinator({ enableBaseline: false, consecutiveThreshold: 2 });
+  feed(c3, makeStepEvents({ sessionID: "ses_h", messageID: "h0", input: 10000, output: 300, tools: [{ name: "read", input: { path: "src/1.js" } }] }));
+  feed(c3, makeStepEvents({ sessionID: "ses_h", messageID: "h1", input: 15000, output: 300, tools: [{ name: "read", input: { path: "src/2.js" } }] }));
+  feed(c3, makeStepEvents({ sessionID: "ses_h", messageID: "h2", input: 20000, output: 300, tools: [{ name: "read", input: { path: "src/3.js" } }] }));
+  const highDeltaAlert = c3.handleContextHook({ sessionID: "ses_h", system: [], messages: [] });
+  assert.ok(highDeltaAlert);
+  assert.match(highDeltaAlert, /pattern="serial-exploration"/);
+  assert.match(highDeltaAlert, /serial_single_read\(read\)/);
+});
+
+test("ignores error keywords in read-only shell inspection commands unless explicit non-zero exit code", () => {
+  const coordinator = new EfficiencyCoordinator({ enableBaseline: false, repeatedFailureThreshold: 2 });
+  for (const [idx, msgID] of ["g1", "g2"].entries()) {
+    feed(coordinator, [
+      { type: "session.step.started", data: { sessionID: "ses_1", assistantMessageID: msgID, agent: "build" } },
+      { type: "session.tool.input.started", data: { sessionID: "ses_1", assistantMessageID: msgID, id: `cg_${idx}`, name: "shell" } },
+      { type: "session.tool.called", data: { sessionID: "ses_1", assistantMessageID: msgID, id: `cg_${idx}`, input: { command: "git diff src/" }, executed: true } },
+      { type: "session.tool.success", data: { sessionID: "ses_1", assistantMessageID: msgID, id: `cg_${idx}`, content: [{ type: "text", text: "+ throw new TypeError('bad input')" }], executed: true } },
+      { type: "session.step.ended", data: { sessionID: "ses_1", assistantMessageID: msgID, finish: "tool-calls", cost: 0.01, tokens: { input: 10000 + idx * 3000, output: 2500, reasoning: 0, cache: { read: 0, write: 0 } } } },
+    ]);
+  }
+  assert.equal(coordinator.handleContextHook({ sessionID: "ses_1", system: [], messages: [] }), null);
+});
+
+test("escalated Level 2 multi-file micro-edits without errors stay micro-patching instead of retry-loop", () => {
+  const coordinator = new EfficiencyCoordinator({ enableBaseline: false, consecutiveThreshold: 2, escalationThreshold: 4, cooldownSteps: 2 });
+  feed(coordinator, makeStepEvents({ messageID: "e0", input: 9500, output: 300, tools: [{ name: "edit", input: { path: "src/0.js" } }] }));
+  feed(coordinator, makeStepEvents({ messageID: "e1", input: 9800, output: 300, tools: [{ name: "edit", input: { path: "src/1.js" } }] }));
+  feed(coordinator, makeStepEvents({ messageID: "e2", input: 10100, output: 300, tools: [{ name: "edit", input: { path: "src/2.js" } }] }));
+  assert.match(coordinator.handleContextHook({ sessionID: "ses_1", system: [], messages: [] }), /pattern="micro-patching"/);
+
+  feed(coordinator, makeStepEvents({ messageID: "e3", input: 10400, output: 300, tools: [{ name: "edit", input: { path: "src/3.js" } }] }));
+  assert.equal(coordinator.handleContextHook({ sessionID: "ses_1", system: [], messages: [] }), null);
+
+  feed(coordinator, makeStepEvents({ messageID: "e4", input: 10700, output: 300, tools: [{ name: "edit", input: { path: "src/4.js" } }] }));
+  const l2 = coordinator.handleContextHook({ sessionID: "ses_1", system: [], messages: [] });
+  assert.ok(l2);
+  assert.match(l2, /pattern="micro-patching"/);
+  assert.match(l2, /level="2"/);
+});
+
+test("resets stale pending intervention on new user turn and scopes slash controls per session", () => {
+  const coordinator = new EfficiencyCoordinator({ enableBaseline: false, consecutiveThreshold: 2 });
+  feed(coordinator, makeStepEvents({ sessionID: "ses_a", messageID: "u0", input: 9500, output: 300, tools: [{ name: "read", input: { path: "a.js" } }] }));
+  feed(coordinator, makeStepEvents({ sessionID: "ses_a", messageID: "u1", input: 9800, output: 300, tools: [{ name: "read", input: { path: "b.js" } }] }));
+  feed(coordinator, makeStepEvents({ sessionID: "ses_a", messageID: "u2", input: 10100, output: 300, tools: [{ name: "read", input: { path: "c.js" } }] }));
+
+  // New regular user prompt clears pending intervention before next model call
+  const res = coordinator.handlePromptHook({ sessionID: "ses_a", prompt: { text: "Now help me with something else" } });
+  assert.equal(res.handled, false);
+  assert.equal(coordinator.handleContextHook({ sessionID: "ses_a", system: [], messages: [] }), null);
+
+  // Disabling ses_a must NOT disable ses_b
+  coordinator.handlePromptHook({ sessionID: "ses_a", prompt: { text: "/effective-agents off" } });
+  feed(coordinator, makeStepEvents({ sessionID: "ses_b", messageID: "b0", input: 9500, output: 300, tools: [{ name: "read", input: { path: "a.js" } }] }));
+  feed(coordinator, makeStepEvents({ sessionID: "ses_b", messageID: "b1", input: 9800, output: 300, tools: [{ name: "read", input: { path: "b.js" } }] }));
+  feed(coordinator, makeStepEvents({ sessionID: "ses_b", messageID: "b2", input: 10100, output: 300, tools: [{ name: "read", input: { path: "c.js" } }] }));
+  const injectedB = coordinator.handleContextHook({ sessionID: "ses_b", system: [], messages: [] });
+  assert.ok(injectedB);
+  assert.match(injectedB, /pattern="serial-exploration"/);
+});
+
+test("supports sprint and sprint-team profiles with turn-budget pacing and subagent downgrade", () => {
+  const defaultCoord = new EfficiencyCoordinator();
+  assert.equal(defaultCoord.config.sprintBudgetSteps, 10);
+  assert.equal(defaultCoord.config.sprintTeamBudgetSteps, 8);
+
+  const coordinator = new EfficiencyCoordinator({
+    enableBaseline: true,
+    sprintBudgetSteps: 5,
+    sprintTeamBudgetSteps: 4,
+    cooldownSteps: 2,
+  });
+
+  // Enable sprint for ses_sprint
+  const onSprint = coordinator.handlePromptHook({ sessionID: "ses_sprint", prompt: { text: "/effective-agents sprint" } });
+  assert.equal(onSprint.action, "sprint-on");
+  const ctx1 = { sessionID: "ses_sprint", system: [], messages: [] };
+  coordinator.handleContextHook(ctx1);
+  assert.equal(ctx1.system.length, 2);
+  assert.match(ctx1.system[1].text, /Sprint Mode/);
+
+  // Steps 1..3 read-only (even high output so standard low-token wouldn't fire) -> midpoint sprint-pacing
+  feed(coordinator, makeStepEvents({ sessionID: "ses_sprint", messageID: "sp1", input: 10000, output: 2500, tools: [{ name: "read", input: { path: "a.js" } }] }));
+  feed(coordinator, makeStepEvents({ sessionID: "ses_sprint", messageID: "sp2", input: 13000, output: 2500, tools: [{ name: "read", input: { path: "b.js" } }] }));
+  assert.equal(coordinator.handleContextHook({ sessionID: "ses_sprint", system: [], messages: [] }), null);
+
+  feed(coordinator, makeStepEvents({ sessionID: "ses_sprint", messageID: "sp3", input: 16000, output: 2500, tools: [{ name: "read", input: { path: "c.js" } }] }));
+  const pacingL1 = coordinator.handleContextHook({ sessionID: "ses_sprint", system: [], messages: [] });
+  assert.ok(pacingL1);
+  assert.match(pacingL1, /pattern="sprint-pacing"/);
+  assert.match(pacingL1, /level="1"/);
+  assert.match(pacingL1, /3\/5/);
+
+  // Step 4 batched write (no alert), Step 5 hits budget -> L2 sprint-pacing (strict escalation)
+  feed(coordinator, makeStepEvents({ sessionID: "ses_sprint", messageID: "sp4", input: 19000, output: 3000, tools: [{ name: "write", input: { path: "1.js" } }, { name: "write", input: { path: "2.js" } }, { name: "write", input: { path: "3.js" } }] }));
+  assert.equal(coordinator.handleContextHook({ sessionID: "ses_sprint", system: [], messages: [] }), null);
+
+  feed(coordinator, makeStepEvents({ sessionID: "ses_sprint", messageID: "sp5", input: 22000, output: 3000, tools: [{ name: "write", input: { path: "4.js" } }, { name: "write", input: { path: "5.js" } }, { name: "write", input: { path: "6.js" } }] }));
+  const pacingL2 = coordinator.handleContextHook({ sessionID: "ses_sprint", system: [], messages: [] });
+  assert.ok(pacingL2);
+  assert.match(pacingL2, /pattern="sprint-pacing"/);
+  assert.match(pacingL2, /level="2"/);
+  assert.match(pacingL2, /5\/5/);
+
+  // sprint-team profile on parent session vs auto-downgrade on child subagent session
+  const teamCoord = new EfficiencyCoordinator({ enableBaseline: true, profile: PROFILES.SPRINT_TEAM });
+  teamCoord.handleEvent({ type: "session.created", data: { sessionID: "ses_lead" } });
+  teamCoord.handleEvent({ type: "session.created", data: { sessionID: "ses_worker", parentID: "ses_lead" } });
+
+  const leadCtx = { sessionID: "ses_lead", system: [], messages: [] };
+  teamCoord.handleContextHook(leadCtx);
+  assert.equal(leadCtx.system.length, 2);
+  assert.match(leadCtx.system[1].text, /Sprint Team Mode/);
+
+  const workerCtx = { sessionID: "ses_worker", system: [], messages: [] };
+  teamCoord.handleContextHook(workerCtx);
+  assert.equal(workerCtx.system.length, 1);
+  assert.match(workerCtx.system[0].text, /Effective Execution Baseline/);
+});
+
+test("manages 4+1 soft delivery workflow (DESIGN->BUILD->BLIND_AUDIT->TRIAGE->reloop/SHIP) with disk persistence and subagent isolation", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ea-flow-"));
+  try {
+    const coordinator = new EfficiencyCoordinator({ enableBaseline: true, projectDir: tmpDir });
+    coordinator.handleEvent({ type: "session.created", data: { sessionID: "ses_lead" } });
+    coordinator.handleEvent({ type: "session.created", data: { sessionID: "ses_auditor", parentID: "ses_lead" } });
+
+    // Start flow directly with `/effective-agents flow <goal>` -> DESIGN Round 1
+    const startRes = coordinator.handlePromptHook({
+      sessionID: "ses_lead",
+      prompt: { text: "/effective-agents flow Build invoice API" },
+    });
+    assert.equal(startRes.action, "flow-start");
+    assert.ok(fs.existsSync(path.join(tmpDir, ".ea", "flow.json")));
+
+    const designCtx = { sessionID: "ses_lead", system: [], messages: [] };
+    coordinator.handleContextHook(designCtx);
+    assert.equal(designCtx.system.length, 2);
+    assert.match(designCtx.system[1].text, /Flow Phase 1\/4: DESIGN/);
+    assert.match(designCtx.system[1].text, /Build invoice API/);
+    assert.match(designCtx.system[1].text, /严禁全局安装/);
+
+    // Subagent must NOT receive lead flow prompt (preserves blind-audit isolation)
+    const auditorCtx = { sessionID: "ses_auditor", system: [], messages: [] };
+    coordinator.handleContextHook(auditorCtx);
+    assert.equal(auditorCtx.system.length, 1);
+    assert.match(auditorCtx.system[0].text, /Effective Execution Baseline/);
+
+    // Advance DESIGN -> BUILD -> BLIND_AUDIT -> TRIAGE
+    assert.equal(coordinator.handlePromptHook({ sessionID: "ses_lead", prompt: { text: "/effective-agents flow next" } }).action, "flow-next");
+    assert.equal(coordinator.flow.phase, FLOW_PHASES.BUILD);
+    assert.equal(coordinator.handlePromptHook({ sessionID: "ses_lead", prompt: { text: "/effective-agents flow next" } }).action, "flow-next");
+    assert.equal(coordinator.flow.phase, FLOW_PHASES.BLIND_AUDIT);
+
+    const auditCtx = { sessionID: "ses_lead", system: [], messages: [] };
+    coordinator.handleContextHook(auditCtx);
+    assert.match(auditCtx.system[1].text, /BLIND_AUDIT/);
+    assert.match(auditCtx.system[1].text, /\.ea\/rounds\/r1\/audit\.md/);
+
+    assert.equal(coordinator.handlePromptHook({ sessionID: "ses_lead", prompt: { text: "/effective-agents flow next" } }).action, "flow-next");
+    assert.equal(coordinator.flow.phase, FLOW_PHASES.TRIAGE);
+
+    // TRIAGE blocks next until audit counts are recorded
+    const blocked = coordinator.handlePromptHook({ sessionID: "ses_lead", prompt: { text: "/effective-agents flow next" } });
+    assert.equal(blocked.action, "flow-next-blocked");
+    assert.equal(coordinator.flow.phase, FLOW_PHASES.TRIAGE);
+
+    // Record blocking P0=1 -> flow next reloops to DESIGN Round 2
+    assert.equal(coordinator.handlePromptHook({ sessionID: "ses_lead", prompt: { text: "/effective-agents flow audit p0=1 p1=0 p2=2" } }).action, "flow-audit");
+    assert.equal(coordinator.handlePromptHook({ sessionID: "ses_lead", prompt: { text: "/effective-agents flow next" } }).action, "flow-next");
+    assert.equal(coordinator.flow.phase, FLOW_PHASES.DESIGN);
+    assert.equal(coordinator.flow.round, 2);
+
+    // Reload from disk into a fresh FlowState / English coordinator
+    const reloaded = new FlowState(tmpDir);
+    assert.equal(reloaded.active, true);
+    assert.equal(reloaded.round, 2);
+    assert.equal(reloaded.phase, FLOW_PHASES.DESIGN);
+
+    const enCoord = new EfficiencyCoordinator({ enableBaseline: true, language: "en", projectDir: tmpDir });
+    enCoord.flow.setPhase(FLOW_PHASES.TRIAGE, { note: "test_triage" });
+    enCoord.handlePromptHook({ sessionID: "ses_en", prompt: { text: "/effective-agents flow audit p0=0 p1=0" } });
+    enCoord.handlePromptHook({ sessionID: "ses_en", prompt: { text: "/effective-agents flow next" } });
+    assert.equal(enCoord.flow.phase, FLOW_PHASES.SHIP);
+
+    const shipCtx = { sessionID: "ses_en", system: [], messages: [] };
+    enCoord.handleContextHook(shipCtx);
+    assert.match(shipCtx.system[1].text, /Flow Phase Final: SHIP/);
+
+    // Final flow next completes & deactivates workflow
+    enCoord.handlePromptHook({ sessionID: "ses_en", prompt: { text: "/effective-agents flow next" } });
+    assert.equal(enCoord.flow.active, false);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("supports SPIKE paradigm experiment bypass with budget pacing", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ea-spike-"));
+  try {
+    const coordinator = new EfficiencyCoordinator({
+      enableBaseline: true,
+      projectDir: tmpDir,
+      spikeBudgetSteps: 4,
+      cooldownSteps: 2,
+    });
+    coordinator.handleEvent({ type: "session.created", data: { sessionID: "ses_lead" } });
+    coordinator.handlePromptHook({ sessionID: "ses_lead", prompt: { text: "/effective-agents flow New UI" } });
+
+    // Launch SPIKE with hypothesis & quantifiable win metric
+    const spikeRes = coordinator.handlePromptHook({
+      sessionID: "ses_lead",
+      prompt: { text: "/effective-agents flow spike Replace REST polling with SSE | Latency < 100ms" },
+    });
+    assert.equal(spikeRes.action, "flow-spike");
+    assert.equal(coordinator.flow.phase, FLOW_PHASES.SPIKE);
+    assert.ok(fs.existsSync(path.join(tmpDir, ".ea", "spikes")));
+
+    const spikeCtx = { sessionID: "ses_lead", system: [], messages: [] };
+    coordinator.handleContextHook(spikeCtx);
+    assert.match(spikeCtx.system[1].text, /SPIKE/);
+    assert.match(spikeCtx.system[1].text, /Replace REST polling with SSE/);
+    assert.match(spikeCtx.system[1].text, /Latency < 100ms/);
+
+    // Steps 1..2 read-only in SPIKE (budget 4, midpoint 2) -> L1 sprint-pacing with spike_no_writes
+    feed(coordinator, makeStepEvents({ sessionID: "ses_lead", messageID: "sk1", input: 10000, output: 2500, tools: [{ name: "read", input: { path: "a.js" } }] }));
+    assert.equal(coordinator.handleContextHook({ sessionID: "ses_lead", system: [], messages: [] }), null);
+    feed(coordinator, makeStepEvents({ sessionID: "ses_lead", messageID: "sk2", input: 13000, output: 2500, tools: [{ name: "read", input: { path: "b.js" } }] }));
+    const alert = coordinator.handleContextHook({ sessionID: "ses_lead", system: [], messages: [] });
+    assert.ok(alert);
+    assert.match(alert, /pattern="sprint-pacing"/);
+    assert.match(alert, /spike_no_writes\(2\/4\)/);
+
+    // Concluding SPIKE via flow next starts next DESIGN round
+    coordinator.handlePromptHook({ sessionID: "ses_lead", prompt: { text: "/effective-agents flow next" } });
+    assert.equal(coordinator.flow.phase, FLOW_PHASES.DESIGN);
+    assert.equal(coordinator.flow.round, 2);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

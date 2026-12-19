@@ -4,7 +4,7 @@ Stop micro-stepping. Compress fragmented coding agent turns into high-density pa
 
 **Effective Agents** is a zero-dependency OpenCode V2 server plugin that eliminates fragmented tool probing and repetitive patch-retry loops — while preserving KV Prompt Cache hit rates and keeping persisted session history clean.
 
-[Website](https://effective-agents.aigotowork.work/) · [Docs](https://effective-agents.aigotowork.work/docs/) · [Brand Kit](https://effective-agents.aigotowork.work/brand/) · [Design System](DESIGN.md) · [Methodology](docs/METHODOLOGY.md) · [简体中文](README.zh-CN.md)
+[Website](https://effective-agents.aigotowork.work/) · [Usage Guide (中文)](docs/USAGE.md) · [Methodology](docs/METHODOLOGY.md) · [Brand Kit](https://effective-agents.aigotowork.work/brand/) · [Design System](DESIGN.md) · [简体中文](README.zh-CN.md)
 
 ## One-Line Install
 
@@ -37,7 +37,7 @@ A naive `< 2k tokens` alarm fails in production — on 25 real OpenCode sessions
 
 ## Three-Layer Governance
 
-1. **Static Execution Baseline (`prompts/<lang>/baseline.md`)** — Pinned in `event.system` so it stays 100% KV-cached. Sets scope-aware discipline from step 1.
+1. **Static Execution Baseline & Orthogonal Profiles (`prompts/<lang>/`)** — Pinned in `event.system` so the prefix stays KV-cache-friendly. Combines a universal baseline with mutually exclusive execution profiles (`standard` / `sprint` / `sprint-team`) and an optional project-persistent delivery flow (`DESIGN → BUILD → BLIND_AUDIT → TRIAGE → [SPIKE] → SHIP`).
 2. **Runtime Anti-Pattern Classifier (`src/domain/`)** — Tracks `output`, `input_delta`, parallel/compound/file-backed script batching (`>= 3` tools, `compoundBatchTools`, or failure-free batch scripts exempted), implicit non-zero shell exit codes & tracebacks in `session.tool.success`, read/write-scoped target tracking with full-command SHA-1 hashing, and cooldown with strict L1→L2 escalation across 4 anti-patterns: `serial-exploration`, `micro-patching`, `retry-loop`, and `stalled-drift`.
 3. **KV-Cache-Safe Tail Circuit Breakers (`prompts/<lang>/<pattern>.md`)** — Appends a concise 80–150 token `<system-reminder>` to `event.messages` tail (`messages-tail`), never mutating the static system prefix or persisted session history.
 
@@ -64,10 +64,13 @@ effective-agents uninstall
 
 Inside any OpenCode session:
 
-- `/effective-agents status` — inspect mode, thresholds, streak, cooldown, and pattern counts
-- `/effective-agents shadow` — observe and log JSONL telemetry without injecting directives
-- `/effective-agents enforce` — enable full 3-layer governance
-- `/effective-agents off` / `on` / `reset` — toggle or reset session counters
+- `/effective-agents status` — inspect current mode, profile, counters, and active flow
+- `/effective-agents sprint` — 10-step single-agent high-density sprint
+- `/effective-agents team` — 8-turn concurrent sprint (contracts + disjoint `subagent` fan-out)
+- `/effective-agents standard` — switch back to the default balanced profile
+- `/effective-agents flow <goal>` — start the soft delivery workflow (`DESIGN → BUILD → BLIND_AUDIT → TRIAGE → [SPIKE] → SHIP`)
+- `/effective-agents flow next` / `flow audit p0=X p1=Y` / `flow spike <hypothesis> | <winMetric>` / `flow stop`
+- `/effective-agents shadow` / `enforce` / `off` / `on` / `reset` — session-scoped controls
 
 ## License
 

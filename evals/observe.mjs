@@ -80,8 +80,10 @@ function analyzeTelemetry(records, filterSessionID = null) {
   let afterOutSum = 0;
   let measuredPairs = 0;
   let improvedPairs = 0;
+  let strictlyImprovedPairs = 0;
   let batchedAfter = 0;
   let stoppedAfter = 0;
+  let retryWithoutSignal = 0;
 
   for (const [sessionID, items] of bySession.entries()) {
     const steps = items.filter((r) => r.kind === "step.ended");
@@ -102,9 +104,12 @@ function analyzeTelemetry(records, filterSessionID = null) {
       outSum += s.outputTokens || 0;
     }
 
-    for (const iv of interventions) { 
+    for (const iv of interventions) {
       const p = iv.pattern || "unknown";
       patternTotals[p] = (patternTotals[p] || 0) + 1;
+      if (p === "retry-loop" && (!Array.isArray(iv.structuralSignals) || iv.structuralSignals.length === 0)) {
+        retryWithoutSignal += 1;
+      }
     }
 
     // Measure before -> after intervention effect within the same session.
@@ -132,12 +137,13 @@ function analyzeTelemetry(records, filterSessionID = null) {
         afterOutSum += nextStep.outputTokens || 0;
         if (nextStep.batched === true) batchedAfter += 1;
         if (nextStep.finish === "stop") stoppedAfter += 1;
-        const improved =
-          (nextStep.toolCount || 0) > (prevStep.toolCount || 0) ||
+        const strictlyImproved =
           nextStep.batched === true ||
-          nextStep.lowEfficiency === false ||
-          nextStep.finish === "stop";
+          (nextStep.toolCount || 0) > (prevStep.toolCount || 0) ||
+          ((prevStep.failedToolCount || 0) > 0 && (nextStep.failedToolCount || 0) === 0);
+        const improved = strictlyImproved || nextStep.lowEfficiency === false || nextStep.finish === "stop";
         if (improved) improvedPairs += 1;
+        if (strictlyImproved) strictlyImprovedPairs += 1;
       }
     }
 
@@ -165,8 +171,11 @@ function analyzeTelemetry(records, filterSessionID = null) {
       measuredPairs,
       improvedPairs,
       improvementRatePct: measuredPairs > 0 ? +((improvedPairs / measuredPairs) * 100).toFixed(1) : null,
+      strictlyImprovedPairs,
+      strictImprovementRatePct: measuredPairs > 0 ? +((strictlyImprovedPairs / measuredPairs) * 100).toFixed(1) : null,
       batchedNext: batchedAfter,
       stoppedNext: stoppedAfter,
+      retryWithoutSignal,
       avgToolsBefore: measuredPairs > 0 ? +(beforeToolsSum / measuredPairs).toFixed(2) : null,
       avgToolsAfter: measuredPairs > 0 ? +(afterToolsSum / measuredPairs).toFixed(2) : null,
       avgOutBefore: measuredPairs > 0 ? Math.round(beforeOutSum / measuredPairs) : null,

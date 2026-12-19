@@ -68,6 +68,7 @@ export default {
     const rawOptions = ctx?.options && typeof ctx.options === "object" ? ctx.options : {};
     const runtimeOptions = {
       telemetryLogPath: DEFAULT_TELEMETRY_LOG_PATH,
+      projectDir: typeof ctx?.location?.directory === "string" ? ctx.location.directory : null,
       ...rawOptions,
     };
     const coordinator = new EfficiencyCoordinator(runtimeOptions);

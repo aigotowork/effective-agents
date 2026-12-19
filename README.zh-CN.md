@@ -4,7 +4,7 @@
 
 **Effective Agents** 是一款零依赖的 OpenCode V2 服务端插件，通过静态执行基线、4 类运行时反模式分类器与 KV Cache 友好的尾部熔断，根治碎片化探查与重复打补丁死循环，且不污染持久化会话历史。
 
-[官网](https://effective-agents.aigotowork.work/) · [安装文档](https://effective-agents.aigotowork.work/docs/) · [品牌规范](https://effective-agents.aigotowork.work/brand/) · [设计系统](DESIGN.md) · [方法论](docs/METHODOLOGY.md) · [English](README.md)
+[官网](https://effective-agents.aigotowork.work/) · [使用指南](docs/USAGE.md) · [方法论](docs/METHODOLOGY.md) · [品牌规范](https://effective-agents.aigotowork.work/brand/) · [设计系统](DESIGN.md) · [English](README.md)
 
 ## 一行安装
 
@@ -43,10 +43,13 @@ effective-agents uninstall
 
 在 OpenCode 对话中随时输入：
 
-- `/effective-agents status` — 查看模式、阈值、连击、冷却与反模式分布
-- `/effective-agents shadow` — 只记录 JSONL 遥测，不注入任何指令
-- `/effective-agents enforce` — 开启完整三层治理
-- `/effective-agents off` / `on` / `reset` — 临时开关或清零计数
+- `/effective-agents status` — 查看当前模式、节奏、计数与工作流状态
+- `/effective-agents sprint` — 开启单 Agent 10 步高密度冲刺
+- `/effective-agents team` — 开启 8 轮主从并发冲刺（契约先行 + 互斥 `subagent`）
+- `/effective-agents standard` — 切回默认日常模式
+- `/effective-agents flow <目标>` — 启动软性交付工作流（`DESIGN → BUILD → BLIND_AUDIT → TRIAGE → [SPIKE] → SHIP`）
+- `/effective-agents flow next` / `flow audit p0=X p1=Y` / `flow spike <假设> | <胜出指标>` / `flow stop`
+- `/effective-agents shadow` / `enforce` / `off` / `on` / `reset` — 当前会话开关与观测
 
 ## 开源协议
 

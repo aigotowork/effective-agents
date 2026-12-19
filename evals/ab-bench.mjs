@@ -12,10 +12,11 @@
  *   control        plugin disabled
  *   baseline-only  static system baseline only (no runtime tail intervention)
  *   runtime-only   runtime anti-pattern guard only (no static baseline)
- *   full           static baseline + runtime anti-pattern guard
+ *   full           static baseline + runtime anti-pattern guard (standard profile)
+ *   sprint         static baseline + sprint profile + runtime guard & sprint-pacing
  *
  * Usage:
- *   node evals/ab-bench.mjs [--tasks T1,T2,T3,T4] [--arms control,baseline-only,runtime-only,full] [--timeout 180000]
+ *   node evals/ab-bench.mjs [--tasks T1,T2,T3,T4] [--arms control,baseline-only,runtime-only,full,sprint] [--timeout 180000]
  */
 
 import { execFileSync, spawnSync } from "node:child_process";
@@ -219,9 +220,10 @@ function configureArm(dir, arm, telemetryPath) {
   }
   const options = {
     mode: "enforce",
+    profile: arm === "sprint" ? "sprint" : "standard",
     injectionTarget: "messages-tail",
-    enableBaseline: arm === "baseline-only" || arm === "full",
-    enableRuntimeGuard: arm === "runtime-only" || arm === "full",
+    enableBaseline: arm === "baseline-only" || arm === "full" || arm === "sprint",
+    enableRuntimeGuard: arm === "runtime-only" || arm === "full" || arm === "sprint",
     telemetryLogPath: telemetryPath,
   };
   fs.writeFileSync(

@@ -23,6 +23,20 @@ const DIRECT_SCRIPT_EXEC_RE =
 
 const HEREDOC_RE = /<<-?\s*['"]?[A-Za-z_][A-Za-z0-9_]*['"]?/;
 
+const READ_ONLY_SHELL_RE =
+  /^(?:[A-Z_][A-Z0-9_]*=\S+\s+)*(?:git\s+(?:diff|log|show|status|branch|rev-parse|ls-files)|rg|grep|egrep|fgrep|cat|head|tail|ls|find|wc|tree|stat|file|which|pwd|sed\s+-n)(?:\s|$)/;
+
+/**
+ * True when a shell command is purely read-only inspection (e.g. `git diff`, `rg`, `cat`).
+ * Used to prevent stdout containing source-code error strings from falsely counting as failures.
+ * @param {string | null | undefined} command
+ * @returns {boolean}
+ */
+export function isReadOnlyShellCommand(command) {
+  if (typeof command !== "string") return false;
+  return READ_ONLY_SHELL_RE.test(command.trim());
+}
+
 /**
  * Identify shell commands that orchestrate a batch workflow:
  * - Executing a file-backed Python / Node.js / bash script (e.g. `node tmp/batch.mjs`, `python3 scripts/fix.py`, `./run.sh`)
@@ -58,9 +72,20 @@ export function isBatchShellCommand(command) {
 /**
  * @typedef {Object} StepEvaluation
  * @property {boolean} exempt
+ * @property {boolean} preserveStreak
  * @property {boolean} lowEfficiency
  * @property {boolean} batched
  * @property {readonly string[]} reasons
+ */
+
+/**
+ * @typedef {Object} StructuralSignals
+ * @property {boolean} structuralRisk
+ * @property {boolean} retryRisk
+ * @property {boolean} readThrashRisk
+ * @property {readonly string[]} signals
+ * @property {readonly string[]} retrySignals
+ * @property {readonly string[]} readThrashSignals
  */
 
 /**
@@ -108,14 +133,32 @@ export class EfficiencyPolicy {
   }
 
   /**
-   * Evaluate a single completed step against configured token and batching thresholds.
+   * True when a single failure-free exec step immediately verifies a preceding write step.
+   * Exempt as neutral (preserves streak without incrementing) so clean 1-file edit->test
+   * fixes never falsely trigger micro-patching, while repeated edit->test->edit->test
+   * still accumulates streak on the edit steps.
    * @param {import("./StepMetrics.js").StepMetrics} step
+   * @param {import("./StepMetrics.js").StepMetrics | null} prevStep
+   * @returns {boolean}
+   */
+  isHealthyEditVerifyStep(step, prevStep) {
+    if (!prevStep || step.failedToolCount > 0 || step.toolCount !== 1) return false;
+    const toolLower = String(step.toolNames[0] || "").toLowerCase();
+    if (!EXEC_TOOLS.has(toolLower)) return false;
+    return prevStep.toolNames.some((name) => WRITE_TOOLS.has(String(name).toLowerCase()));
+  }
+
+  /**
+   * Evaluate a single completed step against configured token and behavioral thresholds.
+   * @param {import("./StepMetrics.js").StepMetrics} step
+   * @param {import("./StepMetrics.js").StepMetrics | null} [prevStep]
    * @returns {StepEvaluation}
    */
-  evaluateStep(step) {
+  evaluateStep(step, prevStep = null) {
     if (step.isProtocolFailure) {
       return Object.freeze({
         exempt: true,
+        preserveStreak: true,
         lowEfficiency: false,
         batched: false,
         reasons: Object.freeze([]),
@@ -125,6 +168,7 @@ export class EfficiencyPolicy {
     if (this.config.ignoreFinalStopWithoutTools && step.isFinalStopWithoutTools) {
       return Object.freeze({
         exempt: true,
+        preserveStreak: false,
         lowEfficiency: false,
         batched: false,
         reasons: Object.freeze([]),
@@ -139,15 +183,28 @@ export class EfficiencyPolicy {
     if (batchActivity.batched) {
       return Object.freeze({
         exempt: false,
+        preserveStreak: false,
         lowEfficiency: false,
         batched: true,
         reasons: Object.freeze([batchActivity.reason]),
       });
     }
 
+    if (this.isHealthyEditVerifyStep(step, prevStep)) {
+      return Object.freeze({
+        exempt: true,
+        preserveStreak: true,
+        lowEfficiency: false,
+        batched: false,
+        reasons: Object.freeze(["healthy_edit_verify"]),
+      });
+    }
+
     const lowOutput = step.outputTokens < this.config.minOutputTokens;
     const hasInputDelta = typeof step.inputDeltaTokens === "number";
     const lowInputDelta = hasInputDelta && step.inputDeltaTokens < this.config.minInputDeltaTokens;
+    const isSingleRead =
+      step.toolCount === 1 && READ_ONLY_TOOLS.has(String(step.toolNames[0] || "").toLowerCase());
 
     let lowEfficiency = false;
     switch (this.config.tokenMatchMode) {
@@ -164,7 +221,9 @@ export class EfficiencyPolicy {
       default:
         // Require a measured inputDelta baseline (step 2+ or post-compaction) so
         // normal session cold-start reads do not falsely trigger on tiny tasks.
-        lowEfficiency = hasInputDelta && lowOutput && lowInputDelta;
+        // Also flag serial single-tool reads regardless of file size (high inputDelta)
+        // when output stays below minOutputTokens.
+        lowEfficiency = hasInputDelta && lowOutput && (lowInputDelta || isSingleRead);
         break;
     }
 
@@ -174,13 +233,16 @@ export class EfficiencyPolicy {
     }
     if (lowInputDelta) {
       reasons.push(`input_delta(${step.inputDeltaTokens}) < ${this.config.minInputDeltaTokens}`);
+    } else if (isSingleRead && lowEfficiency) {
+      reasons.push(`serial_single_read(${step.toolNames[0]})`);
     }
-    if (step.toolCount === 1 && lowEfficiency) {
+    if (step.toolCount === 1 && lowEfficiency && !isSingleRead) {
       reasons.push(`single_tool(${step.toolNames[0] || "tool"})`);
     }
 
     return Object.freeze({
       exempt: false,
+      preserveStreak: false,
       lowEfficiency,
       batched: false,
       reasons: Object.freeze(reasons),
@@ -189,22 +251,29 @@ export class EfficiencyPolicy {
 
   /**
    * Detect structural thrashing across a sliding window of recent steps:
-   * - Consecutive tool failures (patch-retry loop)
-   * - Repeatedly touching the same scoped target (read/write/cmd) across separate steps
+   * - Consecutive tool failures (`consecutive_tool_failures`)
+   * - Alternating/windowed tool failures (`windowed_tool_failures`, e.g. fail -> edit -> fail)
+   * - Repeatedly modifying or executing the same target (`repeated_target` -> retryRisk)
+   * - Repeatedly reading the exact same unpaginated/same-slice target (`repeated_read` -> readThrashRisk)
    * @param {readonly import("./StepMetrics.js").StepMetrics[]} recentSteps
-   * @returns {{ structuralRisk: boolean, signals: readonly string[] }}
+   * @returns {StructuralSignals}
    */
   detectStructuralSignals(recentSteps) {
-    const signals = [];
+    const retrySignals = [];
+    const readThrashSignals = [];
     if (recentSteps.length === 0) {
-      return Object.freeze({ structuralRisk: false, signals: Object.freeze(signals) });
+      return Object.freeze({
+        structuralRisk: false,
+        retryRisk: false,
+        readThrashRisk: false,
+        signals: Object.freeze([]),
+        retrySignals: Object.freeze([]),
+        readThrashSignals: Object.freeze([]),
+      });
     }
 
-    const lookback = Math.max(
-      this.config.repeatedFailureThreshold,
-      this.config.repeatedTargetThreshold,
-    );
-    const tail = recentSteps.slice(-lookback);
+    const latestStep = recentSteps[recentSteps.length - 1];
+    const latestTargets = new Set(latestStep.targets);
 
     let consecutiveFailureSteps = 0;
     for (let i = recentSteps.length - 1; i >= 0; i -= 1) {
@@ -215,9 +284,23 @@ export class EfficiencyPolicy {
       }
     }
     if (consecutiveFailureSteps >= this.config.repeatedFailureThreshold) {
-      signals.push(`consecutive_tool_failures(${consecutiveFailureSteps})`);
+      retrySignals.push(`consecutive_tool_failures(${consecutiveFailureSteps})`);
+    } else if (latestStep.failedToolCount > 0) {
+      const failWindow = recentSteps.slice(-this.config.failureWindowSteps);
+      let windowedFailures = 0;
+      for (const s of failWindow) {
+        if (s.failedToolCount > 0) windowedFailures += 1;
+      }
+      if (windowedFailures >= this.config.repeatedFailureThreshold) {
+        retrySignals.push(`windowed_tool_failures(${windowedFailures}/${failWindow.length})`);
+      }
     }
 
+    const targetLookback = Math.max(
+      this.config.repeatedTargetThreshold * 2 - 1,
+      this.config.repeatedTargetThreshold,
+    );
+    const tail = recentSteps.slice(-targetLookback);
     const targetCounts = new Map();
     for (const step of tail) {
       const uniqueTargetsInStep = new Set(step.targets);
@@ -226,14 +309,23 @@ export class EfficiencyPolicy {
       }
     }
     for (const [target, count] of targetCounts.entries()) {
-      if (count >= this.config.repeatedTargetThreshold) {
-        signals.push(`repeated_target(${target} x${count})`);
+      if (count >= this.config.repeatedTargetThreshold && latestTargets.has(target)) {
+        if (target.startsWith("read:")) {
+          readThrashSignals.push(`repeated_read(${target} x${count})`);
+        } else {
+          retrySignals.push(`repeated_target(${target} x${count})`);
+        }
       }
     }
 
+    const signals = [...retrySignals, ...readThrashSignals];
     return Object.freeze({
-      structuralRisk: signals.length > 0,
+      structuralRisk: retrySignals.length > 0,
+      retryRisk: retrySignals.length > 0,
+      readThrashRisk: readThrashSignals.length > 0,
       signals: Object.freeze(signals),
+      retrySignals: Object.freeze(retrySignals),
+      readThrashSignals: Object.freeze(readThrashSignals),
     });
   }
 
@@ -243,7 +335,7 @@ export class EfficiencyPolicy {
    * @param {readonly import("./StepMetrics.js").StepMetrics[]} params.recentSteps
    * @param {number} params.consecutiveLowSteps
    * @param {number} params.level
-   * @param {{ structuralRisk: boolean, signals: readonly string[] }} params.structural
+   * @param {StructuralSignals} params.structural
    * @returns {string}
    */
   classifyAntiPattern({ recentSteps, consecutiveLowSteps, level, structural }) {
@@ -251,8 +343,14 @@ export class EfficiencyPolicy {
       return ANTI_PATTERNS.NONE;
     }
 
-    if (structural.structuralRisk) {
+    if (structural.retryRisk) {
       return ANTI_PATTERNS.RETRY_LOOP;
+    }
+
+    if (structural.readThrashRisk) {
+      return level >= INTERVENTION_LEVELS.ARCHITECTURE_REVIEW
+        ? ANTI_PATTERNS.STALLED_DRIFT
+        : ANTI_PATTERNS.SERIAL_EXPLORATION;
     }
 
     const windowLen = Math.max(2, Math.min(consecutiveLowSteps || 2, recentSteps.length));
@@ -272,8 +370,9 @@ export class EfficiencyPolicy {
     }
 
     if (level >= INTERVENTION_LEVELS.ARCHITECTURE_REVIEW) {
-      // Escalated without explicit failure/same-target signal: long stall without convergence
-      return writeCount > 0 ? ANTI_PATTERNS.RETRY_LOOP : ANTI_PATTERNS.STALLED_DRIFT;
+      // Escalated without failure/same-target retry evidence: distinguish fragmented
+      // multi-file micro-patching from non-writing stalled drift.
+      return writeCount > 0 ? ANTI_PATTERNS.MICRO_PATCHING : ANTI_PATTERNS.STALLED_DRIFT;
     }
 
     // Level 1: distinguish pure serial exploration vs fragmented micro-patching

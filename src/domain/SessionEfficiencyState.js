@@ -1,4 +1,5 @@
-import { ANTI_PATTERNS, INTERVENTION_LEVELS } from "../contracts.js";
+import { ANTI_PATTERNS, FLOW_PHASES, INTERVENTION_LEVELS, PROFILES } from "../contracts.js";
+import { WRITE_TOOLS } from "./EfficiencyPolicy.js";
 import { StepMetrics } from "./StepMetrics.js";
 
 /**
@@ -9,6 +10,9 @@ import { StepMetrics } from "./StepMetrics.js";
  * @property {readonly string[]} reasons
  * @property {readonly string[]} structuralSignals
  * @property {StepMetrics} latestStep
+ * @property {number} [turnStep]
+ * @property {number} [budgetSteps]
+ * @property {number} [remainingSteps]
  */
 
 /**
@@ -24,10 +28,18 @@ export class SessionEfficiencyState {
     this.sessionID = sessionID;
     this.isSubagent = isSubagent;
     this.lastActivityAt = Date.now();
+    /** @type {boolean | null} */
+    this.enabledOverride = null;
+    /** @type {"enforce" | "shadow" | null} */
+    this.modeOverride = null;
+    /** @type {"standard" | "sprint" | "sprint-team" | null} */
+    this.profileOverride = null;
     /** @type {StepMetrics[]} */
     this.recentSteps = [];
     this.previousTotalInputTokens = null;
     this.consecutiveLowSteps = 0;
+    this.turnStepCount = 0;
+    this.turnHasWriteOrDispatch = false;
     this.cooldownRemaining = 0;
     this.lastInterventionLevel = INTERVENTION_LEVELS.NONE;
     this.totalStepsObserved = 0;
@@ -41,7 +53,7 @@ export class SessionEfficiencyState {
 
     /**
      * Active step accumulator keyed by assistantMessageID.
-     * @type {Map<string, { agent: string, toolNames: string[], targets: string[], failedCount: number, scriptBatchCount: number, callNames: Map<string, string> }>}
+     * @type {Map<string, { agent: string, toolNames: string[], targets: string[], failedCount: number, scriptBatchCount: number, callNames: Map<string, string>, callCommands: Map<string, string> }>}
      */
     this.inFlightSteps = new Map();
 
@@ -69,6 +81,7 @@ export class SessionEfficiencyState {
         failedCount: 0,
         scriptBatchCount: 0,
         callNames: new Map(),
+        callCommands: new Map(),
       };
       this.inFlightSteps.set(messageID, bucket);
     } else if (agent !== "unknown" && bucket.agent === "unknown") {
@@ -99,7 +112,25 @@ export class SessionEfficiencyState {
     return this.inFlightSteps.get(messageID)?.callNames.get(callID) || null;
   }
 
-  recordToolEvent(messageID, { callID, toolName, target = null, failed = false, isScriptBatch = false }) {
+  /**
+   * Resolve tool name and shell command metadata for an in-flight call.
+   * @param {string} messageID
+   * @param {string} callID
+   * @returns {{ name: string | null, command: string | null }}
+   */
+  getToolMeta(messageID, callID) {
+    if (!messageID || !callID) return { name: null, command: null };
+    const bucket = this.inFlightSteps.get(messageID);
+    return {
+      name: bucket?.callNames.get(callID) || null,
+      command: bucket?.callCommands.get(callID) || null,
+    };
+  }
+
+  recordToolEvent(
+    messageID,
+    { callID, toolName, target = null, command = null, failed = false, isScriptBatch = false },
+  ) {
     if (!messageID) return;
     const bucket = this.#ensureBucket(messageID);
     if (failed) {
@@ -107,6 +138,12 @@ export class SessionEfficiencyState {
       return;
     }
     const resolvedName = toolName || (callID ? bucket.callNames.get(callID) : null) || "tool";
+    if (callID && resolvedName) {
+      bucket.callNames.set(callID, resolvedName);
+    }
+    if (callID && typeof command === "string" && command.length > 0) {
+      bucket.callCommands.set(callID, command);
+    }
     bucket.toolNames.push(resolvedName);
     if (isScriptBatch) {
       bucket.scriptBatchCount += 1;
@@ -114,6 +151,63 @@ export class SessionEfficiencyState {
     if (target) {
       bucket.targets.push(target);
     }
+  }
+
+  /**
+   * Reset transient turn-scoped streak, sprint turn counters, and pending intervention
+   * when a fresh user prompt begins, preventing stale interventions from leaking across tasks.
+   */
+  onNewUserTurn() {
+    this.consecutiveLowSteps = 0;
+    this.turnStepCount = 0;
+    this.turnHasWriteOrDispatch = false;
+    this.lastInterventionLevel = INTERVENTION_LEVELS.NONE;
+    this.pendingIntervention = null;
+    this.preInterventionMessageIDs.clear();
+  }
+
+  /**
+   * Evaluate turn-budget pacing for `sprint`, `sprint-team`, and active `SPIKE` phase.
+   * @param {string} profile
+   * @param {import("./EfficiencyPolicy.js").EfficiencyPolicy} policy
+   * @param {import("./EfficiencyPolicy.js").StepEvaluation} evaluation
+   * @param {string | null} [flowPhase]
+   * @param {number | null} [spikeBudgetSteps]
+   * @returns {{ level: number, budgetSteps: number, remainingSteps: number, signal: string } | null}
+   */
+  #evaluateSprintPacing(profile, policy, evaluation, flowPhase = null, spikeBudgetSteps = null) {
+    if (this.isSubagent) return null;
+    const isSpike = flowPhase === FLOW_PHASES.SPIKE;
+    if (!isSpike && profile !== PROFILES.SPRINT && profile !== PROFILES.SPRINT_TEAM) return null;
+
+    const budgetSteps = isSpike
+      ? spikeBudgetSteps || policy.config.spikeBudgetSteps
+      : profile === PROFILES.SPRINT_TEAM
+        ? policy.config.sprintTeamBudgetSteps
+        : policy.config.sprintBudgetSteps;
+    const prefix = isSpike ? "spike" : "sprint";
+    const remainingSteps = Math.max(0, budgetSteps - this.turnStepCount);
+
+    if (this.turnStepCount >= budgetSteps) {
+      return {
+        level: INTERVENTION_LEVELS.ARCHITECTURE_REVIEW,
+        budgetSteps,
+        remainingSteps,
+        signal: `${prefix}_budget_reached(${this.turnStepCount}/${budgetSteps})`,
+      };
+    }
+
+    const midpoint = Math.ceil(budgetSteps / 2);
+    if (this.turnStepCount >= midpoint && !this.turnHasWriteOrDispatch && !evaluation.batched) {
+      return {
+        level: INTERVENTION_LEVELS.BATCH_REPLAN,
+        budgetSteps,
+        remainingSteps,
+        signal: `${prefix}_no_writes(${this.turnStepCount}/${budgetSteps})`,
+      };
+    }
+
+    return null;
   }
 
   /**
@@ -125,11 +219,13 @@ export class SessionEfficiencyState {
    * @param {string} [stepPayload.finish]
    * @param {{ input?: number, output?: number, reasoning?: number, cache?: { read?: number, write?: number } }} [stepPayload.tokens]
    * @param {import("./EfficiencyPolicy.js").EfficiencyPolicy} policy
+   * @param {{ profile?: string, flowPhase?: string | null, spikeBudgetSteps?: number | null }} [options]
    */
-  completeStep(stepPayload, policy) {
+  completeStep(stepPayload, policy, { profile = PROFILES.STANDARD, flowPhase = null, spikeBudgetSteps = null } = {}) {
     const bucket = this.inFlightSteps.get(stepPayload.messageID);
     this.inFlightSteps.delete(stepPayload.messageID);
     const preIntervention = this.preInterventionMessageIDs.delete(stepPayload.messageID);
+    const prevStep = this.recentSteps.length > 0 ? this.recentSteps[this.recentSteps.length - 1] : null;
 
     const step = StepMetrics.fromStepData({
       messageID: stepPayload.messageID,
@@ -151,12 +247,27 @@ export class SessionEfficiencyState {
       this.recentSteps.shift();
     }
 
-    const evaluation = policy.evaluateStep(step);
+    if (!step.isProtocolFailure && !step.isFinalStopWithoutTools) {
+      this.turnStepCount += 1;
+      const didWriteOrDispatch =
+        step.hasScriptBatch ||
+        step.toolNames.some((name) => {
+          const lower = String(name).toLowerCase();
+          return WRITE_TOOLS.has(lower) || lower === "subagent";
+        });
+      if (didWriteOrDispatch) {
+        this.turnHasWriteOrDispatch = true;
+      }
+    }
+
+    const evaluation = policy.evaluateStep(step, prevStep);
     const structural = policy.detectStructuralSignals(this.recentSteps);
 
     if (evaluation.exempt) {
-      if (step.isFinalStopWithoutTools) {
+      if (!evaluation.preserveStreak && step.isFinalStopWithoutTools) {
         this.consecutiveLowSteps = 0;
+        this.turnStepCount = 0;
+        this.turnHasWriteOrDispatch = false;
         this.lastInterventionLevel = INTERVENTION_LEVELS.NONE;
         this.pendingIntervention = null;
       }
@@ -171,9 +282,6 @@ export class SessionEfficiencyState {
     }
 
     if (preIntervention) {
-      // This step already ran before the latest intervention was injected;
-      // update streak state accurately without burning post-intervention cooldown
-      // or queuing a duplicate intervention.
       if (evaluation.lowEfficiency) {
         this.consecutiveLowSteps += 1;
       } else {
@@ -190,15 +298,19 @@ export class SessionEfficiencyState {
       };
     }
 
+    const sprintPacing = this.#evaluateSprintPacing(profile, policy, evaluation, flowPhase, spikeBudgetSteps);
+
     if (evaluation.lowEfficiency) {
       this.consecutiveLowSteps += 1;
     } else {
       this.consecutiveLowSteps = 0;
-      this.lastInterventionLevel = INTERVENTION_LEVELS.NONE;
       this.pendingIntervention = null;
+      if (!sprintPacing) {
+        this.lastInterventionLevel = INTERVENTION_LEVELS.NONE;
+      }
       if (this.cooldownRemaining > 0) this.cooldownRemaining -= 1;
 
-      if (structural.structuralRisk && this.cooldownRemaining === 0) {
+      if (structural.retryRisk && this.cooldownRemaining === 0) {
         const level = INTERVENTION_LEVELS.ARCHITECTURE_REVIEW;
         const pattern = policy.classifyAntiPattern({
           recentSteps: this.recentSteps,
@@ -223,6 +335,67 @@ export class SessionEfficiencyState {
           preIntervention: false,
         };
       }
+
+      if (sprintPacing) {
+        const isStrictEscalation = sprintPacing.level > this.lastInterventionLevel;
+        if (this.cooldownRemaining > 0 && !isStrictEscalation) {
+          this.suppressedByCooldown += 1;
+          return {
+            step,
+            evaluation,
+            structural,
+            intervention: null,
+            suppressedByCooldown: true,
+            preIntervention: false,
+          };
+        }
+        this.pendingIntervention = Object.freeze({
+          level: sprintPacing.level,
+          pattern: ANTI_PATTERNS.SPRINT_PACING,
+          consecutiveLowSteps: 0,
+          reasons: Object.freeze([sprintPacing.signal]),
+          structuralSignals: Object.freeze([sprintPacing.signal, ...structural.signals]),
+          latestStep: step,
+          turnStep: this.turnStepCount,
+          budgetSteps: sprintPacing.budgetSteps,
+          remainingSteps: sprintPacing.remainingSteps,
+        });
+        return {
+          step,
+          evaluation,
+          structural,
+          intervention: this.pendingIntervention,
+          suppressedByCooldown: false,
+          preIntervention: false,
+        };
+      }
+
+      if (structural.readThrashRisk && this.cooldownRemaining === 0) {
+        const level = INTERVENTION_LEVELS.BATCH_REPLAN;
+        const pattern = policy.classifyAntiPattern({
+          recentSteps: this.recentSteps,
+          consecutiveLowSteps: 0,
+          level,
+          structural,
+        });
+        this.pendingIntervention = Object.freeze({
+          level,
+          pattern,
+          consecutiveLowSteps: 0,
+          reasons: Object.freeze(["repeated_read_thrashing"]),
+          structuralSignals: structural.signals,
+          latestStep: step,
+        });
+        return {
+          step,
+          evaluation,
+          structural,
+          intervention: this.pendingIntervention,
+          suppressedByCooldown: false,
+          preIntervention: false,
+        };
+      }
+
       return {
         step,
         evaluation,
@@ -236,10 +409,15 @@ export class SessionEfficiencyState {
     let level = INTERVENTION_LEVELS.NONE;
     if (
       this.consecutiveLowSteps >= policy.config.escalationThreshold ||
-      (this.consecutiveLowSteps >= policy.config.consecutiveThreshold && structural.structuralRisk)
+      structural.retryRisk ||
+      (sprintPacing && sprintPacing.level >= INTERVENTION_LEVELS.ARCHITECTURE_REVIEW)
     ) {
       level = INTERVENTION_LEVELS.ARCHITECTURE_REVIEW;
-    } else if (this.consecutiveLowSteps >= policy.config.consecutiveThreshold) {
+    } else if (
+      this.consecutiveLowSteps >= policy.config.consecutiveThreshold ||
+      structural.readThrashRisk ||
+      Boolean(sprintPacing)
+    ) {
       level = INTERVENTION_LEVELS.BATCH_REPLAN;
     }
 
@@ -271,20 +449,34 @@ export class SessionEfficiencyState {
       };
     }
 
-    const pattern = policy.classifyAntiPattern({
-      recentSteps: this.recentSteps,
-      consecutiveLowSteps: this.consecutiveLowSteps,
-      level,
-      structural,
-    });
+    const useSprintPacing = Boolean(sprintPacing && !structural.retryRisk);
+    const pattern = useSprintPacing
+      ? ANTI_PATTERNS.SPRINT_PACING
+      : policy.classifyAntiPattern({
+          recentSteps: this.recentSteps,
+          consecutiveLowSteps: this.consecutiveLowSteps,
+          level,
+          structural,
+        });
 
     this.pendingIntervention = Object.freeze({
       level,
       pattern,
       consecutiveLowSteps: this.consecutiveLowSteps,
-      reasons: evaluation.reasons,
-      structuralSignals: structural.signals,
+      reasons: useSprintPacing
+        ? Object.freeze([sprintPacing.signal, ...evaluation.reasons])
+        : evaluation.reasons,
+      structuralSignals: useSprintPacing
+        ? Object.freeze([sprintPacing.signal, ...structural.signals])
+        : structural.signals,
       latestStep: step,
+      ...(useSprintPacing
+        ? {
+            turnStep: this.turnStepCount,
+            budgetSteps: sprintPacing.budgetSteps,
+            remainingSteps: sprintPacing.remainingSteps,
+          }
+        : {}),
     });
 
     return {
@@ -310,7 +502,7 @@ export class SessionEfficiencyState {
 
     // If a step currently finishing on the async event bus already batched cleanly,
     // cancel the stale intervention instead of nagging the next turn.
-    if (policy && this.inFlightSteps.size > 0) {
+    if (policy && this.inFlightSteps.size > 0 && current.pattern !== ANTI_PATTERNS.SPRINT_PACING) {
       for (const bucket of this.inFlightSteps.values()) {
         if (
           policy.classifyBatchActivity(bucket.toolNames, bucket.failedCount, bucket.scriptBatchCount)
@@ -341,6 +533,8 @@ export class SessionEfficiencyState {
 
   resetStreak() {
     this.consecutiveLowSteps = 0;
+    this.turnStepCount = 0;
+    this.turnHasWriteOrDispatch = false;
     this.cooldownRemaining = 0;
     this.lastInterventionLevel = INTERVENTION_LEVELS.NONE;
     this.pendingIntervention = null;
@@ -352,7 +546,12 @@ export class SessionEfficiencyState {
     return {
       sessionID: this.sessionID,
       isSubagent: this.isSubagent,
+      enabledOverride: this.enabledOverride,
+      modeOverride: this.modeOverride,
+      profileOverride: this.profileOverride,
       totalStepsObserved: this.totalStepsObserved,
+      turnStepCount: this.turnStepCount,
+      turnHasWriteOrDispatch: this.turnHasWriteOrDispatch,
       consecutiveLowSteps: this.consecutiveLowSteps,
       cooldownRemaining: this.cooldownRemaining,
       lastInterventionLevel: this.lastInterventionLevel,

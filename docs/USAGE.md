@@ -1,0 +1,103 @@
+# Effective Agents 使用指南（v1.0.0）
+
+Effective Agents 采用**三层正交设计**，层与层之间零重叠、零冲突：
+- **执行节奏（Profile，三选一）**：`standard` / `sprint` / `sprint-team` — 管“单阶段内怎么发力”
+- **软性交付流（Flow，可选叠加）**：`DESIGN → BUILD → BLIND_AUDIT → TRIAGE → [SPIKE] → SHIP` — 管“跨阶段怎么设计、盲评、演进与收口”
+- **运行时守卫（Guard，自动旁路）**：实时拦截碎步、死循环与冲刺偏航，不干涉具体项目工具链
+
+---
+
+## 一、在什么场景下怎么用
+
+| 你的场景 | 用什么命令 | 说明 |
+| --- | --- | --- |
+| **日常开发 / Bug 修复 / 1~2 文件微调** | 无需操作（默认 `standard`） | 小改动 1~2 步直达；中大型任务自动批量读写、防死循环 |
+| **中小型 0→1 原型 / 单模块集中开发**（4~12 文件） | `/effective-agents sprint` | 单 Agent 10 步高密度冲刺，自动追踪节奏预算 |
+| **中大型 0→1 / 多模块并发开发**（10+ 文件） | `/effective-agents team` | 8 轮主从并发：先锁契约，再按互斥目录并发派 `subagent` |
+| **严肃产品交付 / 需独立盲评与迭代演进** | `/effective-agents flow <目标>` | 启动软性交付流：设计 → 实现 → 禁源码盲评 → 归因收敛/范式实验 → 收口 |
+| **只观测不干预** | `/effective-agents shadow` | 不注入任何提示词，仅写本地 JSONL 遥测 |
+| **切回默认 / 临时关闭** | `/effective-agents standard` 或 `off` | 仅作用于当前会话，不影响其他并行会话 |
+
+> **最强组合**：做新产品时，先 `/effective-agents flow <产品目标>` 在 `DESIGN` 锁死契约；推进到 `BUILD` 后输入 `/effective-agents team` 并发施工；到 `BLIND_AUDIT` 自动派禁读源码的干净子 Agent 盲测；`TRIAGE` 根据 P0/P1 决定回流、开 `SPIKE` 实验或直接 `SHIP`。
+
+---
+
+## 二、使用这些东西意味着什么
+
+1. **KV Prompt Cache 友好，不污染聊天历史**
+   - 静态基线、当前 Profile、当前 Flow 阶段模板都挂在出站 `event.system`；同阶段内前缀保持静态，对 KV Cache 友好。
+   - 运行时反模式纠偏（`<system-reminder>`）追加在出站 `event.messages` 尾部，**不写入持久化会话历史**。
+2. **作用域清晰隔离**
+   - **会话级控制**：`sprint` / `team` / `standard` / `shadow` / `off` 仅对当前会话生效，多会话并发互不串台。
+   - **项目级状态**：Flow 状态保存在项目目录 `.ea/flow.json`，产物统一放在 `.ea/`（`spec.md`、`decisions.md`、`backlog.md`、`rounds/r{n}/audit.md`、`spikes/s{n}.md`），重开会话自动续接；阶段切换由用户通过 `/effective-agents flow next` 显式推进。
+   - **外部技能隔离硬红线**：在 `DESIGN` 按需引入外部技能（如 `npx skills`）时，**仅允许安装到当前项目本地目录（如 `.opencode/skills/`），严禁全局安装**。
+3. **子 Agent 提示词隔离**
+   - `sprint-team` 下派发出的子 Agent 自动降级为 `standard`，专注写完分配的模块，防止递归拆任务。
+   - Flow 阶段指令仅注入主会话、**不注入子会话**，配合 `BLIND_AUDIT` 提示词要求禁读源码，减少主会话上下文泄露（属提示词与上下文层隔离，非底层文件系统沙箱）。
+4. **只盯行为模式，不越界干涉项目**
+   - 插件不做硬编码的项目文件检查或单步类型检查，保持跨项目通用性与批次系统性；同时内置批处理放行（`>=3` 并行工具、复合批处理工具、`subagent`、落盘脚本）、健康 `edit → 通过测试` 豁免、分页读隔离、只读 shell 降噪与新回合自动清零。
+
+---
+
+## 三、极简命令速查
+
+### 对话内命令（常用就这几条）
+
+```text
+/effective-agents sprint                    单 Agent 10 步冲刺
+/effective-agents team                      8 轮主从并发冲刺
+/effective-agents standard                  切回默认日常模式
+
+/effective-agents flow <目标>               启动软性交付流（Round 1 DESIGN）
+/effective-agents flow next                 按收敛规则推进下一阶段（或回流）
+/effective-agents flow audit p0=X p1=Y      记录本轮盲评 P0/P1 计数
+/effective-agents flow spike <假设>|<指标>   在独立 worktree 启动 6 步范式实验
+/effective-agents flow stop                 关闭当前项目的工作流
+
+/effective-agents status                    查看当前状态与活跃 Flow
+/effective-agents shadow | enforce | off    观测 / 拦截 / 关闭（仅当前会话）
+```
+
+### 终端 CLI
+
+```sh
+effective-agents status           # 查看已安装版本与本地遥测摘要
+effective-agents doctor           # 一键检查环境与模板
+effective-agents observe          # 分析干预改善率
+effective-agents replay --compare # 历史会话离线回放
+effective-agents uninstall        # 卸载插件
+```
+
+---
+
+## 四、Agent 实际会收到什么样的提示词
+
+以下以中文模板为例（英文版在 `prompts/en/` 完全对应）：
+
+### 1. 常驻静态基线（`prompts/zh-CN/baseline.md`，所有 `enforce` 会话注入 `event.system`）
+- 覆盖 6 条普适理念与纪律：**规模分级**、**批次声明与四阶段流**、**契约先行/SSOT/数据驱动**、**垂直切片与并发扇出**、**单/双向门自主决策**、**根因止损与干净最终态**。
+
+### 2. 可选执行节奏 Profile（开启时追加至 `event.system`）
+- **`sprint`**（`prompts/zh-CN/sprint.md`）：10 步阶段拓扑（1~2 上下文 → 3~4 架构契约 → 5~8 按层全量并行写入、禁重读与中途碎测 → 9~10 统一全量验证收口）+ HUD 倒计时。
+- **`sprint-team`**（`prompts/zh-CN/sprint-team.md`，仅主会话）：8 轮主从并发流（1~2 上下文 → 3~4 锁死契约 → 5~6 互斥目录并发派 `subagent` → 7~8 集成与统一验证）。
+
+### 3. 软性交付流阶段提示词（Flow 激活时，仅主会话 `event.system`，按阶段切换）
+
+| 阶段 | 模板 | 核心视角与硬红线 |
+| --- | --- | --- |
+| `DESIGN` | `prompts/zh-CN/flow-design.md` | 3 层溯源自主决策记 `.ea/decisions.md`；按需装配技能（**If 引入外部技能 → Then 仅装当前项目本地，严禁全局**）；冻结 `.ea/spec.md` 与互斥模块拆分。 |
+| `BUILD` | `prompts/zh-CN/flow-build.md` | 按互斥模块表并发施工与集成，最后统一全量验证（复杂项目优先用落盘验证脚本汇总结果）。 |
+| `BLIND_AUDIT` | `prompts/zh-CN/flow-blind-audit.md` | **If 派盲评子 Agent → Then 禁透内部源码与理由**；从人类用户 + 协作 Agent 双视角盲测，按 P0/P1/P2 落盘 `.ea/rounds/r{n}/audit.md`。 |
+| `TRIAGE` | `prompts/zh-CN/flow-triage.md` | 禁表层打补丁，按根因归类；三路收敛：P0/P1 清零进 `SHIP`，常规回流下一轮 `DESIGN`，结构性天花板进 `SPIKE`。 |
+| `SPIKE` | `prompts/zh-CN/flow-spike.md` | **If 启动实验 → Then 必须在独立 `git worktree`**；6 步预算 + 胜出指标，赢则整块替换、输则删分支零残留。 |
+| `SHIP` | `prompts/zh-CN/flow-ship.md` | 清理临时脚本/死代码/TODO，同步对外文档，最终验证交付。 |
+
+### 4. 运行时动态纠偏（异常触发时，以 `<system-reminder>` 追加至 `event.messages` 尾部）
+
+| 反模式 | 触发条件 | 模板 |
+| --- | --- | --- |
+| `serial-exploration` | 连续 `>=2` 步纯只读低效/大文件串行读，或重复读同一未分页文件 `>=3` 次 | `prompts/zh-CN/serial-exploration.md` |
+| `micro-patching` | 连续 `>=2` 步（或 `>=4` 步无错升级）碎片化小改/零散执行 | `prompts/zh-CN/micro-patching.md` |
+| `retry-loop` | 连续失败 `>=2` 步、4 步内交替失败 `>=2` 次、或重复写同一文件/跑同一命令 `>=3` 次（穿透冷却） | `prompts/zh-CN/retry-loop.md` |
+| `stalled-drift` | 连续 `>=4` 步低效且窗口内零写入（空转未收敛） | `prompts/zh-CN/stalled-drift.md` |
+| `sprint-pacing` | `sprint`(10 步)/`sprint-team`(8 轮)/`SPIKE`(6 步) 过半无写入或触达步数预算未收口 | `prompts/zh-CN/sprint-pacing.md` |

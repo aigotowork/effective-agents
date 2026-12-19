@@ -2,14 +2,23 @@ export {
   ANTI_PATTERNS,
   DEFAULT_COMPOUND_BATCH_TOOLS,
   DEFAULT_CONFIG,
+  FLOW_PHASES,
+  FLOW_PHASE_ORDER,
+  FLOW_STATE_REL_PATH,
   INJECTION_TARGETS,
   INTERVENTION_LEVELS,
   PLUGIN_ID,
+  PROFILES,
   RUNTIME_MODES,
   TOKEN_MATCH_MODES,
   normalizeConfig,
 } from "./contracts.js";
-export { EfficiencyPolicy, isBatchShellCommand } from "./domain/EfficiencyPolicy.js";
+export {
+  EfficiencyPolicy,
+  isBatchShellCommand,
+  isReadOnlyShellCommand,
+} from "./domain/EfficiencyPolicy.js";
+export { FlowState } from "./domain/FlowState.js";
 export { InterventionComposer } from "./domain/InterventionComposer.js";
 export { PromptRegistry } from "./domain/PromptRegistry.js";
 export { SessionEfficiencyState } from "./domain/SessionEfficiencyState.js";
