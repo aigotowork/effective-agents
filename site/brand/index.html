@@ -9,35 +9,46 @@
     <script>
       (function () {
         try {
-          var t = localStorage.getItem("ea-site-theme");
-          if (t === "dark" || t === "light") document.documentElement.setAttribute("data-theme", t);
-        } catch (e) {}
+          const saved = localStorage.getItem("ea-theme");
+          if (saved === "light" || saved === "dark") {
+            document.documentElement.setAttribute("data-theme", saved);
+          }
+        } catch {}
       })();
     </script>
   </head>
   <body>
+    <div class="scroll-beam" id="scroll-beam" aria-hidden="true"></div>
+
     <header class="site-header">
       <div class="container header-inner">
         <a class="brand-link" href="../" aria-label="Effective Agents 首页">
-          <img class="brand-wordmark wordmark-light" src="wordmark-light.svg" alt="Effective Agents" width="184" height="26" />
-          <img class="brand-wordmark wordmark-dark" src="wordmark-dark.svg" alt="Effective Agents" width="184" height="26" />
+          <img class="brand-mark" src="mark.svg" alt="" width="28" height="28" />
+          <span>Effective Agents</span>
         </a>
-        <nav class="nav-links" aria-label="主导航">
-          <a href="../">首页</a>
-          <a href="../docs/">使用文档</a>
-          <a href="./" aria-current="page">品牌规范</a>
-        </nav>
+        <div class="header-rail">
+          <span class="loom-threads" aria-hidden="true"></span>
+          <nav class="nav-links" aria-label="主导航">
+            <a href="../#architecture">正交架构</a>
+            <a href="../#compare">轨迹对比</a>
+            <a href="../#flow">交付流</a>
+            <a href="../docs/">文档</a>
+            <a href="./" aria-current="page">品牌</a>
+          </nav>
+        </div>
         <div class="header-actions">
-          <button id="theme-toggle" class="icon-btn" type="button" aria-label="切换纸感亮色 / 石墨暗色">
-            <svg class="icon-sun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <button id="theme-toggle" class="icon-btn" type="button" aria-label="切换亮暗主题">
+            <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <circle cx="12" cy="12" r="4" />
-              <path d="M12 2v2m0 16v2M2 12h2m16 0h2" />
+              <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41" />
             </svg>
-            <svg class="icon-moon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
             </svg>
           </button>
-          <a class="btn" href="https://github.com/aigotowork/effective-agents" target="_blank" rel="noopener noreferrer">GitHub</a>
+          <div class="header-gh-wrap">
+            <a class="gh-cta" href="https://github.com/aigotowork/effective-agents" target="_blank" rel="noreferrer">GitHub</a>
+          </div>
         </div>
       </div>
     </header>
@@ -45,9 +56,9 @@
     <main>
       <section class="sub-hero">
         <div class="container">
-          <h1 class="sub-title">品牌套件与视觉规范</h1>
+          <h1 class="sub-title">Loom × Trace Monograph 视觉体系</h1>
           <p class="sub-lead">
-            Swiss Technical Broadsheet：暖棉纸底色、1px 建筑发丝线、非对称工程规格排版，搭配朱砂红（熔断信号）、制图钴蓝（并行轨道）与铬绿（验证通过）。
+            融合提花织机并行经纬（暖麻白、深靛蓝、朱红、赭黄、森绿）与实况终端批处理追踪器，表达高密度并行批处理与精准尾部熔断。
           </p>
         </div>
       </section>
@@ -55,44 +66,26 @@
       <section class="section section-alt">
         <div class="container">
           <div class="section-head">
-            <h2 class="section-title">标志与文字标</h2>
-            <p class="section-desc">三条并行轨道收敛为单一执行向量，右侧朱砂方块象征尾部熔断节点。全矢量 SVG，支持纸感亮色与石墨暗色双主题。</p>
+            <h2 class="section-title">标志与字标资产</h2>
+            <p class="section-desc">三条并行经纬光轨汇聚为一个批处理脉冲节点，矢量 SVG 适配 16px 图标到演示大屏。</p>
           </div>
           <div class="specimen-grid">
             <div class="specimen-item">
-              <div class="specimen-stage" style="background:#f5f2eb">
-                <img src="mark.svg" alt="Primary Mark" width="56" height="56" />
-              </div>
-              <div class="specimen-foot">
-                <span class="mono">mark.svg</span>
-                <a class="btn" href="mark.svg" download>下载 SVG</a>
-              </div>
-            </div>
-            <div class="specimen-item">
-              <div class="specimen-stage" style="background:#fbf9f4;color:#141618">
-                <img src="mark-mono.svg" alt="Mono Mark" width="56" height="56" />
-              </div>
-              <div class="specimen-foot">
-                <span class="mono">mark-mono.svg</span>
-                <a class="btn" href="mark-mono.svg" download>下载 SVG</a>
-              </div>
-            </div>
-            <div class="specimen-item">
-              <div class="specimen-stage" style="background:#f5f2eb">
-                <img src="wordmark-light.svg" alt="Wordmark Light" height="28" />
+              <div class="specimen-stage" style="background:#F2ECE0;">
+                <img src="wordmark-light.svg" alt="浅色字标" width="232" height="32" />
               </div>
               <div class="specimen-foot">
                 <span class="mono">wordmark-light.svg</span>
-                <a class="btn" href="wordmark-light.svg" download>下载 SVG</a>
+                <a class="mono" href="wordmark-light.svg" download>下载 SVG</a>
               </div>
             </div>
             <div class="specimen-item">
-              <div class="specimen-stage" style="background:#111315">
-                <img src="wordmark-dark.svg" alt="Wordmark Dark" height="28" />
+              <div class="specimen-stage" style="background:#162149;">
+                <img src="wordmark-dark.svg" alt="深色字标" width="232" height="32" />
               </div>
               <div class="specimen-foot">
                 <span class="mono">wordmark-dark.svg</span>
-                <a class="btn" href="wordmark-dark.svg" download>下载 SVG</a>
+                <a class="mono" href="wordmark-dark.svg" download>下载 SVG</a>
               </div>
             </div>
           </div>
@@ -102,33 +95,33 @@
       <section class="section">
         <div class="container">
           <div class="section-head">
-            <h2 class="section-title">色彩 Token</h2>
-            <p class="section-desc">默认 Rag Paper（暖棉纸亮色）+ 可切换 Graphite Plate（石墨暗色），全色阶满足 WCAG AA 对比度。</p>
+            <h2 class="section-title">核心色板</h2>
+            <p class="section-desc">克制高对比印染色彩，完整定义于 <code>site/brand/design-tokens.css</code>。</p>
           </div>
           <div class="swatch-grid">
             <div class="swatch-item">
-              <div class="swatch-color" style="background:#f5f2eb"></div>
-              <div class="swatch-meta"><strong class="mono">#F5F2EB</strong><span>Rag Paper Ground</span></div>
+              <div class="swatch-color" style="background:#F2ECE0;"></div>
+              <div class="swatch-meta"><strong>Linen Ground</strong><span class="mono">#F2ECE0</span></div>
             </div>
             <div class="swatch-item">
-              <div class="swatch-color" style="background:#141618"></div>
-              <div class="swatch-meta"><strong class="mono">#141618</strong><span>Primary Ink</span></div>
+              <div class="swatch-color" style="background:#162149;"></div>
+              <div class="swatch-meta"><strong>Deep Indigo</strong><span class="mono">#162149</span></div>
             </div>
             <div class="swatch-item">
-              <div class="swatch-color" style="background:#111315"></div>
-              <div class="swatch-meta"><strong class="mono">#111315</strong><span>Graphite Plate</span></div>
+              <div class="swatch-color" style="background:#D94426;"></div>
+              <div class="swatch-meta"><strong>Signal Vermilion</strong><span class="mono">#D94426</span></div>
             </div>
             <div class="swatch-item">
-              <div class="swatch-color" style="background:#c93b1d"></div>
-              <div class="swatch-meta"><strong class="mono">#C93B1D</strong><span>Signal Vermilion</span></div>
+              <div class="swatch-color" style="background:#D99B26;"></div>
+              <div class="swatch-meta"><strong>Shuttle Ochre</strong><span class="mono">#D99B26</span></div>
             </div>
             <div class="swatch-item">
-              <div class="swatch-color" style="background:#1b4fd6"></div>
-              <div class="swatch-meta"><strong class="mono">#1B4FD6</strong><span>Drafting Cobalt</span></div>
+              <div class="swatch-color" style="background:#1B6B49;"></div>
+              <div class="swatch-meta"><strong>Forest Weft</strong><span class="mono">#1B6B49</span></div>
             </div>
             <div class="swatch-item">
-              <div class="swatch-color" style="background:#127351"></div>
-              <div class="swatch-meta"><strong class="mono">#127351</strong><span>Verified Viridian</span></div>
+              <div class="swatch-color" style="background:#34D399;"></div>
+              <div class="swatch-meta"><strong>Batch Emerald</strong><span class="mono">#34D399</span></div>
             </div>
           </div>
         </div>
@@ -137,14 +130,15 @@
 
     <footer class="site-footer">
       <div class="container footer-inner">
-        <span class="mono">EFFECTIVE AGENTS v1.0.0 · MIT LICENSE</span>
+        <span>Effective Agents v1.0.0 · Loom × Trace Monograph · MIT © 2026 aigotowork</span>
         <div class="footer-links">
           <a href="../">首页</a>
           <a href="../docs/">使用文档</a>
-          <a href="https://github.com/aigotowork/effective-agents" target="_blank" rel="noopener noreferrer">GitHub</a>
+          <a href="https://github.com/aigotowork/effective-agents" target="_blank" rel="noreferrer">GitHub</a>
         </div>
       </div>
     </footer>
+
     <script src="../app.js"></script>
   </body>
 </html>

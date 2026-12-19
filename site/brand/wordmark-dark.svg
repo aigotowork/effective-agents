@@ -1,9 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 228 32" width="228" height="32" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 232 32" width="232" height="32" fill="none">
   <g transform="translate(0, 0) scale(0.5)">
-    <path d="M8 13H26L46.5 26.5H36L22 18H8V13Z" fill="#EFECE4"/>
-    <path d="M8 29H52L44.5 35H8V29Z" fill="#74A9FF"/>
-    <path d="M8 46H22L36 37.5H46.5L26 51H8V46Z" fill="#34D399"/>
-    <rect x="49" y="29" width="7" height="6" fill="#F26B4E"/>
+    <rect x="4" y="4" width="56" height="56" rx="10" fill="#233163"/>
+    <path d="M14 17H30L46 27H37L27 21H14V17Z" fill="#F26444"/>
+    <path d="M14 29H50L44 35H14V29Z" fill="#E8B243"/>
+    <path d="M14 43H27L37 37H46L30 47H14V43Z" fill="#34D399"/>
+    <rect x="46" y="29" width="6" height="6" fill="#F2ECE0"/>
   </g>
-  <text x="38" y="21.5" fill="#EFECE4" font-family="'IBM Plex Sans', -apple-system, sans-serif" font-size="16" font-weight="700" letter-spacing="-0.35">Effective Agents</text>
+  <text x="40" y="21.5" fill="#F2EFE9" font-family="'IBM Plex Sans', -apple-system, sans-serif" font-size="16" font-weight="700" letter-spacing="-0.3">Effective Agents</text>
 </svg>

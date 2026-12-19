@@ -3,29 +3,22 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Effective Agents — OpenCode V2 正交执行引擎与运行时守卫</title>
+    <title>Effective Agents — OpenCode V2 并行批处理引擎与运行时守卫</title>
     <meta
       name="description"
-      content="零依赖 OpenCode V2 插件：通过三档执行节奏 Profile、软性交付流 Flow+SPIKE 与尾部无损熔断，消除碎片化微步与打补丁死循环，保持 KV Prompt Cache 友好。"
+      content="零依赖 OpenCode V2 插件：通过三层正交架构（Profile × Flow × Runtime Guard）将碎片化微步压缩为高密度并行批次，保持 KV Cache 友好且不污染持久化历史。"
     />
     <link rel="canonical" href="https://effective-agents.aigotowork.work/" />
-    <meta property="og:title" content="Effective Agents — OpenCode V2 正交执行引擎与运行时守卫" />
-    <meta
-      property="og:description"
-      content="Zero-dependency OpenCode V2 plugin: orthogonal Profiles, soft Delivery Flow + SPIKE, and KV-cache-friendly runtime circuit breakers."
-    />
-    <meta property="og:type" content="website" />
-    <meta property="og:url" content="https://effective-agents.aigotowork.work/" />
-    <meta property="og:image" content="https://effective-agents.aigotowork.work/assets/og-social.svg" />
-    <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" type="image/svg+xml" href="brand/mark.svg" />
     <link rel="stylesheet" href="styles.css" />
     <script>
       (function () {
         try {
-          var t = localStorage.getItem("ea-site-theme");
-          if (t === "dark" || t === "light") document.documentElement.setAttribute("data-theme", t);
-        } catch (e) {}
+          const saved = localStorage.getItem("ea-theme");
+          if (saved === "light" || saved === "dark") {
+            document.documentElement.setAttribute("data-theme", saved);
+          }
+        } catch {}
       })();
     </script>
   </head>
@@ -35,159 +28,198 @@
     <header class="site-header">
       <div class="container header-inner">
         <a class="brand-link" href="./" aria-label="Effective Agents 首页">
-          <img class="brand-wordmark wordmark-light" src="brand/wordmark-light.svg" alt="Effective Agents" width="184" height="26" />
-          <img class="brand-wordmark wordmark-dark" src="brand/wordmark-dark.svg" alt="Effective Agents" width="184" height="26" />
+          <img class="brand-mark" src="brand/mark.svg" alt="" width="28" height="28" />
+          <span>Effective Agents</span>
         </a>
-        <nav class="nav-links" aria-label="主导航">
-          <a href="#architecture">正交三层</a>
-          <a href="#compare">执行对比</a>
-          <a href="#flow">交付流</a>
-          <a href="#guards">运行时守卫</a>
-          <a href="#benchmarks">实测数据</a>
-          <a href="docs/">文档</a>
-          <a href="brand/">品牌</a>
-        </nav>
+
+        <div class="header-rail">
+          <span class="loom-threads" aria-hidden="true"></span>
+          <nav class="nav-links" aria-label="主导航">
+            <a href="#architecture">正交架构</a>
+            <a href="#compare">轨迹对比</a>
+            <a href="#flow">交付流</a>
+            <a href="#guards">运行时守卫</a>
+            <a href="#benchmarks">实测</a>
+            <a href="docs/">文档</a>
+          </nav>
+        </div>
+
         <div class="header-actions">
-          <button id="theme-toggle" class="icon-btn" type="button" aria-label="切换纸感亮色 / 石墨暗色" title="切换纸感亮色 / 石墨暗色">
-            <svg class="icon-sun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <button id="theme-toggle" class="icon-btn" type="button" aria-label="切换亮暗主题" title="切换亮暗主题">
+            <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <circle cx="12" cy="12" r="4" />
-              <path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M19.07 4.93l-1.41 1.41M6.34 17.66l-1.41 1.41" />
+              <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41" />
             </svg>
-            <svg class="icon-moon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
             </svg>
           </button>
-          <a class="btn" href="https://github.com/aigotowork/effective-agents" target="_blank" rel="noopener noreferrer">GitHub</a>
+          <div class="header-gh-wrap">
+            <a class="gh-cta" href="https://github.com/aigotowork/effective-agents" target="_blank" rel="noreferrer">
+              GitHub
+            </a>
+          </div>
         </div>
       </div>
     </header>
 
     <main>
-      <section class="hero" aria-label="产品概览与实时配置器">
-        <div class="container">
-          <div class="masthead-bar mono">
-            <span>SPEC SHEET · OPENCODE V2 SERVER PLUGIN · v1.0.0</span>
-            <div class="masthead-tags">
-              <span>NODE 20+</span>
-              <span>ZERO DEPENDENCIES</span>
-              <span>MIT LICENSE</span>
-            </div>
-          </div>
-
-          <div class="hero-grid">
-            <div class="hero-copy">
-              <h1 class="hero-title">停止挤牙膏式试探，<br />让 Agent 按批次交付。</h1>
-              <p class="hero-lead">
-                编码 Agent 慢，往往不是模型能力不够，而是陷入逐文件读取、改两行就试跑、报错后反复打补丁。
-                Effective Agents 用三层正交机制（执行节奏 × 软性交付流 × 尾部熔断）收敛轮次，保持系统前缀静态、KV Cache 友好，且不污染持久化会话历史。
+      <!-- Hero: Full-Bleed Loom Left × Deep Indigo Trace Stage Right -->
+      <section class="hero" aria-label="产品概览与实时批处理追踪">
+        <div class="container hero-grid">
+          <div class="hero-left">
+            <div>
+              <h1 class="hero-title">
+                一次<span class="accent">梭织</span>，并行交付
+              </h1>
+              <p class="hero-lead" style="margin-top:16px;">
+                Effective Agents v1.0.0 专为 OpenCode V2 打造。停止碎片化的单文件探查与打补丁死循环，通过正交三层架构（<code>Profile</code> × <code>Flow + SPIKE</code> × <code>Runtime Guard</code>），在单回合内同步并行完成大块工程交付。
               </p>
+            </div>
 
+            <div class="install-wrap">
               <div class="install-box">
                 <div class="install-head">
-                  <div class="install-tabs" role="tablist" aria-label="安装方式">
+                  <div class="install-tabs" role="tablist" aria-label="选择安装方式">
                     <button class="install-tab" role="tab" type="button" aria-selected="true" data-install="curl">curl</button>
                     <button class="install-tab" role="tab" type="button" aria-selected="false" data-install="npx">npx</button>
                     <button class="install-tab" role="tab" type="button" aria-selected="false" data-install="project">仅当前项目</button>
                   </div>
-                  <span class="install-hint mono">自动热加载 · 随时卸载</span>
+                  <span class="install-hint">Node 20+ · 零依赖 · MIT</span>
                 </div>
                 <div class="install-body">
-                  <div class="install-cmd mono">
-                    <span class="sigil">$</span>
-                    <code id="install-code">curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh</code>
-                  </div>
-                  <button id="install-copy" class="copy-btn" type="button">复制命令</button>
-                </div>
-              </div>
-
-              <div class="hero-proof-strip">
-                <div class="proof-cell">
-                  <strong class="is-viridian">1.5 → 6.25</strong>
-                  <span>真实会话单步并行工具 (+316%)</span>
-                </div>
-                <div class="proof-cell">
-                  <strong class="is-cobalt">84.9% → 19.6%</strong>
-                  <span>25 条历史回放误报率收敛</span>
-                </div>
-                <div class="proof-cell">
-                  <strong class="is-vermilion">18 → 9 步</strong>
-                  <span>T1+T4 实测总步数减半 · T4 零误报</span>
+                  <code class="install-cmd" id="install-cmd">
+                    <span class="sigil">$</span>curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh
+                  </code>
+                  <button id="copy-install" class="copy-btn" type="button">复制命令</button>
                 </div>
               </div>
             </div>
 
-            <!-- Interactive Orthogonal Stack Composer -->
-            <aside class="composer-sheet" aria-label="正交配置模拟器">
-              <div class="sheet-head">
-                <span class="sheet-title">正交组合模拟器</span>
-                <span class="mono sheet-meta">Profile × Flow → event.system</span>
+            <div class="hero-weave-drop">
+              <div class="proof-blocks">
+                <div class="proof-card is-indigo">
+                  <div class="proof-text">
+                    <div class="proof-val">1.50 → 6.25<small>tools/step</small></div>
+                    <div class="proof-label">真实会话并行批密度提升 +316%</div>
+                  </div>
+                  <svg class="proof-arrow" viewBox="0 0 32 40" fill="none" aria-hidden="true">
+                    <path d="M16 4L28 17H21V26H11V17H4L16 4Z" fill="#D99B26"/>
+                    <rect x="11" y="29" width="10" height="3" fill="#D99B26"/>
+                    <rect x="11" y="34" width="10" height="2" fill="#D99B26"/>
+                  </svg>
+                </div>
+                <div class="proof-card is-ochre">
+                  <div class="proof-text">
+                    <div class="proof-val">84.87% → 19.61%</div>
+                    <div class="proof-label">25 会话离线回放触发率收敛</div>
+                  </div>
+                  <svg class="proof-arrow" viewBox="0 0 32 40" fill="none" aria-hidden="true">
+                    <rect x="11" y="4" width="10" height="2" fill="#162149"/>
+                    <rect x="11" y="8" width="10" height="3" fill="#162149"/>
+                    <path d="M11 14H21V23H28L16 36L4 23H11V14Z" fill="#162149"/>
+                  </svg>
+                </div>
               </div>
-              <div class="composer-controls">
-                <div class="control-group">
-                  <span class="control-label mono">1. 执行节奏 PROFILE（单会话三选一）</span>
-                  <div class="seg-row" role="radiogroup" aria-label="选择执行节奏">
-                    <button class="seg-btn" type="button" data-profile="standard" aria-pressed="true">standard</button>
-                    <button class="seg-btn" type="button" data-profile="sprint" aria-pressed="false">sprint · 10步</button>
-                    <button class="seg-btn" type="button" data-profile="sprint-team" aria-pressed="false">team · 8轮</button>
+            </div>
+          </div>
+
+          <!-- Right: Full-Bleed Deep Indigo Stage + Live OpenCode Session Trace Inspector -->
+          <div class="hero-right-stage">
+            <aside class="trace-inspector" aria-label="OpenCode 实况批处理追踪器">
+              <div class="insp-chrome">
+                <div class="insp-title">
+                  <span class="live-dot" aria-hidden="true"></span>
+                  <span>Live OpenCode Session Trace</span>
+                </div>
+                <div class="insp-tabs" role="tablist" aria-label="切换执行模式追踪">
+                  <button class="insp-tab" role="tab" type="button" aria-selected="true" data-trace="standard">standard</button>
+                  <button class="insp-tab" role="tab" type="button" aria-selected="false" data-trace="sprint">sprint</button>
+                  <button class="insp-tab" role="tab" type="button" aria-selected="false" data-trace="team">team</button>
+                  <button class="insp-tab" role="tab" type="button" aria-selected="false" data-trace="flow">flow</button>
+                </div>
+              </div>
+
+              <div class="insp-body">
+                <div class="insp-timeline" id="insp-timeline"></div>
+
+                <div class="insp-metrics">
+                  <div class="m-card">
+                    <div class="m-label">↗ Tools / Step</div>
+                    <div class="m-num" id="m-tools">1.5 → <em>6.25</em></div>
+                    <svg class="spark" viewBox="0 0 180 38" fill="none" aria-hidden="true">
+                      <path d="M2 33 Q48 29 90 21 T178 4" stroke="#34D399" stroke-width="2.2" stroke-linecap="round"/>
+                      <path d="M2 33 Q48 29 90 21 T178 4 L178 38 L2 38 Z" fill="rgba(52,211,153,0.14)"/>
+                    </svg>
+                  </div>
+                  <div class="m-card">
+                    <div class="m-label">≡ T1+T4 Steps</div>
+                    <div class="m-num" id="m-steps">18 → <em>9 步</em></div>
+                    <svg class="spark" viewBox="0 0 180 38" fill="none" aria-hidden="true">
+                      <path d="M2 6 Q54 11 98 20 T178 31" stroke="#E8B243" stroke-width="2.2" stroke-linecap="round"/>
+                      <path d="M2 6 Q54 11 98 20 T178 31 L178 38 L2 38 Z" fill="rgba(232,178,67,0.14)"/>
+                    </svg>
+                  </div>
+                  <div class="m-meta" id="m-meta">
+                    CMD: /effective-agents standard<br />
+                    SYSTEM: baseline.md (static)<br />
+                    SUBAGENT: isolated
                   </div>
                 </div>
-                <div class="control-group">
-                  <span class="control-label mono">2. 软性交付流 FLOW（项目级可选叠加）</span>
-                  <div class="seg-row seg-wrap" role="radiogroup" aria-label="选择工作流阶段">
-                    <button class="seg-btn" type="button" data-flow="off" aria-pressed="true">关闭</button>
-                    <button class="seg-btn" type="button" data-flow="design" aria-pressed="false">DESIGN</button>
-                    <button class="seg-btn" type="button" data-flow="build" aria-pressed="false">BUILD</button>
-                    <button class="seg-btn" type="button" data-flow="blind-audit" aria-pressed="false">BLIND_AUDIT</button>
-                    <button class="seg-btn" type="button" data-flow="triage" aria-pressed="false">TRIAGE</button>
-                    <button class="seg-btn" type="button" data-flow="spike" aria-pressed="false">SPIKE</button>
-                  </div>
-                </div>
               </div>
-              <div class="composer-preview">
-                <div class="preview-row">
-                  <span class="mono preview-k">斜杠命令</span>
-                  <code id="composer-cmd" class="preview-cmd">默认开启（无需输入）</code>
-                </div>
-                <div class="preview-row">
-                  <span class="mono preview-k">主会话注入</span>
-                  <span id="composer-system" class="preview-v">baseline.md（静态前缀）</span>
-                </div>
-                <div class="preview-row">
-                  <span class="mono preview-k">子会话隔离</span>
-                  <span id="composer-subagent" class="preview-v">保持 standard 基线</span>
-                </div>
-                <div class="preview-row">
-                  <span class="mono preview-k">运行时守卫</span>
-                  <span id="composer-guard" class="preview-v">4 类反模式尾部熔断（event.messages 末尾）</span>
-                </div>
-              </div>
-              <div class="composer-note" id="composer-note">
-                适用场景：日常开发、1~2 文件微调与常规重构；小任务 1~2 步直达，不引入额外流程负担。
+
+              <div class="insp-foot">
+                <span>OpenCode V2: <b>Active</b></span>
+                <span id="insp-foot-right">History: 0 pollution · 点击批次可折叠</span>
               </div>
             </aside>
           </div>
         </div>
       </section>
 
-      <!-- Section 1: Three Orthogonal Layers -->
+      <!-- Loom Status Ledger Band (bridges Hero to Architecture) -->
+      <section class="loom-band" aria-label="三层正交执行状态带">
+        <div class="loom-band-header">
+          <div class="container">
+            <span>执行日志与正交轨道</span>
+            <span class="mono">PROFILE × FLOW × RUNTIME GUARD · KV CACHE FRIENDLY</span>
+          </div>
+        </div>
+        <div class="container loom-band-tracks">
+          <div class="loom-track">
+            <span>LAYER 01</span>
+            <div class="loom-bar is-indigo"><span>Profile · standard / sprint (10步) / sprint-team (8轮)</span><span>会话级隔离</span></div>
+          </div>
+          <div class="loom-track">
+            <span>LAYER 02</span>
+            <div class="loom-bar is-ochre"><span>Flow + SPIKE · DESIGN → BUILD → BLIND_AUDIT → TRIAGE → SHIP</span><span>.ea/flow.json</span></div>
+          </div>
+          <div class="loom-track">
+            <span>LAYER 03</span>
+            <div class="loom-bar is-forest"><span>Runtime Guard · 5 类反模式尾部熔断 · 豁免 >=3 并行与健康闭环</span><span>messages[tail]</span></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 1: Orthogonal Architecture -->
       <section id="architecture" class="section section-alt">
         <div class="container">
           <div class="section-head">
             <h2 class="section-title">三层正交架构，职责零重叠</h2>
             <p class="section-desc">
-              不把所有提示词塞进一团大而全的指令，也不强行接管项目测试脚本。三层独立组合，小改动零负担，大工程有纪律。
+              不把所有提示词揉成一团，也不硬编码项目测试命令。三层独立组合：小改动 1~2 步直达，大工程自动批量并发。
             </p>
           </div>
 
           <div class="layer-ledger">
-            <article class="layer-row">
+            <article class="layer-row is-vermilion">
               <div>
-                <div class="layer-tag">Layer 1 · 执行节奏</div>
+                <div class="layer-tag">01 · 执行节奏</div>
                 <span class="layer-sub mono">Profile（会话级三选一）</span>
               </div>
               <div class="layer-body">
                 <p>
-                  决定单阶段内如何推进：日常默认 <code>standard</code>（1~2 文件小改动直达）；中小型 0→1 用 <code>sprint</code>（单 Agent 10 步冲刺）；大型多模块用 <code>sprint-team</code>（8 轮主从并发，先锁契约再按互斥目录派 <code>subagent</code>）。
+                  控制单阶段内如何发力：日常默认 <code>standard</code>（1~2 文件微调直达）；中小型 0→1 用 <code>sprint</code>（单 Agent 10 步冲刺）；多模块工程用 <code>sprint-team</code>（8 轮主从并发，契约先行 + 互斥目录 <code>subagent</code>）。
                 </p>
                 <div class="layer-specs">
                   <span class="spec-pill">/effective-agents standard</span>
@@ -197,18 +229,18 @@
               </div>
               <div class="layer-boundary">
                 <strong>作用域与隔离</strong>
-                仅作用于当前会话；<code>sprint-team</code> 派发出的子 Agent 自动降级为 <code>standard</code>，防止递归拆任务。
+                仅对当前会话生效；<code>sprint-team</code> 派发出的子 Agent 自动降级为 <code>standard</code>，防止递归拆任务。
               </div>
             </article>
 
-            <article class="layer-row">
+            <article class="layer-row is-ochre">
               <div>
-                <div class="layer-tag">Layer 2 · 软性交付流</div>
+                <div class="layer-tag">02 · 软性交付流</div>
                 <span class="layer-sub mono">Flow + SPIKE（项目级可选）</span>
               </div>
               <div class="layer-body">
                 <p>
-                  状态持久化在 <code>.ea/flow.json</code>，由用户通过斜杠命令推进阶段。主会话按当前阶段挂载对应短指令，涵盖 3 层溯源决策、禁读源码视角盲评、P0/P1 归因回流与独立 <code>git worktree</code> 范式实验。
+                  状态持久化在 <code>.ea/flow.json</code>，由用户通过斜杠命令推进阶段。主会话按阶段挂载短指令，覆盖 3 层溯源决策、禁读源码视角盲评、P0/P1 归因回流与独立 <code>git worktree</code> 范式实验。
                 </p>
                 <div class="layer-specs">
                   <span class="spec-pill">/effective-agents flow &lt;目标&gt;</span>
@@ -218,19 +250,19 @@
                 </div>
               </div>
               <div class="layer-boundary">
-                <strong>红线与边界</strong>
+                <strong>硬红线与边界</strong>
                 外部技能仅限安装到当前项目本地（严禁全局）；Flow 指令不注入子会话以减少盲评上下文污染；不做项目产物硬阻断。
               </div>
             </article>
 
-            <article class="layer-row">
+            <article class="layer-row is-forest">
               <div>
-                <div class="layer-tag">Layer 3 · 运行时守卫</div>
+                <div class="layer-tag">03 · 运行时守卫</div>
                 <span class="layer-sub mono">Runtime Guard（旁路自动）</span>
               </div>
               <div class="layer-body">
                 <p>
-                  基于真实工具拓扑实时识别 5 类异常（串行探查、碎片化小改、死循环/交替失败、空转漂移、冲刺偏航），豁免 <code>&gt;=3</code> 并行调用、复合工具、落盘批处理脚本及健康 <code>edit → 通过测试</code> 闭环。
+                  基于工具拓扑实时识别 5 类异常（串行探查、碎片化小改、死循环/交替失败、空转漂移、冲刺偏航），自动豁免 <code>&gt;=3</code> 并行工具、复合批处理、落盘脚本及健康 <code>edit → 通过测试</code> 闭环。
                 </p>
                 <div class="layer-specs">
                   <span class="spec-pill">event.messages[tail]</span>
@@ -247,13 +279,13 @@
         </div>
       </section>
 
-      <!-- Section 2: Before / After Execution Replay -->
+      <!-- Section 2: Before / After Replay -->
       <section id="compare" class="section">
         <div class="container">
           <div class="section-head">
             <h2 class="section-title">同一任务，执行轨迹对比</h2>
             <p class="section-desc">
-              切换场景并重播步进过程，直观观察并行批处理基线与尾部熔断如何压缩无效往返。
+              切换场景并点击重播，观察并行批处理基线与尾部熔断如何把碎片回合压成高密度批次。
             </p>
           </div>
 
@@ -296,13 +328,13 @@
         </div>
       </section>
 
-      <!-- Section 3: Interactive Delivery Flow + SPIKE -->
+      <!-- Section 3: Delivery Flow + SPIKE -->
       <section id="flow" class="section section-alt">
         <div class="container">
           <div class="section-head">
             <h2 class="section-title">4+1+1 软性交付与范式实验流</h2>
             <p class="section-desc">
-              点击任意阶段查看该阶段挂载的视角、硬红线与产物路径。阶段由用户显式推进，状态落盘于项目目录 <code>.ea/flow.json</code>。
+              点击阶段节点查看对应视角、硬红线与落盘路径。阶段由用户显式推进，状态持久化于 <code>.ea/flow.json</code>。
             </p>
           </div>
 
@@ -336,7 +368,7 @@
           <div class="flow-detail">
             <div>
               <h3 id="flow-title">DESIGN · 溯源决策与契约冻结</h3>
-              <p id="flow-desc">从用户场景与契约出发完成自主决策，扫描能力缺口并按需引入本地技能，输出可编译契约与互斥模块表。</p>
+              <p id="flow-desc"></p>
               <ul id="flow-rules" class="flow-rules"></ul>
             </div>
             <pre id="flow-code" class="code-frame"></pre>
@@ -350,7 +382,7 @@
           <div class="section-head">
             <h2 class="section-title">5 类运行时反模式守卫</h2>
             <p class="section-desc">
-              只在连续低效、交替报错或冲刺偏航时于出站 <code>event.messages</code> 末尾追加短指令，内置冷却与严格 L1→L2 升级防骚扰。
+              只在连续低效、窗口交替失败或冲刺偏航时于出站 <code>event.messages</code> 末尾追加短指令，内置冷却与 L1→L2 升级防骚扰。
             </p>
           </div>
 
@@ -386,13 +418,13 @@
         </div>
       </section>
 
-      <!-- Section 5: Benchmarks & Evidence -->
+      <!-- Section 5: Benchmarks -->
       <section id="benchmarks" class="section section-alt">
         <div class="container">
           <div class="section-head">
             <h2 class="section-title">实测回放与隔离 A/B 数据</h2>
             <p class="section-desc">
-              所有阈值均基于本机真实会话回放与隔离 A/B 脚本校准，所有数据均标注实验范围，不做超纲归因。
+              所有阈值均基于本机真实会话回放与隔离 A/B 脚本校准，所有数据均明确标注范围，不做超纲归因。
             </p>
           </div>
 
@@ -413,13 +445,13 @@
                       <td class="mono">naive_either_no_batch</td>
                       <td class="mono">0</td>
                       <td class="mono">0</td>
-                      <td class="mono is-vermilion">84.87%</td>
+                      <td class="mono is-vermilion-text">84.87%</td>
                     </tr>
                     <tr class="is-emph">
                       <td class="mono">default_calibrated（默认）</td>
                       <td class="mono">63</td>
                       <td class="mono">51</td>
-                      <td class="mono is-viridian">19.61%</td>
+                      <td class="mono is-forest-text">19.61%</td>
                     </tr>
                     <tr>
                       <td class="mono">strict_3_steps</td>
@@ -445,7 +477,7 @@
                       <th>输出 tok</th>
                     </tr>
                   </thead>
-                  <tbody id="ab-table-body">
+                  <tbody>
                     <tr>
                       <td class="mono">control（无插件）</td>
                       <td class="mono">2/2</td>
@@ -463,9 +495,9 @@
                     <tr class="is-emph">
                       <td class="mono">full（基线 + 守卫）</td>
                       <td class="mono">2/2</td>
-                      <td class="mono is-viridian">9</td>
-                      <td class="mono is-viridian">70.6s</td>
-                      <td class="mono is-viridian">648</td>
+                      <td class="mono is-forest-text">9</td>
+                      <td class="mono is-forest-text">70.6s</td>
+                      <td class="mono is-forest-text">648</td>
                     </tr>
                   </tbody>
                 </table>
@@ -479,14 +511,15 @@
 
     <footer class="site-footer">
       <div class="container footer-inner">
-        <span class="mono">EFFECTIVE AGENTS v1.0.0 · MIT LICENSE · ZERO DEPENDENCIES</span>
+        <span>Effective Agents v1.0.0 · Zero-Dependency OpenCode V2 Plugin · MIT © 2026 aigotowork</span>
         <div class="footer-links">
           <a href="docs/">使用文档</a>
           <a href="brand/">品牌规范</a>
-          <a href="https://github.com/aigotowork/effective-agents" target="_blank" rel="noopener noreferrer">GitHub</a>
+          <a href="https://github.com/aigotowork/effective-agents" target="_blank" rel="noreferrer">GitHub</a>
         </div>
       </div>
     </footer>
+
     <script src="app.js"></script>
   </body>
 </html>
