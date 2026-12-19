@@ -2,7 +2,7 @@
 
 Stop micro-stepping. Compress fragmented coding agent turns into high-density parallel batches.
 
-**Effective Agents** is a zero-dependency OpenCode V2 server plugin that eliminates fragmented tool probing and repetitive patch-retry loops — while preserving KV Prompt Cache hit rates and keeping persisted session history clean.
+**Effective Agents** is a zero-dependency OpenCode V2 server plugin that helps reduce fragmented tool probing and patch-retry loops. It keeps runtime reminders out of the static system prefix and persisted history.
 
 [Website](https://effective-agents.aigotowork.work/) · [Usage Guide (中文)](docs/USAGE.md) · [Methodology](docs/METHODOLOGY.md) · [Brand Kit](https://effective-agents.aigotowork.work/brand/) · [Design System](DESIGN.md) · [简体中文](README.zh-CN.md)
 
@@ -11,7 +11,7 @@ Stop micro-stepping. Compress fragmented coding agent turns into high-density pa
 Requires Node.js 20+ and OpenCode V2.
 
 ```sh
-curl -fsSL [https://effective-agents.aigotowork.work/install.sh](https://effective-agents.aigotowork.work/install.sh) | sh
+curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh
 ```
 
 Or via `npx` without cloning:
@@ -23,7 +23,7 @@ npx github:aigotowork/effective-agents install
 Install into a single project instead of globally:
 
 ```sh
-curl -fsSL [https://effective-agents.aigotowork.work/install.sh](https://effective-agents.aigotowork.work/install.sh) | sh -s -- --project
+curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh -s -- --project
 ```
 
 ## Why This Exists
@@ -33,17 +33,19 @@ Coding agents rarely waste turns because they lack intelligence; they waste turn
 1. **Fragmented micro-stepping**: reading one file, editing two lines, running one check, repeating ten times.
 2. **Patch-retry thrashing**: repeatedly editing around a failing test or error instead of auditing the broken domain model or contract.
 
-A naive `< 2k tokens` alarm fails in production — on 25 real OpenCode sessions it fires on **84.87%** of tool steps, breaks KV Prompt Cache when appended to `system`, and encourages prose padding.
+A naive `< 2k tokens` alarm fails in production — on 25 real OpenCode sessions it fires on **84.87%** of tool steps, can reduce prefix reuse when appended to `system`, and encourages prose padding.
 
-## Three-Layer Governance
+## Execution profiles, delivery flow and runtime guards
 
-1. **Static Execution Baseline & Orthogonal Profiles (`prompts/<lang>/`)** — Pinned in `event.system` so the prefix stays KV-cache-friendly. Combines a universal baseline with mutually exclusive execution profiles (`standard` / `sprint` / `sprint-team`) and an optional project-persistent delivery flow (`DESIGN → BUILD → BLIND_AUDIT → TRIAGE → [SPIKE] → SHIP`).
-2. **Runtime Anti-Pattern Classifier (`src/domain/`)** — Tracks `output`, `input_delta`, parallel/compound/file-backed script batching (`>= 3` tools, `compoundBatchTools`, or failure-free batch scripts exempted), implicit non-zero shell exit codes & tracebacks in `session.tool.success`, read/write-scoped target tracking with full-command SHA-1 hashing, and cooldown with strict L1→L2 escalation across 4 anti-patterns: `serial-exploration`, `micro-patching`, `retry-loop`, and `stalled-drift`.
-3. **KV-Cache-Safe Tail Circuit Breakers (`prompts/<lang>/<pattern>.md`)** — Appends a concise 80–150 token `<system-reminder>` to `event.messages` tail (`messages-tail`), never mutating the static system prefix or persisted session history.
+The plugin implements these controls through three steps:
+
+1. **Static Execution Baseline & Orthogonal Profiles (`prompts/<lang>/`)** — Pinned in `event.system` so the prefix stays KV-cache-friendly. Combines a universal baseline with mutually exclusive execution profiles (`standard` / `sprint` / `sprint-team`) and an optional project-persistent delivery flow (`DESIGN → BUILD → BLIND_AUDIT → TRIAGE → SHIP`).
+2. **Runtime Anti-Pattern Classifier (`src/domain/`)** — Tracks `output`, `input_delta`, parallel/compound/file-backed script batching (`>= 3` tools, `compoundBatchTools`, or failure-free batch scripts exempted), implicit non-zero shell exit codes & tracebacks in `session.tool.success`, read/write-scoped target tracking with full-command SHA-1 hashing, and cooldown with strict L1→L2 escalation across five patterns: `serial-exploration`, `micro-patching`, `retry-loop`, `stalled-drift`, and `sprint-pacing`.
+3. **KV-Cache-Friendly Tail Circuit Breakers (`prompts/<lang>/<pattern>.md`)** — Appends a concise 80–150 token `<system-reminder>` to `event.messages` tail (`messages-tail`), never mutating the static system prefix or persisted session history.
 
 ## Measured Results
 
-- **Live sessions**: parallel batch density rose from `1.50 → 6.25 tools/step` (**+316%**); a real `micro-patching` intervention shifted the very next turn to **9 parallel `write` calls** at **88.5% KV cache hit rate**.
+- **Historical sessions**: parallel batch density rose from `1.50 → 6.25 tools/step` (**+316.7%**); the turn following one `micro-patching` reminder used **9 parallel `write` calls** at **88.5% KV cache hit rate**.
 - **25-session offline replay** (357 real tool steps):
 
 | Profile | Tool Steps | Batched Exempt | L1 | L2 | Cooldown Suppressed | Trigger Rate |
@@ -53,6 +55,8 @@ A naive `< 2k tokens` alarm fails in production — on 25 real OpenCode sessions
 | `strict_3_steps` | 357 | 63 | 31 | 16 | 28 | 13.17% |
 
 ## CLI & Inline Controls
+
+The installer copies the plugin only. If the CLI is not on your PATH, replace `effective-agents` below with `npx github:aigotowork/effective-agents` or run `node bin/effective-agents.mjs` from the repository root.
 
 ```sh
 effective-agents status     # Installed version + live telemetry summary
@@ -68,9 +72,11 @@ Inside any OpenCode session:
 - `/effective-agents sprint` — 10-step single-agent high-density sprint
 - `/effective-agents team` — 8-turn concurrent sprint (contracts + disjoint `subagent` fan-out)
 - `/effective-agents standard` — switch back to the default balanced profile
-- `/effective-agents flow <goal>` — start the soft delivery workflow (`DESIGN → BUILD → BLIND_AUDIT → TRIAGE → [SPIKE] → SHIP`)
+- `/effective-agents flow <goal>` — start the soft delivery workflow (`DESIGN → BUILD → BLIND_AUDIT → TRIAGE → SHIP`)
 - `/effective-agents flow next` / `flow audit p0=X p1=Y` / `flow spike <hypothesis> | <winMetric>` / `flow stop`
 - `/effective-agents shadow` / `enforce` / `off` / `on` / `reset` — session-scoped controls
+
+SPIKE is optional. The agent sets up the worktree; `flow next` after SPIKE returns to DESIGN in the next round.
 
 ## License
 

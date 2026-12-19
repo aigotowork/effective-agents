@@ -22,7 +22,7 @@ Success on the website means a developer immediately grasps the three-layer orth
 
 - **Three strictly orthogonal layers with zero overlap**:
   1. **Execution Profiles** (`standard` / `sprint` 10-step / `sprint-team` 8-turn concurrent with automatic subagent downgrade to `standard`).
-  2. **Soft Delivery Flow** (`DESIGN → BUILD → BLIND_AUDIT → TRIAGE → [SPIKE] → SHIP`) persisted in `.ea/flow.json`, user-advanced via `/effective-agents flow next`, with prompt-level subagent isolation for blind audits and isolated `git worktree` paradigm spikes (6-step budget).
+  2. **Soft Delivery Flow** (`DESIGN → BUILD → BLIND_AUDIT → TRIAGE → SHIP`) persisted in `.ea/flow.json`, user-advanced via `/effective-agents flow next`, with prompt-level subagent isolation for blind audits and isolated `git worktree` paradigm spikes (6-step budget).
   3. **Runtime Anti-Pattern Guard** classifying `serial-exploration`, `micro-patching`, `retry-loop`, `stalled-drift`, and `sprint-pacing`, appending concise 80–150 token `<system-reminder>` directives to `event.messages` tail only.
 - **KV-Cache-friendly & history-clean**: Static baseline, active profile, and active Flow phase stay pinned in `event.system`; dynamic tail reminders never mutate `event.system` or persisted chat history.
 - **Project-local discipline**: Never enforces project-specific build/test commands; external skills discovered in `DESIGN` are restricted to project-local installation (e.g. `.opencode/skills/`), never global.
@@ -42,14 +42,14 @@ Success on the website means a developer immediately grasps the three-layer orth
 ## Brand Commitments
 
 - Product name: **Effective Agents** (`v1.0.0`, MIT License, `aigotowork/effective-agents`).
-- Full redesign authorized by user: free to replace the previous dark "Obsidian Telemetry Instrument" visual style, layout, palette, typography, and interaction model with a fresh, cohesive visual world.
+- Loom × Trace Monograph: a woven E, linen editorial panels, indigo consoles, and parallel thread rules. Session traces illustrate the workflow; they are not a telemetry feed.
 
 ## Evidence on Hand
 
 - **25-session offline replay** (357 real tool steps): default calibrated policy cuts trigger rate from `84.87%` (naive) to `19.61%` (63 batched steps exempted, 51 cooldown-suppressed); strict 3-step mode reaches `13.17%`.
-- **Live session telemetry**: parallel batch density rose from `1.50` to `6.25 tools/step` (`+316%`); a real `micro-patching` tail intervention shifted the next turn to `9` parallel `write` calls at `88.5%` KV cache hit rate.
-- **Isolated A/B benchmark (`evals/ab-bench.mjs`)**: `T1:multi-file-refactor` + `T4:tiny-control` across `control` / `baseline-only` / `full` — all `2/2` pass, `0` false-positive interventions on `T4`; `full` vs `control` cut total steps `18 → 9`, duration `107.5s → 70.6s`, output tokens `1100 → 648` (single run; `T2`/`T3`/`sprint` run in progress).
-- **Test suite**: 22/22 unit & OpenCode V2 integration tests passing (`npm test`).
+- **Historical session observations**: parallel batch density rose from `1.50` to `6.25 tools/step` (`+316.7%`); a real `micro-patching` tail intervention shifted the next turn to `9` parallel `write` calls at `88.5%` KV cache hit rate.
+- **Isolated A/B benchmark (`evals/ab-bench.mjs`)**: `T1:multi-file-refactor` + `T4:tiny-control` across `control` / `baseline-only` / `full` — all `2/2` pass, no guard interventions in any arm; `full` vs `control` cut total steps `18 → 9`, duration `107.5s → 70.6s`, output tokens `1100 → 648` (single run; the separate T2/T3 runs timed out in every arm and provide no comparative evidence).
+- **Test suite**: `npm test` covers plugin behavior, OpenCode V2 integration, public asset reachability and installer examples.
 
 ## Product Principles
 

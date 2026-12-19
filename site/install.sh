@@ -41,5 +41,8 @@ curl -fsSL "$TARBALL_URL" | tar -xz -C "$TMP_DIR" --strip-components=1
 
 node "$TMP_DIR/installer/install.mjs" "$@"
 
-printf "\n  Next: open any OpenCode session and run /effective-agents status\n"
+case " $* " in
+  *" --uninstall "*|*" --dry-run "*|*" --help "*|*" -h "*) ;;
+  *) printf "\n  Next: open an OpenCode session and run /effective-agents status\n" ;;
+esac
 printf "  Docs: https://effective-agents.aigotowork.work/docs/\n\n"

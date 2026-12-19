@@ -290,7 +290,7 @@
               <h2 class="section-title">同一任务，执行轨迹对比</h2>
             </div>
             <p class="section-desc">
-              选择场景，重播两条示例轨迹。左侧逐个处理文件，右侧将独立操作合并到同一批次。
+              选择场景，重播同一任务的两种处理方式。这里展示的是示例步骤，实测数据见下方评测。
             </p>
           </div>
 
@@ -308,7 +308,7 @@
               <div class="compare-col">
                 <div class="compare-col-head">
                   <span>默认 OpenCode（无插件）</span>
-                  <span id="before-badge" class="col-badge is-warn">8–10 轮碎片往返</span>
+                  <span id="before-badge" class="col-badge is-warn">逐文件处理</span>
                 </div>
                 <div id="before-steps" class="trace-list"></div>
                 <div class="compare-foot">
@@ -320,7 +320,7 @@
               <div class="compare-col">
                 <div class="compare-col-head">
                   <span>开启 Effective Agents v1.0.0</span>
-                  <span id="after-badge" class="col-badge is-good">4 轮并行收敛</span>
+                  <span id="after-badge" class="col-badge is-good">批量处理</span>
                 </div>
                 <div id="after-steps" class="trace-list"></div>
                 <div class="compare-foot">

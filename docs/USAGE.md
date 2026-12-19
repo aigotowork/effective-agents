@@ -2,7 +2,7 @@
 
 Effective Agents 采用**三层正交设计**，层与层之间零重叠、零冲突：
 - **执行节奏（Profile，三选一）**：`standard` / `sprint` / `sprint-team` — 管“单阶段内怎么发力”
-- **软性交付流（Flow，可选叠加）**：`DESIGN → BUILD → BLIND_AUDIT → TRIAGE → [SPIKE] → SHIP` — 管“跨阶段怎么设计、盲评、演进与收口”
+- **软性交付流（Flow，可选叠加）**：`DESIGN → BUILD → BLIND_AUDIT → TRIAGE → SHIP` — 管“跨阶段怎么设计、盲评、演进与收口”
 - **运行时守卫（Guard，自动旁路）**：实时拦截碎步、死循环与冲刺偏航，不干涉具体项目工具链
 
 ---
@@ -18,7 +18,7 @@ Effective Agents 采用**三层正交设计**，层与层之间零重叠、零�
 | **只观测不干预** | `/effective-agents shadow` | 不注入任何提示词，仅写本地 JSONL 遥测 |
 | **切回默认 / 临时关闭** | `/effective-agents standard` 或 `off` | 仅作用于当前会话，不影响其他并行会话 |
 
-> **最强组合**：做新产品时，先 `/effective-agents flow <产品目标>` 在 `DESIGN` 锁死契约；推进到 `BUILD` 后输入 `/effective-agents team` 并发施工；到 `BLIND_AUDIT` 自动派禁读源码的干净子 Agent 盲测；`TRIAGE` 根据 P0/P1 决定回流、开 `SPIKE` 实验或直接 `SHIP`。
+> **最强组合**：做新产品时，先 `/effective-agents flow <产品目标>` 在 `DESIGN` 锁死契约；推进到 `BUILD` 后输入 `/effective-agents team` 并发施工；到 `BLIND_AUDIT` 由主 Agent 按提示派发不读源码的子 Agent 盲测；`TRIAGE` 记录 P0/P1 后，用 `flow next` 回流或进入 `SHIP`。可另用 `flow spike` 启动实验，实验结束后用 `flow next` 返回下一轮 `DESIGN`。
 
 ---
 
@@ -51,7 +51,7 @@ Effective Agents 采用**三层正交设计**，层与层之间零重叠、零�
 /effective-agents flow <目标>               启动软性交付流（Round 1 DESIGN）
 /effective-agents flow next                 按收敛规则推进下一阶段（或回流）
 /effective-agents flow audit p0=X p1=Y      记录本轮盲评 P0/P1 计数
-/effective-agents flow spike <假设>|<指标>   在独立 worktree 启动 6 步范式实验
+/effective-agents flow spike <假设>|<指标>   记录实验，Agent 另建 worktree，默认 6 步
 /effective-agents flow stop                 关闭当前项目的工作流
 
 /effective-agents status                    查看当前状态与活跃 Flow
@@ -59,6 +59,8 @@ Effective Agents 采用**三层正交设计**，层与层之间零重叠、零�
 ```
 
 ### 终端 CLI
+
+安装脚本只安装插件。若没有独立 CLI，可将下列命令中的 `effective-agents` 替换为 `npx github:aigotowork/effective-agents`，或在仓库根目录使用 `node bin/effective-agents.mjs`。
 
 ```sh
 effective-agents status           # 查看已安装版本与本地遥测摘要

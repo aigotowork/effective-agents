@@ -138,7 +138,7 @@
       meta: "CMD: /effective-agents sprint<br/>SYSTEM: baseline + sprint.md<br/>GUARD: sprint-pacing L1/L2",
       kvLabel: "Friendly (Sprint Static)",
       reminderTitle: "sprint-pacing · 步数预算追踪",
-      reminderBody: "过半（5/10 步）仍零写入触发 L1；触达 10/10 步未收口触发 L2 强制收束。",
+      reminderBody: "过半（5/10 步）仍零写入触发 L1；触达 10/10 步未收口触发 L2 提醒收束。",
       groups: [
         {
           ts: "STEP 1-2",
@@ -220,7 +220,9 @@
           collapsed: false,
           items: [
             "clean subagent (no Flow prompt) → .ea/rounds/r1/audit.md",
-            "/effective-agents flow audit p0=0 p1=0 → flow next → SHIP",
+            "/effective-agents flow next → TRIAGE",
+            "/effective-agents flow audit p0=0 p1=0",
+            "/effective-agents flow next → SHIP",
           ],
         },
       ],
@@ -257,8 +259,7 @@
         <span class="tl-rail"><span class="tl-node${g.tone === "ochre" ? " is-ochre" : ""}"></span></span>
         <div class="batch-group${g.tone === "ochre" ? " is-ochre" : ""}${g.collapsed ? " is-collapsed" : ""}" data-g="${idx}">
           <button class="batch-head${g.tone === "ochre" ? " is-ochre" : ""}" type="button" aria-expanded="${!g.collapsed}">
-            <span>▾ ${g.title}</span>
-            <span>›</span>
+            <span>${g.title}</span>
           </button>
           <div class="batch-items">
             ${g.items.map((it) => `<div class="batch-item">${it}</div>`).join("")}
@@ -311,18 +312,18 @@
   // Section 2: Before / After Execution Comparison Theater
   const SCENARIOS = {
     refactor: {
-      beforeBadge: "12 步 · 66.8s",
-      afterBadge: "5 步 · 45.0s",
+      beforeBadge: "逐文件处理",
+      afterBadge: "批量处理",
       beforeSummary: "单文件串行读写，上下文反复重传",
-      beforeKv: "T1 control",
+      beforeKv: "串行示例",
       afterSummary: "并行读取关联模块 + 同步批量修改一次过测",
-      afterKv: "T1 full",
+      afterKv: "并行示例",
       before: [
         ["01", "read(src/a.js) — 读完一个先想一下", "1 tool", "warn"],
         ["02", "edit(src/a.js) — 只改导出名，未看调用方", "1 tool", "warn"],
         ["03", "shell(npm test) — 报调用方引用失败", "fail", "warn"],
         ["04", "read(src/b.js) → edit(src/b.js) → 再跑测试", "fragmented", "warn"],
-        ["05", "read(src/c.js) → edit(src/c.js) → 累计 12 步", "12 steps", "warn"],
+        ["05", "read(src/c.js) → edit(src/c.js) → 再次验证", "retry", "warn"],
       ],
       after: [
         ["01", "并行 read(a.js, b.js, c.js, tests) 摸清全局", "4 parallel", "good"],
@@ -346,7 +347,7 @@
       ],
       after: [
         ["01", "4 步内交替失败 >=2 次 → 命中 retry-loop (L2)", "L2 breaker", "warn"],
-        ["02", "尾部追加 <system-reminder>（不污染持久化历史）", "messages-tail", "good"],
+        ["02", "尾部追加 &lt;system-reminder&gt;（不污染持久化历史）", "messages-tail", "good"],
         ["03", "退一步审视领域模型，并行重写契约与实现", "root-cause", "good"],
         ["04", "单次验证脚本收集全量结果并通过", "PASS", "good"],
       ],
@@ -356,7 +357,7 @@
       afterBadge: "10 步预算 · 节奏受控",
       beforeSummary: "探索过久、写一个文件跑一次测试、中途漂移",
       beforeKv: "无预算追踪",
-      afterSummary: "1-2 探查 → 3-4 契约 → 5-8 并行写 → 9-10 统一验证",
+      afterSummary: "1–2 探查 → 3–4 契约 → 5–8 并行写 → 9–10 统一验证",
       afterKv: "sprint-pacing",
       before: [
         ["01", "零散 glob / read 消耗 8 步仍未落盘代码", "drift", "warn"],
@@ -476,7 +477,7 @@
         "插件自动不向子会话注入 Flow 指令，配合提示词约束减少上下文泄露（非底层沙箱）。",
         "盲评结论写入 .ea/rounds/r{n}/audit.md，给出可复现步骤与 P0/P1/P2 计数。",
       ],
-      code: `# 盲评完成后记录计数并推进至 TRIAGE
+      code: `# 盲评完成后先进入 TRIAGE，再记录计数
 /effective-agents flow next
 /effective-agents flow audit p0=1 p1=0 p2=2`,
     },
@@ -497,7 +498,7 @@
     },
     spike: {
       title: "SPIKE · 独立 Worktree 范式实验旁路",
-      desc: "给高风险架构替换提供默认 6 步隔离预算：赢则整块替换，输则删分支零残留。",
+      desc: "插件记录实验假设与指标，默认预算 6 步。由 Agent 创建独立 worktree，完成验证后清理。",
       rules: [
         "硬红线：必须在独立 git worktree 与实验分支开展，不污染主工作区。",
         "预设量化胜出指标与默认 6 步预算（配套 sprint-pacing 追踪）。",
@@ -505,7 +506,7 @@
       ],
       code: `/effective-agents flow spike 替换为增量索引 | 查询 < 20ms
 # 报告路径：.ea/spikes/s1.md
-# 预算：6 步（第 3 步无写入提醒，第 6 步强制收口）
+# 预算：6 步（第 3 步无写入提醒，第 6 步提醒收口）
 /effective-agents flow next`,
     },
     ship: {
@@ -570,8 +571,8 @@
     },
     retry: {
       kvs: [
-        ["触发条件", "连续失败 >=2 步、4 步窗口内交替失败 >=2 次、或重复写同一目标/跑同一命令 >=3 次"],
-        ["级别与冷却", "Level 2 · 穿透冷却立即止损"],
+        ["触发条件", "连续失败 >=2 步、4 步内至少 2 次失败且当前步失败、或重复写同一目标/跑同一命令 >=3 次"],
+        ["级别与冷却", "Level 2 · 同级提醒受冷却限制"],
         ["降噪机制", "忽略只读 shell 巡检输出中的 error 字样，仅认真实非零退出码或失败信号"],
         ["注入位置", "event.messages[tail]（新用户回合自动清零残留状态）"],
       ],
@@ -595,7 +596,7 @@
     pacing: {
       kvs: [
         ["触发条件", "sprint(10 步) / sprint-team(8 轮) / SPIKE(6 步) 过半仍无写入，或触达预算未收口"],
-        ["级别与冷却", "Level 1（过半预警）→ Level 2（触达预算强制收口）"],
+        ["级别与冷却", "Level 1（过半预警）→ Level 2（触达预算提醒收口）"],
         ["子会话策略", "sprint-team 子会话自动降级为 standard，不重复计数"],
         ["注入位置", "event.messages[tail]"],
       ],

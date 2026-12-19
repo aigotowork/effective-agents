@@ -2,7 +2,7 @@
 
 停止挤牙膏式单步试探，让编码 Agent 以高密度并行批次交付。
 
-**Effective Agents** 是一款零依赖的 OpenCode V2 服务端插件，通过静态执行基线、4 类运行时反模式分类器与 KV Cache 友好的尾部熔断，根治碎片化探查与重复打补丁死循环，且不污染持久化会话历史。
+**Effective Agents** 是一款零依赖的 OpenCode V2 服务端插件，通过静态执行基线、5 类运行时守卫与 KV Cache 友好的尾部熔断，减少碎片化探查与重复打补丁死循环，且不污染持久化会话历史。
 
 [官网](https://effective-agents.aigotowork.work/) · [使用指南](docs/USAGE.md) · [方法论](docs/METHODOLOGY.md) · [品牌规范](https://effective-agents.aigotowork.work/brand/) · [设计系统](DESIGN.md) · [English](README.md)
 
@@ -11,7 +11,7 @@
 要求 Node.js 20+ 与 OpenCode V2：
 
 ```sh
-curl -fsSL [https://effective-agents.aigotowork.work/install.sh](https://effective-agents.aigotowork.work/install.sh) | sh
+curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh
 ```
 
 或通过 `npx` 直接安装（无需手动 `git clone`）：
@@ -23,15 +23,17 @@ npx github:aigotowork/effective-agents install
 仅安装到当前项目：
 
 ```sh
-curl -fsSL [https://effective-agents.aigotowork.work/install.sh](https://effective-agents.aigotowork.work/install.sh) | sh -s -- --project
+curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh -s -- --project
 ```
 
 ## 实测数据
 
-- **真实日常会话**：并行批密度由 `1.50` 提升至 `6.25 tools/step`（**+316%**）；平台重构会话触发一次 `micro-patching` 尾部熔断后，下一轮立即拉起 **9 个并行 `write`**，KV Prompt Cache 命中率 **88.5%**。
+- **真实日常会话**：并行批密度由 `1.50` 提升至 `6.25 tools/step`（**+316.7%**）；平台重构会话触发一次 `micro-patching` 尾部熔断后，下一轮立即拉起 **9 个并行 `write`**，KV Prompt Cache 命中率 **88.5%**。
 - **25 条真实会话离线回放（357 步）**：默认标定策略触发率由朴素阈值的 **84.87%** 压降至 **19.61%**。
 
 ## CLI 与对话内控制
+
+安装脚本只安装插件。若没有独立 CLI，可将下列命令中的 `effective-agents` 替换为 `npx github:aigotowork/effective-agents`，或在仓库根目录使用 `node bin/effective-agents.mjs`。
 
 ```sh
 effective-agents status     # 查看安装状态与本地遥测摘要
@@ -47,9 +49,11 @@ effective-agents uninstall
 - `/effective-agents sprint` — 开启单 Agent 10 步高密度冲刺
 - `/effective-agents team` — 开启 8 轮主从并发冲刺（契约先行 + 互斥 `subagent`）
 - `/effective-agents standard` — 切回默认日常模式
-- `/effective-agents flow <目标>` — 启动软性交付工作流（`DESIGN → BUILD → BLIND_AUDIT → TRIAGE → [SPIKE] → SHIP`）
+- `/effective-agents flow <目标>` — 启动软性交付工作流（`DESIGN → BUILD → BLIND_AUDIT → TRIAGE → SHIP`）
 - `/effective-agents flow next` / `flow audit p0=X p1=Y` / `flow spike <假设> | <胜出指标>` / `flow stop`
 - `/effective-agents shadow` / `enforce` / `off` / `on` / `reset` — 当前会话开关与观测
+
+SPIKE 是可选实验分支。Agent 负责创建独立 worktree；实验后用 `flow next` 返回下一轮 DESIGN。
 
 ## 开源协议
 

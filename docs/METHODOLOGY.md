@@ -8,8 +8,8 @@
 2. **局部打补丁循环（Patch-retry thrashing）**：底层领域模型、接口契约或前置假设已经错了，但 Agent 仍围着报错行反复微调、重复失败，始终不跳出来审视架构与路径。
 
 单纯统计“输出/输入 < 2k token”只是症状代理指标；如果粗暴在每轮都塞一段通用说教，会带来三个副作用：
-- **严重误伤**（实测在 25 条真实历史会话上，朴素 `either` 规则误报率高达 **87.7%~92.86%**，尤其配合 `caveman` 极简输出时几乎步步报警）。
-- **击穿 KV Prompt Cache**（实测向 `event.system` 动态追加临时文案会使缓存命中率下跌 **~8pt**）。
+- **频繁提醒**：25 条历史会话、357 个工具步骤的回放中，`naive_either_no_batch` 触发率为 **84.87%**，`default_calibrated` 为 **19.61%**。回放未逐步标注误报，不能推算误报率。
+- **降低前缀复用机会**：向 `event.system` 动态追加临时文案会改变系统前缀，实际缓存命中率还取决于模型与运行环境。
 - **诱发注水与过度工程**（模型为了躲避低 token 判定开始写长篇废话，或在 1 行小修任务上强行拆 10 步）。
 
 ---
@@ -31,9 +31,11 @@
   - `standard`：日常平衡态，小改动 1~2 步直达。
   - `sprint`（`/effective-agents sprint`）：单 Agent 10 步高密度冲刺（1~2 步全量上下文收集 → 3~4 步架构契约 → 5~8 步按层全量并行写入且禁重读/中途碎测 → 9~10 步落盘验证脚本统一收集全量结果并根因收口），配套运行时 `sprint-pacing` 动态步数追踪。
   - `sprint-team`（`/effective-agents team`）：8 轮主从并发冲刺（1~2 轮上下文 → 3~4 轮可编译契约 → 5~6 轮互斥目录并发派发 `subagent` → 7~8 轮集成与全量验证脚本收口），子会话自动降级为 `standard` 防递归拆任务。
-- **4+1+1 软性交付与范式实验流（Phase-Aware Flow + SPIKE，`/effective-agents flow ...`）**：
+- **五阶段交付流与可选实验分支（Phase-Aware Flow + SPIKE，`/effective-agents flow ...`）**：
   - 状态持久化在项目目录 `.ea/flow.json`，由用户通过 `/effective-agents flow ...` 推进阶段；按当前阶段在主会话 `event.system` 仅注入该阶段短指令（同阶段内静态前缀不变，对 KV Cache 友好；子会话不注入 Flow 指令，配合提示词约束减少盲评上下文污染，不做项目产物硬阻断）：
-  - `DESIGN`（3 层溯源决策记入 `.ea/decisions.md` + 按需技能装配且**仅限项目本地安装、严禁全局安装** + 冻结 `.ea/spec.md` 与契约/互斥模块表）→ `BUILD`（按互斥边界并发施工 + 统一全量验证）→ `BLIND_AUDIT`（派发禁读源码的干净子 Agent 从人类用户与协作 Agent 双视角盲评，落盘 `.ea/rounds/r{n}/audit.md` 并分级 P0/P1/P2）→ `TRIAGE`（三路收敛：`P0 = 0 && P1 = 0` 进 `SHIP`；常规 P0/P1 自动开启下一轮回流 `DESIGN`；结构性天花板进入 `SPIKE`）→ `SPIKE`（独立 `git worktree` 隔离范式实验，默认 6 步预算 + 胜出指标，赢则整块替换、输则删分支零残留）→ `SHIP`（清理临时产物与死代码、对外文档同步、最终交付）。
+  - 主线：`DESIGN → BUILD → BLIND_AUDIT → TRIAGE → SHIP`。设计期记录决策、冻结契约，外部技能仅可安装到当前项目。主 Agent 在构建后安排独立盲评，报告写入 `.ea/rounds/r{n}/audit.md`。
+  - 归因：`flow audit` 记录 P0/P1；在 `TRIAGE` 执行 `flow next` 时，两者清零进入 `SHIP`，否则回到下一轮 `DESIGN`。在 `SHIP` 完成清理和验证后，再执行一次 `flow next` 结束工作流。
+  - 可选分支：`flow spike` 记录假设与胜出指标。Agent 负责在独立 `git worktree` 中实验，默认预算 6 步。实验后 `flow next` 返回下一轮 `DESIGN`，不会直接进入 `SHIP`。
 
 ### 第二层：运行时反模式分类器（Runtime Classifier）
 - 由 `StepMetrics`（值对象）、`EfficiencyPolicy`（策略契约）、`SessionEfficiencyState`（单会话聚合根）构成，面向契约解耦。
@@ -48,16 +50,17 @@
 - **高 Token 死循环与交替失败兜底**：
   - 覆盖连续工具失败（`consecutive_tool_failures`）与滑动窗口内交替失败（`windowed_tool_failures`，默认 4 步内 `>= 2` 次失败且当前步失败，精准捕获 `edit -> test fail -> edit -> test fail`）；识别 `session.tool.failed` 及执行工具的非零退出/常见构建测试报错，并自动跳过 `git diff`/`rg`/`cat` 等只读检查命令的 stdout 文本误判。
   - 重复目标按意图与分页切片隔离（`read:<path>@<offset>:<limit>` / `write:<path>` / 完整命令 SHA-1 哈希），且仅在当前步命中该目标时触发；重复写/命令归类为 L2 `retry-loop`，重复相同读取归类为 L1 `serial-exploration`（不再误扣 `retry-loop`）。
-- **四类反模式归类**：
+- **四类行为反模式与一类节奏提醒**：
   1. `serial-exploration`：连续纯只读低吞吐/大文件串行探查，或重复读取同一未分页目标。
   2. `micro-patching`：碎片化读写/多文件小改（包括无报错但持续 4+ 步未批处理的 L2 升级）。
   3. `retry-loop`：仅在存在真实失败或重复写/命令证据时触发的 L2 架构审查。
-  4. `stalled-drift`：长链路（`>= 4` 步）无实质写入收敛。
+  4. `stalled-drift`：连续低效升级到 L2 且窗口中没有写入。
+  5. `sprint-pacing`：由 `SessionEfficiencyState` 跟踪冲刺或实验预算，过半无写入或到达预算时提示收口。
 
 ### 第三层：靶向尾部熔断（Targeted Tail Intervention）
 - 每种反模式对应独立的版本化短模板（`prompts/<lang>/<pattern>.md`，约 80~150 token），仅针对当前病灶下药。
 - 默认采用 `injectionTarget: "messages-tail"`，以 `<system-reminder>` 追加到出站 `event.messages` 末尾：
-  - **不改动静态 `system` 前缀**，保住整段 KV Cache。
+  - **不改动静态 `system` 前缀**，有利于前缀缓存复用。
   - **仅影响出站模型请求**，不污染持久化会话历史。
 - 每条模板强制包含三条防副作用护栏：**反注水**、**反过度工程**、**可退出止损线**。
 
@@ -69,7 +72,7 @@
 
 | 层级 | 工具 | 作用 |
 | --- | --- | --- |
-| 契约单测 | `npm test` (`tests/efficiency.test.mjs`) | 覆盖基线注入、4 类反模式分类、冷却/严格升级、命令哈希防碰撞、Shadow 落盘、V2 生命周期 |
+| 契约单测 | `npm test` (`tests/efficiency.test.mjs`) | 覆盖基线注入、4 类行为反模式与节奏提醒、冷却/严格升级、命令哈希防碰撞、Shadow 落盘、V2 生命周期 |
 | 历史回放 | `npm run eval:compare` / `eval:replay` (`evals/replay.mjs`) | 拉取本机真实历史会话离线重放，量化不同策略的触发率、批量豁免与冷却抑制 |
-| 隔离 A/B 基准 | `npm run eval:ab` (`evals/ab-bench.mjs`) | 在 T1~T4 四类任务上跑 `control` / `baseline-only` / `runtime-only` / `full` 四臂真实 LLM 对比 |
+| 隔离 A/B 基准 | `npm run eval:ab` (`evals/ab-bench.mjs`) | 在 T1~T4 四类任务上跑 `control` / `baseline-only` / `runtime-only` / `full` / `sprint`，按需选择对比组 |
 | 真实会话观察者 | `npm run eval:observe` (`evals/observe.mjs`) | 解析实时 JSONL 遥测并计算干预前后改善率；支持 `--fork <sessionID>` 在隔离归档分支上实时观察运行效果 |

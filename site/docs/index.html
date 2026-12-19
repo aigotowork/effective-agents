@@ -88,7 +88,10 @@ curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh
 # 仅安装到当前项目（./.opencode/plugins/effective-agents）
 curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh -s -- --project
 
-# 卸载
+# 卸载当前项目中的插件
+curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh -s -- --project --uninstall
+
+# 卸载全局插件
 curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh -s -- --uninstall</pre>
           </section>
 
@@ -103,7 +106,7 @@ curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh -s -- --unin
 /effective-agents flow &lt;目标&gt;             # 启动软性交付流（Round 1 DESIGN）
 /effective-agents flow next               # 按收敛规则推进下一阶段（或回流）
 /effective-agents flow audit p0=X p1=Y    # 记录本轮盲评 P0/P1 计数
-/effective-agents flow spike &lt;假设&gt;|&lt;指标&gt; # 在独立 git worktree 启动 6 步范式实验
+/effective-agents flow spike &lt;假设&gt;|&lt;指标&gt; # 记录实验，Agent 另建 worktree，默认 6 步
 /effective-agents flow stop               # 关闭当前项目工作流
 
 /effective-agents shadow | enforce | off  # 仅观测 / 全量治理 / 临时关闭（当前会话）</pre>
@@ -139,12 +142,12 @@ curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh -s -- --unin
                   </tr>
                   <tr>
                     <td class="mono">TRIAGE</td>
-                    <td>记录 <code>flow audit p0=X p1=Y</code>：清零进 <code>SHIP</code>，有阻断项回流下一轮 <code>DESIGN</code>，结构瓶颈进 <code>SPIKE</code>。</td>
+                    <td>用 <code>flow audit</code> 记录 P0/P1，再用 <code>flow next</code> 推进。两项均为零则进入 SHIP，否则回到下一轮 DESIGN。</td>
                     <td class="mono">.ea/flow.json</td>
                   </tr>
                   <tr>
                     <td class="mono">SPIKE</td>
-                    <td>必须在独立 <code>git worktree</code> 开展，默认 6 步预算 + 量化胜出指标；赢则整块替换，输则删分支零残留。</td>
+                    <td>可选实验分支。<code>flow spike</code> 记录假设与指标，Agent 负责创建独立 worktree。默认预算 6 步，<code>flow next</code> 返回下一轮 DESIGN。</td>
                     <td class="mono">.ea/spikes/s{n}.md</td>
                   </tr>
                   <tr>
@@ -159,6 +162,7 @@ curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh -s -- --unin
 
           <section id="cli" class="doc-section">
             <h2>终端 CLI 工具</h2>
+            <p>安装脚本只安装插件。若终端找不到 <code>effective-agents</code>，请用 <code>npx github:aigotowork/effective-agents status</code>，或在仓库根目录运行 <code>node bin/effective-agents.mjs status</code>。检查项目安装时追加 <code>--project</code>。</p>
             <pre class="code-frame">effective-agents status           # 查看已安装版本与本地遥测摘要
 effective-agents doctor           # 检查 Node 20+、入口文件、模板与日志权限
 effective-agents observe          # 分析 ~/.local/share/opencode/effective-agents.jsonl
@@ -167,8 +171,8 @@ effective-agents replay --compare # 对比多组阈值在历史会话上的触�
 
           <section id="evals" class="doc-section">
             <h2>离线回放与隔离 A/B 评测</h2>
-            <p>所有评测脚本均在仓库 <code>evals/</code> 目录中开源，可在本地一键复现：</p>
-            <pre class="code-frame"># 22 项核心单元测试与契约回归
+            <p>在仓库根目录执行。回放需要本地会话记录，A/B 需要已配置模型的 OpenCode。超时结果不用于性能对比。</p>
+            <pre class="code-frame"># 插件、官网资源与安装示例回归测试
 npm test
 
 # 历史会话离线回放
