@@ -11,4 +11,4 @@ Current workflow phase: **BLIND_AUDIT**{{goalSuffix}}. Eliminate builder bias by
    - **P0 (Blocker)**: broken core flow, crash, data corruption, severe contract/security break.
    - **P1 (Major Defect)**: clear flow gap, rough UX/visuals, doc-vs-behavior mismatch, external agent cannot succeed without guessing.
    - **P2 (Polish)**: non-blocking refinements.
-4. Report exact `P0 / P1 / P2` counts and prompt `/effective-agents flow audit p0=X p1=Y p2=Z` followed by `/effective-agents flow next` to enter `TRIAGE`.
+4. Include a top-line machine-readable summary: `Audit Summary: P0=<n>, P1=<n>, P2=<n>` (auto-read by `/ea next`, or override with `/ea audit <p0> <p1> [p2]`), then prompt `/ea next` to enter `TRIAGE`.

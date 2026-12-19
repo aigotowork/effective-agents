@@ -177,7 +177,7 @@ function runDoctor(args) {
     console.log(`\nRun ${C.bold}effective-agents install${C.reset} to repair missing plugin files.`);
     process.exit(1);
   }
-  console.log(`\n${C.green}All checks passed.${C.reset} Use ${C.bold}/effective-agents status${C.reset} inside OpenCode.`);
+  console.log(`\n${C.green}All checks passed.${C.reset} Use ${C.bold}/ea${C.reset} inside OpenCode.`);
 }
 
 function printHelp() {

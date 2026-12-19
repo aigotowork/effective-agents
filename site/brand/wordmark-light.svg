@@ -1,9 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 210 36" width="210" height="36">
   <g transform="scale(.5625)">
-  <path fill="#162149" d="M19 6H31L17 58H5Z"/>
-  <path fill="#D94426" d="M19 6H61L58 17H16Z"/>
-  <path fill="#D99B26" d="M27 26H51L48 37H24Z"/>
-  <path fill="#1B6B49" d="M5 58L8 47H53L50 58Z"/>
+  <path fill="#162149" d="M13 10H20L9 54H2Z"/>
+  <path fill="#D94426" d="M13 10H36L34 18H11Z"/>
+  <path fill="#D99B26" d="M8.5 28H29L27 36H6.5Z"/>
+  <path fill="#1B6B49" d="M4 46H26L24 54H2Z"/>
+  <path fill="#D99B26" d="M38 37H52L53.5 44H36.5Z"/>
+  <path fill="#162149" d="M42 10H51L61 54H52.5L45.5 22L36.5 54H28Z"/>
   </g>
   <text x="44" y="25" fill="#162149" font-family="Helvetica Neue, Arial, sans-serif" font-size="21" font-weight="700" letter-spacing="-.55">Effective Agents</text>
 </svg>

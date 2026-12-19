@@ -228,6 +228,31 @@ export class FlowState {
   }
 
   /**
+   * Try to auto-parse P0/P1/P2 counts from `<projectDir>/<auditReportPath>`.
+   * Supports headers like `Audit Summary: P0=0, P1=1, P2=2` or `P0: 0 / P1: 1`.
+   * @returns {{ p0: number, p1: number, p2: number } | null}
+   */
+  parseAuditCountsFromReport() {
+    if (!this.projectDir) return null;
+    const reportFile = path.join(this.projectDir, this.auditReportPath);
+    if (!fs.existsSync(reportFile)) return null;
+    try {
+      const text = fs.readFileSync(reportFile, "utf8");
+      const p0Match = text.match(/\bP0\s*[:=]\s*(\d+)\b/i);
+      const p1Match = text.match(/\bP1\s*[:=]\s*(\d+)\b/i);
+      if (!p0Match || !p1Match) return null;
+      const p2Match = text.match(/\bP2\s*[:=]\s*(\d+)\b/i);
+      return {
+        p0: Number(p0Match[1]),
+        p1: Number(p1Match[1]),
+        p2: p2Match ? Number(p2Match[1]) : 0,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * Advance to the next phase following the 4+1 convergence rules.
    * @param {{ force?: boolean }} [options]
    */
@@ -246,15 +271,30 @@ export class FlowState {
       return this.setPhase(FLOW_PHASES.TRIAGE, { note: "advance" });
     }
     if (from === FLOW_PHASES.TRIAGE) {
-      const hasCounts = this.audit.p0 !== null && this.audit.p1 !== null;
+      let hasCounts = this.audit.p0 !== null && this.audit.p1 !== null;
+      let autoParsed = false;
+      if (!hasCounts) {
+        const parsed = this.parseAuditCountsFromReport();
+        if (parsed) {
+          this.recordAudit(parsed);
+          hasCounts = true;
+          autoParsed = true;
+        }
+      }
       if (!hasCounts && !force) {
         return { ok: false, reason: "audit_counts_required", snapshot: this.getSnapshot() };
       }
       const hasBlocking = hasCounts && (this.audit.p0 > 0 || this.audit.p1 > 0);
       if (hasBlocking && !force) {
-        return this.setPhase(FLOW_PHASES.DESIGN, { note: "triage_reloop", nextRound: true });
+        return {
+          ...this.setPhase(FLOW_PHASES.DESIGN, { note: "triage_reloop", nextRound: true }),
+          autoParsed,
+        };
       }
-      return this.setPhase(FLOW_PHASES.SHIP, { note: force ? "triage_force_ship" : "triage_converged" });
+      return {
+        ...this.setPhase(FLOW_PHASES.SHIP, { note: force ? "triage_force_ship" : "triage_converged" }),
+        autoParsed,
+      };
     }
     if (from === FLOW_PHASES.SPIKE) {
       return this.setPhase(FLOW_PHASES.DESIGN, { note: "spike_concluded", nextRound: true });

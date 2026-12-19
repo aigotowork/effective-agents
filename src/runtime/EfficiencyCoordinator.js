@@ -414,8 +414,165 @@ export class EfficiencyCoordinator {
   }
 
   /**
+   * Parse and execute an `/ea` (or legacy `/effective-agents`) command.
+   * Used by both the native OpenCode V2 command registration (`ctx.command.transform`)
+   * and the fallback `prompt` hook.
+   * @param {string | null | undefined} sessionID
+   * @param {string} rawArgs
+   * @returns {{ handled: true, action: string, summary: string, promptText: string }}
+   */
+  executeCommand(sessionID, rawArgs = "") {
+    const trimmed = typeof rawArgs === "string" ? rawArgs.trim() : "";
+    const lower = trimmed.toLowerCase();
+    const state = sessionID ? this.getOrCreateSession(sessionID) : null;
+
+    if (lower === "help" || lower === "-h" || lower === "--help" || lower === "?") {
+      const help = this.formatHelp();
+      return {
+        handled: true,
+        action: "help",
+        summary: help,
+        promptText: `请原样向用户展示以下速查（不要多余解释）：\n\n${help}`,
+      };
+    }
+
+    if (lower === "off" || lower === "disable") {
+      if (state) {
+        state.enabledOverride = false;
+        state.resetStreak();
+      } else {
+        this.enabled = false;
+      }
+      const summary = "[ea] 已关闭当前会话的效率守卫。";
+      return { handled: true, action: "off", summary, promptText: `请直接向用户确认：${summary}` };
+    }
+
+    if (lower === "on" || lower === "enable") {
+      if (state) {
+        state.enabledOverride = true;
+      } else {
+        this.enabled = true;
+      }
+      const mode = this.getSessionMode(state);
+      const summary = `[ea] 已开启当前会话的效率守卫（mode=${mode}）。`;
+      return { handled: true, action: "on", summary, promptText: `请直接向用户确认：${summary}` };
+    }
+
+    if (lower === "shadow") {
+      if (state) {
+        state.enabledOverride = true;
+        state.modeOverride = RUNTIME_MODES.SHADOW;
+      } else {
+        this.enabled = true;
+        this.mode = RUNTIME_MODES.SHADOW;
+      }
+      const summary = "[ea] 当前会话已切换为 shadow 观测模式（仅记录遥测，不注入提示）。";
+      return { handled: true, action: "shadow", summary, promptText: `请直接向用户确认：${summary}` };
+    }
+
+    if (lower === "enforce") {
+      if (state) {
+        state.enabledOverride = true;
+        state.modeOverride = RUNTIME_MODES.ENFORCE;
+      } else {
+        this.enabled = true;
+        this.mode = RUNTIME_MODES.ENFORCE;
+      }
+      const summary = "[ea] 当前会话已切换为 enforce 拦截模式。";
+      return { handled: true, action: "enforce", summary, promptText: `请直接向用户确认：${summary}` };
+    }
+
+    // Standard profile switch (aliases: standard | std | sprint off | team off)
+    if (
+      lower === "standard" ||
+      lower === "std" ||
+      lower === "sprint off" ||
+      lower === "team off" ||
+      lower === "sprint-team off"
+    ) {
+      if (state) {
+        state.profileOverride = PROFILES.STANDARD;
+        state.onNewUserTurn();
+      } else {
+        this.profile = PROFILES.STANDARD;
+      }
+      const summary = "[ea] 当前会话已切回 standard 日常模式。";
+      return { handled: true, action: "profile-standard", summary, promptText: `请直接向用户确认：${summary}` };
+    }
+
+    // Sprint profile: `/ea sprint` or `/ea sprint <task>` (switch + run immediately)
+    if (lower === "sprint" || lower === "sprint on" || lower === "profile sprint" || lower.startsWith("sprint ")) {
+      if (state) {
+        state.profileOverride = PROFILES.SPRINT;
+        state.onNewUserTurn();
+      } else {
+        this.profile = PROFILES.SPRINT;
+      }
+      const task = lower === "sprint" || lower === "sprint on" || lower === "profile sprint"
+        ? ""
+        : trimmed.slice(6).trim();
+      const summary = `[ea] 当前会话已开启 sprint 单 Agent 冲刺模式（预算 ${this.config.sprintBudgetSteps} 步）。`;
+      return {
+        handled: true,
+        action: "sprint-on",
+        summary,
+        promptText: task ? `${summary}\n\n请按 sprint 模式直接执行以下任务：\n${task}` : `请直接向用户确认：${summary}`,
+      };
+    }
+
+    // Team profile: `/ea team` or `/ea team <task>` (switch + run immediately)
+    const teamMatch = trimmed.match(/^(?:profile\s+)?(?:sprint-team|team)(?:\s+(.*))?$/i);
+    if (teamMatch) {
+      if (state) {
+        state.profileOverride = PROFILES.SPRINT_TEAM;
+        state.onNewUserTurn();
+      } else {
+        this.profile = PROFILES.SPRINT_TEAM;
+      }
+      const rest = (teamMatch[1] || "").trim();
+      const task = rest.toLowerCase() === "on" ? "" : rest;
+      const summary = `[ea] 当前会话已开启 sprint-team 团队并发冲刺模式（预算 ${this.config.sprintTeamBudgetSteps} 轮主控，契约先行 + 互斥 subagent 并发施工）。`;
+      return {
+        handled: true,
+        action: "sprint-team-on",
+        summary,
+        promptText: task ? `${summary}\n\n请按 sprint-team 模式直接执行以下任务：\n${task}` : `请直接向用户确认：${summary}`,
+      };
+    }
+
+    // Flow shortcuts: `/ea next`, `/ea audit ...`, `/ea spike ...`, and `/ea flow ...`
+    if (lower === "next" || lower.startsWith("next ")) {
+      return this.#handleFlowCommand(trimmed, state);
+    }
+    if (lower === "audit" || lower.startsWith("audit ")) {
+      return this.#handleFlowCommand(trimmed, state);
+    }
+    if (lower === "spike" || lower.startsWith("spike ")) {
+      return this.#handleFlowCommand(trimmed, state);
+    }
+    if (lower === "flow" || lower.startsWith("flow ")) {
+      return this.#handleFlowCommand(trimmed.slice(4).trim(), state);
+    }
+
+    if (lower === "reset") {
+      state?.resetStreak();
+      const summary = "[ea] 已重置当前会话的低效计数与冷却状态。";
+      return { handled: true, action: "reset", summary, promptText: `请直接向用户确认：${summary}` };
+    }
+
+    const status = this.formatStatus(sessionID);
+    return {
+      handled: true,
+      action: "status",
+      summary: status,
+      promptText: `请原样向用户展示以下插件状态（不要多余解释）：\n\n${status}`,
+    };
+  }
+
+  /**
    * Handle inline user control commands inside `ctx.session.hook("prompt")`,
    * and reset stale turn-scoped state when a regular user prompt starts a new turn.
+   * Accepts the configured `commandPrefix` (default `/ea`) plus legacy `/effective-agents`.
    * @param {any} event
    * @returns {{ handled: boolean, action?: string, summary?: string }}
    */
@@ -424,136 +581,34 @@ export class EfficiencyCoordinator {
     if (typeof text !== "string") return { handled: false };
 
     const trimmed = text.trim();
-    const prefix = this.config.commandPrefix;
-    if (trimmed !== prefix && !trimmed.startsWith(`${prefix} `)) {
+    const prefixes = [this.config.commandPrefix, "/ea", "/effective-agents"].filter(
+      (v, idx, arr) => typeof v === "string" && v.startsWith("/") && arr.indexOf(v) === idx,
+    );
+    const matchedPrefix = prefixes.find((p) => trimmed === p || trimmed.startsWith(`${p} `));
+    if (!matchedPrefix) {
       if (event.sessionID) {
         this.sessions.get(event.sessionID)?.onNewUserTurn();
       }
       return { handled: false };
     }
 
-    const arg = trimmed.slice(prefix.length).trim().toLowerCase() || "status";
-    const state = event.sessionID ? this.getOrCreateSession(event.sessionID) : null;
-
-    if (arg === "off" || arg === "disable") {
-      if (state) {
-        state.enabledOverride = false;
-        state.resetStreak();
-      } else {
-        this.enabled = false;
-      }
-      const summary = "[effective-agents] 已关闭当前会话的效率守卫。";
-      event.prompt.text = `请直接向用户确认：${summary}`;
-      return { handled: true, action: "off", summary };
-    }
-
-    if (arg === "on" || arg === "enable") {
-      if (state) {
-        state.enabledOverride = true;
-      } else {
-        this.enabled = true;
-      }
-      const mode = this.getSessionMode(state);
-      const summary = `[effective-agents] 已开启当前会话的效率守卫（mode=${mode}）。`;
-      event.prompt.text = `请直接向用户确认：${summary}`;
-      return { handled: true, action: "on", summary };
-    }
-
-    if (arg === "shadow") {
-      if (state) {
-        state.enabledOverride = true;
-        state.modeOverride = RUNTIME_MODES.SHADOW;
-      } else {
-        this.enabled = true;
-        this.mode = RUNTIME_MODES.SHADOW;
-      }
-      const summary = "[effective-agents] 当前会话已切换为 shadow 观测模式（仅记录，不注入提示）。";
-      event.prompt.text = `请直接向用户确认：${summary}`;
-      return { handled: true, action: "shadow", summary };
-    }
-
-    if (arg === "enforce") {
-      if (state) {
-        state.enabledOverride = true;
-        state.modeOverride = RUNTIME_MODES.ENFORCE;
-      } else {
-        this.enabled = true;
-        this.mode = RUNTIME_MODES.ENFORCE;
-      }
-      const summary = "[effective-agents] 当前会话已切换为 enforce 拦截模式。";
-      event.prompt.text = `请直接向用户确认：${summary}`;
-      return { handled: true, action: "enforce", summary };
-    }
-
-    if (arg === "sprint" || arg === "sprint on" || arg === "profile sprint") {
-      if (state) {
-        state.profileOverride = PROFILES.SPRINT;
-        state.onNewUserTurn();
-      } else {
-        this.profile = PROFILES.SPRINT;
-      }
-      const summary = `[effective-agents] 当前会话已开启 sprint 单 Agent 冲刺模式（预算 ${this.config.sprintBudgetSteps} 步：上下文收集 → 架构契约 → 按层并行实现 → 统一全量验证收口）。`;
-      event.prompt.text = `请直接向用户确认：${summary}`;
-      return { handled: true, action: "sprint-on", summary };
-    }
-
-    if (
-      arg === "team" ||
-      arg === "team on" ||
-      arg === "sprint-team" ||
-      arg === "sprint-team on" ||
-      arg === "profile sprint-team"
-    ) {
-      if (state) {
-        state.profileOverride = PROFILES.SPRINT_TEAM;
-        state.onNewUserTurn();
-      } else {
-        this.profile = PROFILES.SPRINT_TEAM;
-      }
-      const summary = `[effective-agents] 当前会话已开启 sprint-team 团队并发冲刺模式（预算 ${this.config.sprintTeamBudgetSteps} 轮主控，契约先行 + 互斥 subagent 并发施工）。`;
-      event.prompt.text = `请直接向用户确认：${summary}`;
-      return { handled: true, action: "sprint-team-on", summary };
-    }
-
-    if (arg === "standard" || arg === "sprint off" || arg === "team off" || arg === "sprint-team off") {
-      if (state) {
-        state.profileOverride = PROFILES.STANDARD;
-        state.onNewUserTurn();
-      } else {
-        this.profile = PROFILES.STANDARD;
-      }
-      const summary = "[effective-agents] 当前会话已切回 standard 标准模式。";
-      event.prompt.text = `请直接向用户确认：${summary}`;
-      return { handled: true, action: "profile-standard", summary };
-    }
-
-    if (arg === "flow" || arg.startsWith("flow ")) {
-      return this.#handleFlowCommand(
-        trimmed.slice(prefix.length).trim().slice(4).trim(),
-        event,
-        state,
-      );
-    }
-
-    if (arg === "reset") {
-      state?.resetStreak();
-      const summary = "[effective-agents] 已重置当前会话的低效计数与冷却状态。";
-      event.prompt.text = `请直接向用户确认：${summary}`;
-      return { handled: true, action: "reset", summary };
-    }
-
-    const status = this.formatStatus(event.sessionID);
-    event.prompt.text = `请原样向用户展示以下插件状态（不要多余解释）：\n\n${status}`;
-    return { handled: true, action: "status", summary: status };
+    const rawArgs = trimmed.slice(matchedPrefix.length).trim();
+    const res = this.executeCommand(event.sessionID, rawArgs);
+    event.prompt.text = res.promptText;
+    return { handled: true, action: res.action, summary: res.summary };
   }
 
-  #handleFlowCommand(rawArgs, event, state = null) {
+  #handleFlowCommand(rawArgs, state = null) {
     this.flow.sync();
     const trimmed = rawArgs.trim();
     if (!trimmed || trimmed.toLowerCase() === "status") {
       const status = this.flow.formatStatus();
-      event.prompt.text = `请原样向用户展示以下工作流状态（不要多余解释）：\n\n${status}`;
-      return { handled: true, action: "flow-status", summary: status };
+      return {
+        handled: true,
+        action: "flow-status",
+        summary: status,
+        promptText: `请原样向用户展示以下工作流状态（不要多余解释）：\n\n${status}`,
+      };
     }
 
     const parts = trimmed.split(/\s+/);
@@ -561,27 +616,50 @@ export class EfficiencyCoordinator {
     const rest = trimmed.slice(parts[0].length).trim();
 
     if (sub === "audit") {
-      const p0Match = rest.match(/p0\s*=\s*(\d+)/i);
-      const p1Match = rest.match(/p1\s*=\s*(\d+)/i);
-      const p2Match = rest.match(/p2\s*=\s*(\d+)/i);
-      if (!p0Match || !p1Match) {
-        const summary =
-          "[effective-agents] 用法：/effective-agents flow audit p0=<数> p1=<数> [p2=<数>]";
-        event.prompt.text = `请直接向用户确认：${summary}`;
-        return { handled: true, action: "flow-audit-invalid", summary };
+      const p0Match = rest.match(/p0\s*[:=]\s*(\d+)/i);
+      const p1Match = rest.match(/p1\s*[:=]\s*(\d+)/i);
+      const p2Match = rest.match(/p2\s*[:=]\s*(\d+)/i);
+      let p0 = p0Match ? Number(p0Match[1]) : null;
+      let p1 = p1Match ? Number(p1Match[1]) : null;
+      let p2 = p2Match ? Number(p2Match[1]) : 0;
+      // Also accept positional shorthand: `/ea audit 0 1 [2]`
+      if (p0 === null || p1 === null) {
+        const nums = rest.match(/^(\d+)\s+(\d+)(?:\s+(\d+))?$/);
+        if (nums) {
+          p0 = Number(nums[1]);
+          p1 = Number(nums[2]);
+          p2 = nums[3] !== undefined ? Number(nums[3]) : 0;
+        }
       }
-      const snap = this.flow.recordAudit({
-        p0: Number(p0Match[1]),
-        p1: Number(p1Match[1]),
-        p2: p2Match ? Number(p2Match[1]) : 0,
-      });
+      if (p0 === null || p1 === null) {
+        const parsed = this.flow.parseAuditCountsFromReport();
+        if (parsed) {
+          p0 = parsed.p0;
+          p1 = parsed.p1;
+          p2 = parsed.p2;
+        }
+      }
+      if (p0 === null || p1 === null) {
+        const summary = "[ea] 用法：/ea audit <p0> <p1> [p2]（或 p0=0 p1=0），也支持从盲评报告自动读取。";
+        return {
+          handled: true,
+          action: "flow-audit-invalid",
+          summary,
+          promptText: `请直接向用户确认：${summary}`,
+        };
+      }
+      const snap = this.flow.recordAudit({ p0, p1, p2 });
       const verdict =
         snap.audit.p0 === 0 && snap.audit.p1 === 0
-          ? "已满足收敛条件（P0=0, P1=0），执行 flow next 将进入 SHIP。"
-          : "存在阻断项，执行 flow next 将开启下一轮回流 DESIGN。";
-      const summary = `[effective-agents] 已记录 Round ${snap.round} 盲评计数（P0=${snap.audit.p0}, P1=${snap.audit.p1}, P2=${snap.audit.p2}）。${verdict}`;
-      event.prompt.text = `请直接向用户确认：${summary}`;
-      return { handled: true, action: "flow-audit", summary };
+          ? "已满足收敛条件（P0=0, P1=0），执行 /ea next 将进入 SHIP。"
+          : "存在阻断项，执行 /ea next 将开启下一轮回流 DESIGN。";
+      const summary = `[ea] 已记录 Round ${snap.round} 盲评计数（P0=${snap.audit.p0}, P1=${snap.audit.p1}, P2=${snap.audit.p2}）。${verdict}`;
+      return {
+        handled: true,
+        action: "flow-audit",
+        summary,
+        promptText: `请直接向用户确认：${summary}`,
+      };
     }
 
     if (sub === "next") {
@@ -590,16 +668,25 @@ export class EfficiencyCoordinator {
       if (!res.ok) {
         const summary =
           res.reason === "audit_counts_required"
-            ? "[effective-agents] TRIAGE 阶段推进前请先记录盲评计数（/effective-agents flow audit p0=0 p1=0），或使用 flow next --force 强制进入 SHIP。"
-            : "[effective-agents] 当前没有激活的工作流，请先执行 /effective-agents flow <目标>。";
-        event.prompt.text = `请直接向用户确认：${summary}`;
-        return { handled: true, action: "flow-next-blocked", summary };
+            ? "[ea] TRIAGE 推进前需盲评计数：请执行 /ea audit 0 0（或在盲评报告写入 Audit Summary: P0=0, P1=0），或 /ea next --force 强制进入 SHIP。"
+            : "[ea] 当前没有激活的工作流，请先执行 /ea flow <目标>。";
+        return {
+          handled: true,
+          action: "flow-next-blocked",
+          summary,
+          promptText: `请直接向用户确认：${summary}`,
+        };
       }
+      const autoNote = res.autoParsed ? "（已自动读取盲评报告计数）" : "";
       const summary = res.completed
-        ? `[effective-agents] 交付工作流已完成（Round ${res.snapshot.round} SHIP 收口）。`
-        : `[effective-agents] 工作流已推进至 Round ${res.snapshot.round} · ${res.snapshot.phase.toUpperCase()}。`;
-      event.prompt.text = `请直接向用户确认：${summary}`;
-      return { handled: true, action: "flow-next", summary };
+        ? `[ea] 交付工作流已完成（Round ${res.snapshot.round} SHIP 收口）。`
+        : `[ea] 工作流已推进至 Round ${res.snapshot.round} · ${res.snapshot.phase.toUpperCase()}${autoNote}。`;
+      return {
+        handled: true,
+        action: "flow-next",
+        summary,
+        promptText: `请直接向用户确认：${summary}`,
+      };
     }
 
     if (sub === "spike") {
@@ -612,24 +699,54 @@ export class EfficiencyCoordinator {
         budgetSteps: this.config.spikeBudgetSteps,
       });
       if (state) state.onNewUserTurn();
-      const summary = `[effective-agents] 已启动隔离范式实验 SPIKE s${snap.spike.id}（预算 ${snap.spike.budgetSteps} 步，报告：${snap.spike.reportPath}${hypothesis ? `，假设：${hypothesis}` : ""}）。`;
-      event.prompt.text = `请直接向用户确认：${summary}`;
-      return { handled: true, action: "flow-spike", summary };
+      const summary = `[ea] 已启动隔离范式实验 SPIKE s${snap.spike.id}（预算 ${snap.spike.budgetSteps} 步，报告：${snap.spike.reportPath}${hypothesis ? `，假设：${hypothesis}` : ""}）。`;
+      return {
+        handled: true,
+        action: "flow-spike",
+        summary,
+        promptText: `请直接向用户确认：${summary}`,
+      };
     }
 
     if (sub === "stop" || sub === "off") {
       this.flow.stop();
-      const summary = "[effective-agents] 已暂停/关闭当前项目的交付工作流。";
-      event.prompt.text = `请直接向用户确认：${summary}`;
-      return { handled: true, action: "flow-stop", summary };
+      const summary = "[ea] 已暂停/关闭当前项目的交付工作流。";
+      return {
+        handled: true,
+        action: "flow-stop",
+        summary,
+        promptText: `请直接向用户确认：${summary}`,
+      };
     }
 
-    // Default: `/effective-agents flow <目标>` (also accepts `flow start <目标>`) starts Round 1 DESIGN
+    // Default: `/ea flow <目标>` (also accepts `flow start <目标>`) starts Round 1 DESIGN
     const goal = sub === "start" ? rest : trimmed;
     const snap = this.flow.start(goal);
-    const summary = `[effective-agents] 已启动交付工作流：Round ${snap.round} · DESIGN${snap.goal ? `（目标：${snap.goal}）` : ""}。状态文件：.ea/flow.json`;
-    event.prompt.text = `请直接向用户确认：${summary}`;
-    return { handled: true, action: "flow-start", summary };
+    const summary = `[ea] 已启动交付工作流：Round ${snap.round} · DESIGN${snap.goal ? `（目标：${snap.goal}）` : ""}。状态文件：.ea/flow.json`;
+    return {
+      handled: true,
+      action: "flow-start",
+      summary,
+      promptText: `请直接向用户确认：${summary}`,
+    };
+  }
+
+  formatHelp() {
+    return [
+      "Effective Agents (/ea) 命令速查",
+      "──────────────────────────────",
+      "/ea                         查看当前模式、会话计数与活跃 Flow",
+      "/ea sprint [任务]           单 Agent 10 步冲刺（附任务则立即执行）",
+      "/ea team [任务]             8 轮主从并发冲刺（附任务则立即执行）",
+      "/ea standard                切回默认日常模式",
+      "/ea flow <目标>             启动项目交付流（Round 1 DESIGN）",
+      "/ea next [--force]          推进 Flow 下一阶段（TRIAGE 自动读盲评计数）",
+      "/ea audit <p0> <p1> [p2]    手动记录盲评计数（如 /ea audit 0 1）",
+      "/ea spike <假设> [| 指标]   启动 6 步隔离实验（worktree）",
+      "/ea flow stop               关闭当前项目交付流",
+      "/ea shadow | enforce | off  仅观测 / 全量守卫 / 当前会话关闭",
+      "/ea reset                   重置低效计数与冷却",
+    ].join("\n");
   }
 
   formatStatus(sessionID) {

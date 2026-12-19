@@ -113,6 +113,27 @@ export default {
         coordinator.handlePromptHook(event);
       });
       if (promptReg) registrations.push(promptReg);
+
+      if (ctx.command && typeof ctx.command.transform === "function") {
+        const commandName = coordinator.config.commandPrefix.replace(/^\/+/, "") || "ea";
+        const cmdReg = await ctx.command.transform((editor) => {
+          editor.add({
+            name: commandName,
+            description:
+              "Effective Agents: status | help | sprint | team | standard | flow | next | audit | spike | shadow | off",
+            execute: async ({ sessionID, prompt, delivery }) => {
+              const res = coordinator.executeCommand(sessionID, prompt?.text || "");
+              await ctx.session.prompt({
+                ...prompt,
+                sessionID,
+                text: res.promptText,
+                delivery,
+              });
+            },
+          });
+        });
+        if (cmdReg) registrations.push(cmdReg);
+      }
     } catch (error) {
       await cleanup();
       throw error;

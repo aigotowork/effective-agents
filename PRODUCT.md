@@ -16,13 +16,13 @@ web
 
 Effective Agents is a zero-dependency OpenCode V2 server plugin (`v1.0.0`, MIT) that replaces fragmented micro-stepping and patch-retry thrashing with high-density parallel batches, disciplined delivery flows, and KV-cache-friendly runtime circuit breakers—without polluting persisted session history or imposing hardcoded project toolchains.
 
-Success on the website means a developer immediately grasps the three-layer orthogonal model, tests the interactive execution mechanics, copies the one-line install command, and knows which slash command (`/effective-agents sprint`, `team`, `flow <goal>`) fits their task.
+Success on the website means a developer immediately grasps the three-layer orthogonal model, tests the interactive execution mechanics, copies the one-line install command, and knows which slash command (`/ea sprint`, `team`, `flow <goal>`) fits their task.
 
 ## Positioning
 
 - **Three strictly orthogonal layers with zero overlap**:
   1. **Execution Profiles** (`standard` / `sprint` 10-step / `sprint-team` 8-turn concurrent with automatic subagent downgrade to `standard`).
-  2. **Soft Delivery Flow** (`DESIGN → BUILD → BLIND_AUDIT → TRIAGE → SHIP`) persisted in `.ea/flow.json`, user-advanced via `/effective-agents flow next`, with prompt-level subagent isolation for blind audits and isolated `git worktree` paradigm spikes (6-step budget).
+  2. **Soft Delivery Flow** (`DESIGN → BUILD → BLIND_AUDIT → TRIAGE → SHIP`) persisted in `.ea/flow.json`, user-advanced via `/ea next`, with prompt-level subagent isolation for blind audits and isolated `git worktree` paradigm spikes (6-step budget).
   3. **Runtime Anti-Pattern Guard** classifying `serial-exploration`, `micro-patching`, `retry-loop`, `stalled-drift`, and `sprint-pacing`, appending concise 80–150 token `<system-reminder>` directives to `event.messages` tail only.
 - **KV-Cache-friendly & history-clean**: Static baseline, active profile, and active Flow phase stay pinned in `event.system`; dynamic tail reminders never mutate `event.system` or persisted chat history.
 - **Project-local discipline**: Never enforces project-specific build/test commands; external skills discovered in `DESIGN` are restricted to project-local installation (e.g. `.opencode/skills/`), never global.
@@ -36,7 +36,7 @@ Success on the website means a developer immediately grasps the three-layer orth
 ## Capabilities and Constraints
 
 - Pure static HTML, CSS, and vanilla JS in `site/` (no build step, self-hosted fonts in `site/fonts/`, deployable directly to static hosting).
-- Must preserve existing install URLs (`https://effective-agents.aigotowork.work/install.sh`, `npx github:aigotowork/effective-agents install`), GitHub repo link (`https://github.com/aigotowork/effective-agents`), and routes (`site/index.html`, `site/docs/index.html`, `site/brand/index.html`).
+- Must preserve existing install URLs (`https://effective-agents.aigotowork.work/install.sh`, `npx github:aigotowork/ea install`), GitHub repo link (`https://github.com/aigotowork/effective-agents`), and routes (`site/index.html`, `site/docs/index.html`, `site/brand/index.html`).
 - Honest technical boundaries: static system prefix is KV-cache-friendly (never claim guaranteed 100% cache hit); `BLIND_AUDIT` uses prompt & context-injection isolation (not an OS/filesystem sandbox); Flow transitions are user-triggered via slash commands (not autonomous background orchestration).
 
 ## Brand Commitments

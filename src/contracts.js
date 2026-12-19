@@ -106,7 +106,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   spikeBudgetSteps: 6,
   windowSize: 12,
   language: "zh-CN",
-  commandPrefix: "/effective-agents",
+  commandPrefix: "/ea",
   telemetryLogPath: null,
   projectDir: null,
 });

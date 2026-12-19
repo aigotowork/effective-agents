@@ -17,7 +17,7 @@ curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh
 Or via `npx` without cloning:
 
 ```sh
-npx github:aigotowork/effective-agents install
+npx github:aigotowork/ea install
 ```
 
 Install into a single project instead of globally:
@@ -68,13 +68,13 @@ effective-agents uninstall
 
 Inside any OpenCode session:
 
-- `/effective-agents status` — inspect current mode, profile, counters, and active flow
-- `/effective-agents sprint` — 10-step single-agent high-density sprint
-- `/effective-agents team` — 8-turn concurrent sprint (contracts + disjoint `subagent` fan-out)
-- `/effective-agents standard` — switch back to the default balanced profile
-- `/effective-agents flow <goal>` — start the soft delivery workflow (`DESIGN → BUILD → BLIND_AUDIT → TRIAGE → SHIP`)
-- `/effective-agents flow next` / `flow audit p0=X p1=Y` / `flow spike <hypothesis> | <winMetric>` / `flow stop`
-- `/effective-agents shadow` / `enforce` / `off` / `on` / `reset` — session-scoped controls
+- `/ea` — inspect current mode, profile, counters, and active flow
+- `/ea sprint` — 10-step single-agent high-density sprint
+- `/ea team` — 8-turn concurrent sprint (contracts + disjoint `subagent` fan-out)
+- `/ea standard` — switch back to the default balanced profile
+- `/ea flow <goal>` — start the soft delivery workflow (`DESIGN → BUILD → BLIND_AUDIT → TRIAGE → SHIP`)
+- `/ea next` / `flow audit p0=X p1=Y` / `flow spike <hypothesis> | <winMetric>` / `flow stop`
+- `/ea shadow` / `enforce` / `off` / `on` / `reset` — session-scoped controls
 
 SPIKE is optional. The agent sets up the worktree; `flow next` after SPIKE returns to DESIGN in the next round.
 

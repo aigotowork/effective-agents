@@ -43,6 +43,6 @@ node "$TMP_DIR/installer/install.mjs" "$@"
 
 case " $* " in
   *" --uninstall "*|*" --dry-run "*|*" --help "*|*" -h "*) ;;
-  *) printf "\n  Next: open an OpenCode session and run /effective-agents status\n" ;;
+  *) printf "\n  Next: open an OpenCode session and run /ea\n" ;;
 esac
 printf "  Docs: https://effective-agents.aigotowork.work/docs/\n\n"

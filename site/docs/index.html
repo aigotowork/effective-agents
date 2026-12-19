@@ -98,23 +98,24 @@ curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh -s -- --unin
           <section id="slash" class="doc-section">
             <h2>对话内斜杠命令</h2>
             <p>Profile 与模式控制严格作用于<strong>当前会话</strong>，多会话并发互不串台；Flow 状态持久化于项目目录 <code>.ea/flow.json</code>。</p>
-            <pre class="code-frame">/effective-agents status                  # 查看当前模式、节奏、计数与活跃 Flow
-/effective-agents sprint                  # 单 Agent 10 步高密度冲刺
-/effective-agents team                    # 8 轮主从并发冲刺（子会话自动降级为 standard）
-/effective-agents standard                # 切回默认日常平衡态
+            <pre class="code-frame">/ea                         # 查看当前模式、节奏、计数与活跃 Flow
+/ea help                    # 查看全部 /ea 命令速查
+/ea sprint [任务]           # 单 Agent 10 步冲刺（附任务则切换并立即执行）
+/ea team [任务]             # 8 轮主从并发冲刺（附任务则切换并立即执行）
+/ea standard                # 切回默认日常平衡态
 
-/effective-agents flow &lt;目标&gt;             # 启动软性交付流（Round 1 DESIGN）
-/effective-agents flow next               # 按收敛规则推进下一阶段（或回流）
-/effective-agents flow audit p0=X p1=Y    # 记录本轮盲评 P0/P1 计数
-/effective-agents flow spike &lt;假设&gt;|&lt;指标&gt; # 记录实验，Agent 另建 worktree，默认 6 步
-/effective-agents flow stop               # 关闭当前项目工作流
+/ea flow &lt;目标&gt;             # 启动软性交付流（Round 1 DESIGN）
+/ea next               # 按收敛规则推进下一阶段（或回流）
+/ea audit <p0> <p1>    # 记录本轮盲评 P0/P1 计数
+/ea spike &lt;假设&gt;|&lt;指标&gt; # 记录实验，Agent 另建 worktree，默认 6 步
+/ea flow stop               # 关闭当前项目工作流
 
-/effective-agents shadow | enforce | off  # 仅观测 / 全量治理 / 临时关闭（当前会话）</pre>
+/ea shadow | enforce | off  # 仅观测 / 全量治理 / 临时关闭（当前会话）</pre>
           </section>
 
           <section id="flow-guide" class="doc-section">
             <h2>Flow 交付流与安全红线</h2>
-            <p>工作流为软性阶段提示词机制：阶段切换由用户通过 <code>/effective-agents flow next</code> 显式推进，不对项目文件或测试脚本做硬阻断。</p>
+            <p>工作流为软性阶段提示词机制：阶段切换由用户通过 <code>/ea next</code> 显式推进，不对项目文件或测试脚本做硬阻断。</p>
             <div class="table-shell">
               <table class="data-table">
                 <thead>
@@ -142,7 +143,7 @@ curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh -s -- --unin
                   </tr>
                   <tr>
                     <td class="mono">TRIAGE</td>
-                    <td>用 <code>flow audit</code> 记录 P0/P1，再用 <code>flow next</code> 推进。两项均为零则进入 SHIP，否则回到下一轮 DESIGN。</td>
+                    <td>执行 <code>/ea next</code> 自动读取盲评报告计数（或用 <code>/ea audit 0 0</code> 手动覆盖）并推进。两项均为零则进入 SHIP，否则回到下一轮 DESIGN。</td>
                     <td class="mono">.ea/flow.json</td>
                   </tr>
                   <tr>
@@ -162,7 +163,7 @@ curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh -s -- --unin
 
           <section id="cli" class="doc-section">
             <h2>终端 CLI 工具</h2>
-            <p>安装脚本只安装插件。若终端找不到 <code>effective-agents</code>，请用 <code>npx github:aigotowork/effective-agents status</code>，或在仓库根目录运行 <code>node bin/effective-agents.mjs status</code>。检查项目安装时追加 <code>--project</code>。</p>
+            <p>安装脚本只安装插件。若终端找不到 <code>effective-agents</code>，请用 <code>npx github:aigotowork/ea</code>，或在仓库根目录运行 <code>node bin/effective-agents.mjs status</code>。检查项目安装时追加 <code>--project</code>。</p>
             <pre class="code-frame">effective-agents status           # 查看已安装版本与本地遥测摘要
 effective-agents doctor           # 检查 Node 20+、入口文件、模板与日志权限
 effective-agents observe          # 分析 ~/.local/share/opencode/effective-agents.jsonl

@@ -762,3 +762,76 @@ test("supports SPIKE paradigm experiment bypass with budget pacing", () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test("registers native /ea command via ctx.command.transform, supports inline sprint task and auto-parses audit.md", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ea-cmd-"));
+  try {
+    const registeredCommands = [];
+    const submittedPrompts = [];
+    const hooks = {};
+    const fakeCtx = {
+      location: { directory: tmpDir, workspaceID: "ws-cmd" },
+      options: { projectDir: tmpDir, telemetryLogPath: null },
+      event: { subscribe: () => (async function* () {})() },
+      session: {
+        hook: async (name, fn) => {
+          hooks[name] = fn;
+          return { dispose() {} };
+        },
+        prompt: async (input) => {
+          submittedPrompts.push(input);
+        },
+      },
+      command: {
+        transform: async (cb) => {
+          cb({ add: (def) => registeredCommands.push(def) });
+          return { dispose() {} };
+        },
+      },
+    };
+
+    const cleanup = await plugin.setup(fakeCtx);
+    try {
+      assert.equal(registeredCommands.length, 1);
+      assert.equal(registeredCommands[0].name, "ea");
+
+      // `/ea sprint Fix billing` switches profile and forwards the task in one turn
+      await registeredCommands[0].execute({
+        sessionID: "ses_cmd",
+        prompt: { text: "sprint Fix billing" },
+        delivery: "steer",
+      });
+      assert.equal(submittedPrompts.length, 1);
+      assert.match(submittedPrompts[0].text, /Fix billing/);
+      const ctxAfterSprint = { sessionID: "ses_cmd", system: [], messages: [] };
+      hooks.context(ctxAfterSprint);
+      assert.match(ctxAfterSprint.system[1].text, /Sprint Mode/);
+
+      // `/ea help` returns cheat sheet
+      await registeredCommands[0].execute({
+        sessionID: "ses_cmd",
+        prompt: { text: "help" },
+        delivery: "steer",
+      });
+      assert.match(submittedPrompts[1].text, /\/ea sprint/);
+
+      // Auto-parse Audit Summary from .ea/rounds/r1/audit.md on `/ea next` in TRIAGE
+      await registeredCommands[0].execute({ sessionID: "ses_cmd", prompt: { text: "flow Ship v2" }, delivery: "steer" });
+      await registeredCommands[0].execute({ sessionID: "ses_cmd", prompt: { text: "next" }, delivery: "steer" });
+      await registeredCommands[0].execute({ sessionID: "ses_cmd", prompt: { text: "next" }, delivery: "steer" });
+      await registeredCommands[0].execute({ sessionID: "ses_cmd", prompt: { text: "next" }, delivery: "steer" });
+      fs.writeFileSync(
+        path.join(tmpDir, ".ea", "rounds", "r1", "audit.md"),
+        "Audit Summary: P0=0, P1=0, P2=2\n\nAll core checks passed.\n",
+        "utf8",
+      );
+      await registeredCommands[0].execute({ sessionID: "ses_cmd", prompt: { text: "next" }, delivery: "steer" });
+      assert.match(submittedPrompts[submittedPrompts.length - 1].text, /SHIP/);
+      assert.match(submittedPrompts[submittedPrompts.length - 1].text, /已自动读取盲评报告计数/);
+    } finally {
+      await cleanup();
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

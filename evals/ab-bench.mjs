@@ -199,6 +199,7 @@ function parseArgs(argv) {
     arms: ["control", "baseline-only", "runtime-only", "full"],
     model: null,
     timeout: 180_000,
+    keepFailed: false,
   };
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
@@ -206,6 +207,7 @@ function parseArgs(argv) {
     else if (a === "--arms" && argv[i + 1]) opts.arms = argv[++i].split(",").filter(Boolean);
     else if (a === "--model" && argv[i + 1]) opts.model = argv[++i];
     else if (a === "--timeout" && argv[i + 1]) opts.timeout = Number(argv[++i]) || 180_000;
+    else if (a === "--keep-failed") opts.keepFailed = true;
   }
   return opts;
 }
@@ -307,17 +309,25 @@ function runCase(taskId, arm, opts) {
     maxBuffer: 32 * 1024 * 1024,
   });
   const durationSec = +((Date.now() - started) / 1000).toFixed(1);
+  const timedOut = res.error?.code === "ETIMEDOUT";
   const events = parseJsonLines(res.stdout || "");
   const metrics = summarizeRun(events, telemetryPath);
-  const pass = task.verify(dir);
+  const pass = !timedOut && task.verify(dir);
+  const stderrTail = (res.stderr || "").trim().split(/\r?\n/).slice(-3).join(" | ");
+  const keptDir = !pass && opts.keepFailed ? dir : null;
 
-  fs.rmSync(dir, { recursive: true, force: true });
+  if (!keptDir) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
   return {
     task: `${taskId}:${task.name}`,
     arm,
     pass,
+    status: timedOut ? "TIMEOUT" : res.status === 0 ? "OK" : `EXIT(${res.status ?? res.signal ?? "err"})`,
     durationSec,
     ...metrics,
+    ...(stderrTail && !pass ? { stderrTail: stderrTail.slice(0, 120) } : {}),
+    ...(keptDir ? { keptDir } : {}),
   };
 }
 
