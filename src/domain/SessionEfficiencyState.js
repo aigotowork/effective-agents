@@ -37,6 +37,8 @@ export class SessionEfficiencyState {
     this.modeOverride = null;
     /** @type {"standard" | "sprint" | "sprint-team" | null} */
     this.profileOverride = null;
+    /** @type {"standard" | "sprint" | null} */
+    this.inheritedProfile = null;
     /** @type {StepMetrics[]} */
     this.recentSteps = [];
     this.previousTotalInputTokens = null;
@@ -221,7 +223,6 @@ export class SessionEfficiencyState {
    * @returns {{ level: number, budgetSteps: number, remainingSteps: number, signal: string } | null}
    */
   #evaluateSprintPacing(profile, policy, evaluation, flowPhase = null, spikeBudgetSteps = null) {
-    if (this.isSubagent) return null;
     const isSpike = flowPhase === FLOW_PHASES.SPIKE;
     if (!isSpike && profile !== PROFILES.SPRINT && profile !== PROFILES.SPRINT_TEAM) return null;
 
@@ -243,7 +244,7 @@ export class SessionEfficiencyState {
     }
 
     const midpoint = Math.ceil(budgetSteps / 2);
-    if (this.turnStepCount >= midpoint && !this.turnHasWriteOrDispatch && !evaluation.batched) {
+    if (!isSpike && !this.isSubagent && this.turnStepCount >= midpoint && !this.turnHasWriteOrDispatch && !evaluation.batched) {
       return {
         level: INTERVENTION_LEVELS.BATCH_REPLAN,
         budgetSteps,

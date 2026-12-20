@@ -1,15 +1,10 @@
 # Flow Phase 3/4: BLIND_AUDIT (Round {{round}})
 
-Current workflow phase: **BLIND_AUDIT**{{goalSuffix}}. Eliminate builder bias by auditing through information-isolated fresh perspectives.
+Current workflow phase: **BLIND_AUDIT**{{goalSuffix}}. Independently assess the value and quality of the delivered product as a whole. Look beyond assumptions shared by the requirements, design and existing tests. Weigh findings by their actual impact on users and the system.
 
-1. **Strict Blind-Isolation Rule**:
-   - **If dispatching blind-audit `subagent` workers → Then NEVER reveal internal source structure, rationale, or known caveats, and instruct them not to read internal source code first — use only the live entrypoint (URL/CLI/API) and public docs.**
-2. **Dual-Perspective Audit** (dispatch 1-2 fresh `subagent` auditors in parallel as applicable):
-   - **Human User Perspective**: complete core journeys from scratch; evaluate flow gaps, state feedback, error clarity, and UI/UX craft (capture and visually inspect screenshots for UI surfaces; reject verbose copy, generic cards, and missing states).
-   - **Collaborating Agent Perspective**: act as a brand-new external agent using only public docs and interfaces; log every ambiguity, guess, or failure.
-3. **Graded Report**: write findings with reproduction evidence to `{{auditReportPath}}`:
-   - **P0 (Blocker)**: broken core flow, crash, data corruption, severe contract/security break.
-   - **P1 (Major Defect)**: clear flow gap, rough UX/visuals, doc-vs-behavior mismatch, external agent cannot succeed without guessing.
-   - **P2 (Polish)**: non-blocking refinements.
-4. Include a top-line machine-readable summary: `Audit Summary: P0=<n>, P1=<n>, P2=<n>`.
-5. **Phase Transition (mode={{gateMode}})**: {{transitionInstruction}}
+- **Product quality**: aim for an exceptionally intuitive experience grounded in users’ real goals and full context of use. For people, understand which functional and nonfunctional needs matter most throughout the journey, and how information density, information hierarchy and interaction hierarchy serve them. For agents, value clear paths to discovering capabilities, understandable processing logic and helpful guidance.
+- **Technical quality**: design and judge functionality in the context of the whole system and its evolution. Architectural elegance comes from a domain model that expresses the problem clearly and allows capabilities to be reused and extended naturally. Object definitions clarify responsibilities; interface contracts define collaboration. A single source of truth gives each fact and rule an authoritative home, while data-driven design keeps behavior consistent as needs change. Balance simplicity today with adaptability tomorrow.
+
+Keep experience reviews blind: do not disclose source or design rationale to blind reviewers. The lead or a separate reviewer assesses technical quality from implementation evidence. Choose methods suited to the context, batch verification requests and consolidate evidence and impact. Record findings in `{{auditReportPath}}` if useful.
+
+{{transitionInstruction}}

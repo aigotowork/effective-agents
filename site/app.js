@@ -164,11 +164,11 @@
     },
     team: {
       toolsMetric: "Lead <em>8 轮</em>",
-      stepsMetric: "Child <em>auto-std</em>",
-      meta: "CMD: /ea-team<br/>SYSTEM: baseline.md (static)<br/>TAIL: &lt;ea-profile name='sprint-team'&gt;<br/>SUBAGENT: auto-downgraded",
+      stepsMetric: "Child <em>sprint</em>",
+      meta: "CMD: /ea-team<br/>SYSTEM: baseline.md (static)<br/>TAIL: &lt;ea-profile name='sprint-team'&gt;<br/>SUBAGENT: scoped sprint",
       kvLabel: "Friendly (Lead / Child Split)",
-      reminderTitle: "防递归拆分保护 · Subagent 自动降级",
-      reminderBody: "主会话锁契约并按互斥目录并发派发 subagent；子会话自动降级为 standard 专注施工。",
+      reminderTitle: "主控分工 · 子 Agent 独立冲刺",
+      reminderBody: "主会话锁契约并按互斥目录并发派发 subagent；子会话在分配范围内冲刺并回报。",
       groups: [
         {
           ts: "TURN 1-4",
@@ -186,9 +186,9 @@
           tone: "emerald",
           collapsed: false,
           items: [
-            "subagent(api/) → standard profile",
-            "subagent(ui/) → standard profile",
-            "subagent(tests/) → standard profile",
+            "subagent(api/) → scoped sprint",
+            "subagent(ui/) → scoped sprint",
+            "subagent(tests/) → scoped sprint",
             "lead shell(verify-all.mjs) → PASS",
           ],
         },
@@ -197,28 +197,28 @@
     flow: {
       toolsMetric: "5 阶段 <em>+ SPIKE</em>",
       stepsMetric: "<em>上下文隔离</em>",
-      meta: "CMD: /ea-flow &lt;目标&gt;<br/>STATE: .ea/flow.json (persisted)<br/>SKILLS: project-local only",
+      meta: "CMD: /ea-flow &lt;目标&gt;<br/>STATE: session-local<br/>SKILLS: project-local only",
       kvLabel: "Friendly (Phase-Scoped)",
       reminderTitle: "红线约束 · 本地技能 & 盲评隔离",
       reminderBody: "外部技能仅限装当前项目本地（严禁全局）；Flow 指令不注入子会话以减少盲评上下文污染。",
       groups: [
         {
           ts: "DESIGN → BUILD",
-          title: "Freeze .ea/spec.md & build in parallel",
+          title: "Freeze spec.md & build in parallel",
           tone: "ochre",
           collapsed: false,
           items: [
-            "write .ea/decisions.md + .ea/spec.md",
+            "write decisions.md + spec.md",
             "parallel build + unified verification script",
           ],
         },
         {
           ts: "AUDIT → TRIAGE",
-          title: "Blind audit → P0/P1 gate or SPIKE",
+          title: "Blind audit → root causes or SPIKE",
           tone: "emerald",
           collapsed: false,
           items: [
-            "clean subagent (no Flow prompt) → .ea/rounds/r1/audit.md",
+            "clean subagent (no Flow prompt) → rounds/r1/audit.md",
             "ea_flow_advance → TRIAGE",
             "/ea-audit 0 0",
             "/ea-next → SHIP",
@@ -240,7 +240,7 @@
       standard: ["历史 tools/step", "T1+T4 · 步数"],
       sprint: ["单 Agent 预算", "节奏提醒"],
       team: ["主 Agent 预算", "子 Agent 模式"],
-      flow: ["项目交付流", "盲评范围"],
+      flow: ["会话交付流", "盲评范围"],
     };
     document.querySelectorAll(".m-label").forEach((label, i) => {
       label.textContent = labels[modeKey][i];
@@ -346,7 +346,7 @@
       ],
       after: [
         ["01", "4 步内交替失败 >=2 次 → 命中 retry-loop (L2)", "L2 breaker", "warn"],
-        ["02", "尾部追加 &lt;system-reminder&gt;（不污染持久化历史）", "messages-tail", "good"],
+        ["02", "尾部追加 &lt;system-reminder&gt;（阶段指引只追加一次）", "messages-tail", "good"],
         ["03", "退一步审视领域模型，并行重写契约与实现", "root-cause", "good"],
         ["04", "单次验证脚本收集全量结果并通过", "PASS", "good"],
       ],
@@ -439,19 +439,19 @@
   const FLOW_PHASES = {
     design: {
       title: "DESIGN · 溯源决策与契约冻结",
-      desc: "从用户场景与契约出发完成自主决策，按需引入外部技能，落盘可编译契约与互斥模块表。",
+      desc: "从用户的完整场景和系统的长期演进判断什么值得做，在产品体验、架构优雅性和能力复用之间做取舍。",
       rules: [
-        "3 层溯源自主决策记入 .ea/decisions.md，仅不可逆单向门停下请用户拍板。",
+        "3 层溯源自主决策记入 decisions.md，仅不可逆单向门停下请用户拍板。",
         "硬红线：引入外部技能（如 npx skills）仅限安装到当前项目本地（如 .opencode/skills/），严禁全局安装。",
-        "冻结 .ea/spec.md、可编译契约与互斥写目录拆分，为 BUILD 并发施工铺路。",
+        "冻结 spec.md、可编译契约与互斥写目录拆分，为 BUILD 并发施工铺路。",
       ],
-      code: `# 启动交付流（持久化至 .ea/flow.json）
+      code: `# 启动交付流（仅当前会话）
 /ea-flow 构建发票对账工作台
 
 # 产物约定
-.ea/decisions.md   # 决策与取舍记录
-.ea/spec.md        # 验收标准与互斥模块表
-# 设计完成由用户显式推进：
+decisions.md   # 决策与取舍记录
+spec.md        # 验收标准与互斥模块表
+# 手动模式下推进：
 /ea-next`,
     },
     build: {
@@ -459,7 +459,7 @@
       desc: "可与 /ea-sprint 或 /ea-team 叠加，按契约并行实现并统一验证。",
       rules: [
         "严格遵守 DESIGN 冻结的契约与互斥目录边界，不中途反复碎测。",
-        "多模块场景叠加 /ea-team 并发派发 subagent（子会话自动降级为 standard）。",
+        "多模块场景叠加 /ea-team 并发派发 subagent（子会话独立冲刺）。",
         "复杂项目用落盘验证脚本统一收集类型、单测与集成结果，一次性根因修复。",
       ],
       code: `# 可选叠加并发冲刺 Profile
@@ -470,11 +470,11 @@
     },
     "blind-audit": {
       title: "BLIND_AUDIT · 禁源码视角独立盲评",
-      desc: "派发干净子 Agent 从人类用户与协作 Agent 双视角实测产出，按 P0/P1/P2 分级落盘。",
+      desc: "从用户体验和技术质量独立判断交付价值，发现需求、设计和测试都可能遗漏的场景。",
       rules: [
         "硬红线：派盲评子 Agent 时不透露内部源码、实现理由与历史讨论。",
         "插件自动不向子会话注入 Flow 指令，配合提示词约束减少上下文泄露（非底层沙箱）。",
-        "盲评结论写入 .ea/rounds/r{n}/audit.md，给出可复现步骤与 P0/P1/P2 计数。",
+        "给出可复现步骤和影响；按需写入 rounds/r{n}/audit.md。",
       ],
       code: `# 主控记录盲评计数并自动进入 TRIAGE
 # 如需手动更正计数：
@@ -488,7 +488,7 @@
         "存在常规 P0/P1 → 执行 /ea-next 自动递增轮次，回流下一轮 DESIGN。",
         "遇到结构性天花板 → 启动独立 git worktree 的 SPIKE 范式实验。",
       ],
-      code: `# 记录盲评计数后由规则决定去向
+      code: `# 可选：手动记录计数并推进
 /ea-audit 0 0
 /ea-next   # → SHIP
 
@@ -501,11 +501,11 @@
       rules: [
         "硬红线：必须在独立 git worktree 与实验分支开展，不污染主工作区。",
         "预设量化胜出指标与默认 6 步预算（配套 sprint-pacing 追踪）。",
-        "结论写入 .ea/spikes/s{n}.md，结束后执行 /ea-next 回到下一轮 DESIGN。",
+        "结论写入 spikes/s{n}.md，结束后可回到下一轮 DESIGN。",
       ],
       code: `/ea-spike 替换为增量索引 | 查询 < 20ms
-# 报告路径：.ea/spikes/s1.md
-# 预算：6 步（第 3 步无写入提醒，第 6 步提醒收口）
+# 报告路径：spikes/s1.md
+# 预算：6 步（第 6 步提醒收口）
 /ea-next`,
     },
     ship: {
@@ -553,7 +553,7 @@
       ],
       snippet: `<system-reminder source="effective-agents" pattern="serial-exploration" level="1">
 检测到连续串行只读探查。请在同一回合内并行读取剩余关联目录、入口与类型契约，
-合并探查批次后直接进入设计或实现。
+按新发现成批补查，证据充分后完成当前任务，不必转入实现。
 </system-reminder>`,
     },
     patch: {
@@ -588,15 +588,15 @@
         ["注入位置", "event.messages[tail]"],
       ],
       snippet: `<system-reminder source="effective-agents" pattern="stalled-drift" level="2">
-连续 4+ 步未产生有效写入。请立即收敛当前探索，明确下一步可落盘的契约或代码变更，
-如存在阻塞请直接向用户说明。
+连续多步低效。请围绕未解决问题并行补证或批量验证，证据充分就给结论。
+无需为了证明进展而写代码。
 </system-reminder>`,
     },
     pacing: {
       kvs: [
-        ["触发条件", "sprint(10 步) / sprint-team(8 轮) / SPIKE(6 步) 过半仍无写入，或触达预算未收口"],
+        ["触发条件", "冲刺过半仍无写入，或触达预算未收口。SPIKE 只提醒总预算"],
         ["级别与冷却", "Level 1（过半预警）→ Level 2（触达预算提醒收口）"],
-        ["子会话策略", "sprint-team 子会话自动降级为 standard，不重复计数"],
+        ["子会话策略", "sprint-team 子会话独立计算冲刺预算，不递归分派"],
         ["注入位置", "event.messages[tail]"],
       ],
       snippet: `<system-reminder source="effective-agents" pattern="sprint-pacing" level="1">

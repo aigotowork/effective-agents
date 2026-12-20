@@ -6,7 +6,7 @@
     <title>Effective Agents — OpenCode V2 并行批处理引擎与运行时守卫</title>
     <meta
       name="description"
-      content="零依赖 OpenCode V2 插件：通过三层正交架构（Profile × Flow × Runtime Guard）将碎片化微步压缩为高密度并行批次，保持 KV Cache 友好且不污染持久化历史。"
+      content="零依赖 OpenCode V2 插件：通过三层正交架构（Profile × Flow × Runtime Guard）将碎片化微步压缩为高密度并行批次，保持 KV Cache 友好且阶段指引只追加一次。"
     />
     <link rel="canonical" href="https://effective-agents.aigotowork.work/" />
     <link rel="icon" type="image/svg+xml" href="brand/mark.svg" />
@@ -74,7 +74,7 @@
                 一次<span class="accent">梭织</span>，并行交付
               </h1>
               <p class="hero-lead" style="margin-top:16px;">
-                Effective Agents v1.1.0 专为 OpenCode V2 打造。让 Agent 先理清文件依赖，再并行读取、成批修改、集中验证。遇到反复报错，运行时守卫会提醒它停下来查找根因。
+                Effective Agents v1.2.0 专为 OpenCode V2 打造。让 Agent 先理清文件依赖，再并行读取、成批修改、集中验证。遇到反复报错，运行时守卫会提醒它停下来查找根因。
               </p>
             </div>
 
@@ -193,7 +193,7 @@
           </div>
           <div class="loom-track">
             <span>LAYER 02</span>
-            <div class="loom-bar is-ochre"><span>Flow + SPIKE · DESIGN → BUILD → BLIND_AUDIT → TRIAGE → SHIP</span><span>.ea/flow.json</span></div>
+            <div class="loom-bar is-ochre"><span>Flow + SPIKE · DESIGN → BUILD → BLIND_AUDIT → TRIAGE → SHIP</span><span>session-local</span></div>
           </div>
           <div class="loom-track">
             <span>LAYER 03</span>
@@ -210,7 +210,7 @@
               <h2 class="section-title">三层架构，各管一件事</h2>
             </div>
             <p class="section-desc">
-              Profile 控制会话节奏，Flow 记录项目阶段，守卫在低效行为反复出现时提醒 Agent。
+              Profile 控制会话节奏，Flow 记录会话阶段，守卫在低效行为反复出现时提醒 Agent。
             </p>
           </div>
 
@@ -222,7 +222,7 @@
               </div>
               <div class="layer-body">
                 <p>
-                  控制单阶段内如何发力：日常默认 <code>standard</code>（合并优先，2~3 轮收口）；中小型 0→1 用 <code>sprint</code>（单 Agent 高密度冲刺，10 步上限）；多模块工程用 <code>sprint-team</code>（主从并发，8 轮上限 + 互斥目录 <code>subagent</code>）。模型提示词默认英文（更高遵循度、更省 token），用户回执保持中文。
+                  控制单阶段内如何发力：日常默认 <code>standard</code>（合并优先，2~3 轮收口）；中小型 0→1 用 <code>sprint</code>（单 Agent 高密度冲刺，10 步上限）；多模块工程用 <code>sprint-team</code>（主控 8 轮，子 Agent 在互斥范围内冲刺）。模型提示词默认英文（更高遵循度、更省 token），用户回执保持中文。
                 </p>
                 <div class="layer-specs">
                   <span class="spec-pill">/ea-standard</span>
@@ -234,18 +234,18 @@
               </div>
               <div class="layer-boundary">
                 <strong>作用域与隔离</strong>
-                仅对当前会话生效，以出站 <code>messages[tail]</code> 注入，不污染静态 System Prompt；<code>sprint-team</code> 派发出的子 Agent 自动降级为 <code>standard</code>。
+                仅对当前会话生效，以出站 <code>messages[tail]</code> 注入，不污染静态 System Prompt；<code>sprint-team</code> 派发出的直属子 Agent 使用 <code>sprint</code> 完成分工，不递归派发。
               </div>
             </article>
 
             <article class="layer-row is-ochre">
               <div class="layer-slab">
                 <div class="layer-tag">02 · 软性交付流</div>
-                <span class="layer-sub mono">Flow + SPIKE（项目级可选）</span>
+                <span class="layer-sub mono">Flow + SPIKE（会话级可选）</span>
               </div>
               <div class="layer-body">
                 <p>
-                  用 <code>/ea-flow</code> 启动设计。确认契约后，主控 Agent 连续完成构建、独立盲评和问题归因，再由你决定交付、返工或开启实验。阶段指令只发给绑定的主会话。
+                  用 <code>/ea-flow &lt;目标&gt;</code> 聚焦当前任务。Agent 自主推进，在关键取舍时询问你。每个会话独立运行，阶段指引只在切换时写入一次。
                 </p>
                 <div class="layer-specs">
                   <span class="spec-pill">/ea-flow &lt;目标&gt;</span>
@@ -321,7 +321,7 @@
 
               <div class="compare-col">
                 <div class="compare-col-head">
-                  <span>开启 Effective Agents v1.1.0</span>
+                  <span>开启 Effective Agents v1.2.0</span>
                   <span id="after-badge" class="col-badge is-good">批量处理</span>
                 </div>
                 <div id="after-steps" class="trace-list"></div>
@@ -343,7 +343,7 @@
               <h2 class="section-title">从设计到交付，五个阶段</h2>
             </div>
             <p class="section-desc">
-              选择阶段查看默认流程。用 <code>--auto</code> 自动推进，或用 <code>--manual</code> 逐步确认。换会话时用 <code>/ea-flow attach</code> 接管。
+              默认由 Agent 自主推进。用 <code>--manual</code> 逐步确认，或随时用 <code>/ea-flow stop</code> 停止当前会话的工作流。
             </p>
           </div>
 
@@ -524,7 +524,7 @@
 
     <footer class="site-footer">
       <div class="container footer-inner">
-        <span>Effective Agents v1.1.0 · Zero-Dependency OpenCode V2 Plugin · MIT © 2026 aigotowork</span>
+        <span>Effective Agents v1.2.0 · Zero-Dependency OpenCode V2 Plugin · MIT © 2026 aigotowork</span>
         <div class="footer-links">
           <a href="docs/">使用文档</a>
           <a href="brand/">品牌规范</a>

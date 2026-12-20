@@ -20,11 +20,11 @@ Success on the website means a developer immediately grasps the three-layer orth
 
 ## Positioning
 
-- **Three strictly orthogonal layers with zero overlap**:
-  1. **Execution Profiles** (`standard` / `sprint` 10-step / `sprint-team` 8-turn concurrent with automatic subagent downgrade to `standard`).
-  2. **Soft Delivery Flow** (`DESIGN → BUILD → BLIND_AUDIT → TRIAGE → SHIP`) persisted in `.ea/flow.json`, user-advanced via `/ea next`, with prompt-level subagent isolation for blind audits and isolated `git worktree` paradigm spikes (6-step budget).
+- **Three complementary layers**:
+  1. **Execution Profiles** (`standard` / `sprint` 10-step / `sprint-team` 8-turn concurrent with scoped `sprint` workers).
+  2. **Soft Delivery Flow** (`DESIGN → BUILD → BLIND_AUDIT → TRIAGE → SHIP`) persisted per session, agent-driven by default, with prompt-level subagent isolation for blind audits and isolated `git worktree` paradigm spikes (6-step budget).
   3. **Runtime Anti-Pattern Guard** classifying `serial-exploration`, `micro-patching`, `retry-loop`, `stalled-drift`, and `sprint-pacing`, appending concise 80–150 token `<system-reminder>` directives to `event.messages` tail only.
-- **KV-Cache-friendly & history-clean**: Static baseline, active profile, and active Flow phase stay pinned in `event.system`; dynamic tail reminders never mutate `event.system` or persisted chat history.
+- **Trust the agent. Optimize execution.** Keep only the static baseline in `event.system` by default. Append phase guidance once per transition to session history. Temporary reminders stay out of history. Measure cache reuse instead of assuming it.
 - **Project-local discipline**: Never enforces project-specific build/test commands; external skills discovered in `DESIGN` are restricted to project-local installation (e.g. `.opencode/skills/`), never global.
 
 ## Operating Context

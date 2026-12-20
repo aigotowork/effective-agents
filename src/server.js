@@ -12,11 +12,8 @@ import {
   parseCommandWithTargets,
 } from "./runtime/SubagentRegistry.js";
 
-const ACTIVE_LOCATIONS_KEY = Symbol.for("effective-agents.opencode.activeLocations");
-const activeLocations =
-  globalThis[ACTIVE_LOCATIONS_KEY] instanceof Set
-    ? globalThis[ACTIVE_LOCATIONS_KEY]
-    : (globalThis[ACTIVE_LOCATIONS_KEY] = new Set());
+// Reloads can overlap. Each host context owns an independent command registry.
+const activeContexts = new WeakSet();
 
 const SUBSCRIBED_EVENTS = [
   "session.created",
@@ -28,12 +25,6 @@ const SUBSCRIBED_EVENTS = [
   "session.tool.success",
   "session.tool.failed",
 ];
-
-function getLocationKey(ctx) {
-  const loc = ctx?.location;
-  if (!loc || typeof loc.directory !== "string") return "default";
-  return `${loc.directory}\0${loc.workspaceID || ""}`;
-}
 
 /**
  * OpenCode's shared server broadcasts events from all loaded locations to every
@@ -63,18 +54,7 @@ function matchesLocation(event, pluginLocation) {
 export default {
   id: PLUGIN_ID,
   async setup(ctx) {
-    const key = getLocationKey(ctx);
-    if (activeLocations.has(key)) {
-      return () => {};
-    }
-    activeLocations.add(key);
-
-    let released = false;
-    const release = () => {
-      if (released) return;
-      released = true;
-      activeLocations.delete(key);
-    };
+    if (activeContexts.has(ctx)) return () => {};
 
     const rawOptions = ctx?.options && typeof ctx.options === "object" ? ctx.options : {};
     const runtimeOptions = {
@@ -87,7 +67,9 @@ export default {
     /** @type {Array<{ dispose?: () => Promise<void> | void }>} */
     const registrations = [];
 
+    activeContexts.add(ctx);
     const cleanup = async () => {
+      if (abortController.signal.aborted) return;
       abortController.abort();
       for (const reg of registrations) {
         try {
@@ -97,7 +79,7 @@ export default {
         }
       }
       registrations.length = 0;
-      release();
+      activeContexts.delete(ctx);
     };
 
     try {
@@ -137,17 +119,38 @@ export default {
       });
       if (contextReg) registrations.push(contextReg);
 
+      // After reload, session.created may have been missed. Resolve only on control paths.
+      const identifyLead = async (sessionID) => {
+        if (!sessionID || coordinator.registry.getSession(sessionID) || !ctx.session.get) return;
+        const result = await ctx.session.get({ sessionID });
+        const parentID = (result?.data || result)?.parentID;
+        if (parentID) coordinator.getOrCreateSession(sessionID, { isSubagent: true, parentID });
+      };
       const promptReg = await ctx.session.hook("prompt", (event) => {
+        if (/^\s*\/(?:ea|effective-agents)[ -](?:flow|next|audit|spike)\b/i.test(event.prompt?.text)) {
+          return identifyLead(event.sessionID).then(() => { coordinator.handlePromptHook(event); });
+        }
         coordinator.handlePromptHook(event);
       });
       if (promptReg) registrations.push(promptReg);
+
+      // Progress must never start another model turn or prevent a phase handoff.
+      const notifyFlow = async (sessionID, text, action, delivery = "steer") => {
+        if (!text || !ctx.session.synthetic) return;
+        try {
+          await ctx.session.synthetic({ sessionID, text, description: text, delivery, resume: false,
+            metadata: { source: PLUGIN_ID, action } });
+        } catch {
+          // The phase has already changed; retain the original prompt/tool result.
+        }
+      };
 
       if (ctx.tool && typeof ctx.tool.transform === "function") {
         const toolReg = await ctx.tool.transform((editor) => {
           editor.add({
             name: "ea_flow_advance",
             description:
-              "Internal phase transition helper. ONLY call when the current conversation contains an explicit <ea-flow> directive instructing you to invoke it; otherwise ignore this tool completely.",
+              "Use only when explicitly requested by the current session directive.",
             input: {
               type: "object",
               properties: {
@@ -176,6 +179,7 @@ export default {
             options: { codemode: false },
             execute: async (input, context) => {
               const sessionID = context?.sessionID || null;
+              await identifyLead(sessionID);
               const res = coordinator.executeFlowAdvanceTool(sessionID, input || {});
               if (sessionID && res.persistPrune && ctx?.storage) {
                 try {
@@ -186,6 +190,7 @@ export default {
                   // Best-effort persistence
                 }
               }
+              await notifyFlow(sessionID, res.receipt, "flow-progress");
               return { content: res.text };
             },
           });
@@ -380,7 +385,7 @@ export default {
             for (let i = 0; i < resolved.targets.length; i += 1) {
               const target = resolved.targets[i];
               const targetRes = coordinator.executeCommand(target.sessionID, targetArgs, {
-                sessionContext: contexts[i],
+                sessionContext: contexts[i], targeted: true,
               });
               await persistPruneState(target.sessionID, targetRes.persistPrune);
               if (targetRes.dispatch === "prompt") {
@@ -407,6 +412,7 @@ export default {
             return;
           }
 
+          if (/^(flow|next|audit|spike)$/.test(parsed.subcommand)) await identifyLead(sessionID);
           const sessionContext = /^prune(?:\s|$)/i.test(rawArgs) ? await fetchSessionContext(sessionID) : null;
           const res = coordinator.executeCommand(sessionID, rawArgs, { sessionContext });
           if (res.action === "dashboard") {
@@ -439,6 +445,7 @@ export default {
           }
           await persistPruneState(sessionID, res.persistPrune);
           if (res.dispatch === "prompt") {
+            if (res.action.startsWith("flow-")) await notifyFlow(sessionID, res.summary, res.action, delivery);
             await ctx.session.prompt({
               ...prompt,
               sessionID,
@@ -490,7 +497,7 @@ export default {
           {
             name: `${baseName}-flow`,
             sub: "flow",
-            description: "启动交付流并立即执行 DESIGN [--auto|--manual] [<目标> | mode | attach | status | stop]",
+            description: "启动交付流并立即执行 DESIGN [--manual|--gates] [<目标> | mode | status | stop]",
           },
           {
             name: `${baseName}-next`,

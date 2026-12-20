@@ -8,7 +8,6 @@ import {
   EfficiencyCoordinator,
   FLOW_GATE_MODES,
   FLOW_PHASES,
-  FlowState,
   INJECTION_TARGETS,
   PLUGIN_ID,
   PROFILES,
@@ -587,7 +586,7 @@ test("resets stale pending intervention on new user turn and scopes slash contro
   assert.match(injectedB, /pattern="serial-exploration"/);
 });
 
-test("supports sprint and sprint-team profiles with turn-budget pacing and subagent downgrade", () => {
+test("supports sprint and sprint-team profiles with turn-budget pacing and scoped workers", () => {
   const defaultCoord = new EfficiencyCoordinator();
   assert.equal(defaultCoord.config.sprintBudgetSteps, 10);
   assert.equal(defaultCoord.config.sprintTeamBudgetSteps, 8);
@@ -633,7 +632,7 @@ test("supports sprint and sprint-team profiles with turn-budget pacing and subag
   assert.match(pacingL2, /level="2"/);
   assert.match(pacingL2, /5\/5/);
 
-  // sprint-team profile on parent session vs auto-downgrade on child subagent session
+  // Team coordination belongs to the parent; workers get a scoped sprint.
   const teamCoord = new EfficiencyCoordinator({ enableBaseline: true, profile: PROFILES.SPRINT_TEAM });
   teamCoord.handleEvent({ type: "session.created", data: { sessionID: "ses_lead" } });
   teamCoord.handleEvent({ type: "session.created", data: { sessionID: "ses_worker", parentID: "ses_lead" } });
@@ -647,105 +646,167 @@ test("supports sprint and sprint-team profiles with turn-budget pacing and subag
   const workerCtx = { sessionID: "ses_worker", system: [], messages: [] };
   teamCoord.handleContextHook(workerCtx);
   assert.equal(workerCtx.system.length, 1);
-  assert.equal(workerCtx.messages.length, 0);
+  assert.match(workerCtx.messages[0].content[0].text, /name="sprint"/);
+  assert.doesNotMatch(workerCtx.messages[0].content[0].text, /Sprint Team Mode|ea-flow/);
   assert.match(workerCtx.system[0].text, /Effective Execution Baseline/);
 });
 
-test("manages 4+1 soft delivery workflow (DESIGN->BUILD->BLIND_AUDIT->TRIAGE->reloop/SHIP) with disk persistence and subagent isolation", () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ea-flow-"));
-  try {
-    const coordinator = new EfficiencyCoordinator({ enableBaseline: true, projectDir: tmpDir });
-    coordinator.handleEvent({ type: "session.created", data: { sessionID: "ses_lead" } });
-    coordinator.handleEvent({ type: "session.created", data: { sessionID: "ses_auditor", parentID: "ses_lead" } });
-
-    // Start flow directly with `/effective-agents flow <goal>` -> DESIGN Round 1
-    const startRes = coordinator.handlePromptHook({
-      sessionID: "ses_lead",
-      prompt: { text: "/effective-agents flow Build invoice API" },
-    });
-    assert.equal(startRes.action, "flow-start");
-    assert.ok(fs.existsSync(path.join(tmpDir, ".ea", "flow.json")));
-
-    const designCtx = { sessionID: "ses_lead", system: [], messages: [] };
-    coordinator.handleContextHook(designCtx);
-    assert.equal(designCtx.system.length, 1);
-    assert.equal(designCtx.messages.length, 1);
-    assert.match(designCtx.messages[0].content[0].text, /Flow Phase 1\/4: DESIGN/);
-    assert.match(designCtx.messages[0].content[0].text, /Build invoice API/);
-    assert.match(designCtx.messages[0].content[0].text, /NEVER install globally/i);
-
-    // Subagent must NOT receive lead flow prompt (preserves blind-audit isolation)
-    const auditorCtx = { sessionID: "ses_auditor", system: [], messages: [] };
-    coordinator.handleContextHook(auditorCtx);
-    assert.equal(auditorCtx.system.length, 1);
-    assert.equal(auditorCtx.messages.length, 0);
-    assert.match(auditorCtx.system[0].text, /Effective Execution Baseline/);
-
-    // Advance DESIGN -> BUILD -> BLIND_AUDIT -> TRIAGE
-    assert.equal(coordinator.handlePromptHook({ sessionID: "ses_lead", prompt: { text: "/effective-agents flow next" } }).action, "flow-next");
-    assert.equal(coordinator.flow.phase, FLOW_PHASES.BUILD);
-    assert.equal(coordinator.handlePromptHook({ sessionID: "ses_lead", prompt: { text: "/effective-agents flow next" } }).action, "flow-next");
-    assert.equal(coordinator.flow.phase, FLOW_PHASES.BLIND_AUDIT);
-
-    const auditCtx = { sessionID: "ses_lead", system: [], messages: [] };
-    coordinator.handleContextHook(auditCtx);
-    assert.match(auditCtx.messages[0].content[0].text, /BLIND_AUDIT/);
-    assert.match(auditCtx.messages[0].content[0].text, /\.ea\/rounds\/r1\/audit\.md/);
-
-    assert.equal(coordinator.handlePromptHook({ sessionID: "ses_lead", prompt: { text: "/effective-agents flow next" } }).action, "flow-next");
-    assert.equal(coordinator.flow.phase, FLOW_PHASES.TRIAGE);
-
-    // TRIAGE blocks next until audit counts are recorded
-    const blocked = coordinator.handlePromptHook({ sessionID: "ses_lead", prompt: { text: "/effective-agents flow next" } });
-    assert.equal(blocked.action, "flow-next-blocked");
-    assert.equal(coordinator.flow.phase, FLOW_PHASES.TRIAGE);
-
-    // Record blocking P0=1 -> flow next reloops to DESIGN Round 2
-    assert.equal(coordinator.handlePromptHook({ sessionID: "ses_lead", prompt: { text: "/effective-agents flow audit p0=1 p1=0 p2=2" } }).action, "flow-audit");
-    assert.equal(coordinator.handlePromptHook({ sessionID: "ses_lead", prompt: { text: "/effective-agents flow next" } }).action, "flow-next");
-    assert.equal(coordinator.flow.phase, FLOW_PHASES.DESIGN);
-    assert.equal(coordinator.flow.round, 2);
-
-    // Legacy active flow.json without ownerSessionID must NEVER leak into unrelated sessions
-    const flowPath = path.join(tmpDir, ".ea", "flow.json");
-    const legacyPayload = JSON.parse(fs.readFileSync(flowPath, "utf8"));
-    delete legacyPayload.ownerSessionID;
-    fs.writeFileSync(flowPath, JSON.stringify(legacyPayload, null, 2), "utf8");
-    const legacyUnboundCtx = { sessionID: "ses_fresh_unrelated", system: [], messages: [] };
-    coordinator.handleContextHook(legacyUnboundCtx);
-    assert.equal(legacyUnboundCtx.messages.length, 0);
-
-    // Reload from disk into a fresh FlowState / English coordinator
-    const reloaded = new FlowState(tmpDir);
-    assert.equal(reloaded.active, true);
-    assert.equal(reloaded.round, 2);
-    assert.equal(reloaded.phase, FLOW_PHASES.DESIGN);
-
-    const enCoord = new EfficiencyCoordinator({ enableBaseline: true, language: "en", projectDir: tmpDir });
-    enCoord.flow.setPhase(FLOW_PHASES.TRIAGE, { note: "test_triage" });
-    enCoord.handlePromptHook({ sessionID: "ses_en", prompt: { text: "/effective-agents flow audit p0=0 p1=0" } });
-    enCoord.handlePromptHook({ sessionID: "ses_en", prompt: { text: "/effective-agents flow next" } });
-    assert.equal(enCoord.flow.phase, FLOW_PHASES.SHIP);
-
-    const shipCtx = { sessionID: "ses_en", system: [], messages: [] };
-    enCoord.handleContextHook(shipCtx);
-    assert.match(shipCtx.messages[0].content[0].text, /Flow Phase Final: SHIP/);
-
-    // Final flow next completes & deactivates workflow
-    enCoord.handlePromptHook({ sessionID: "ses_en", prompt: { text: "/effective-agents flow next" } });
-    assert.equal(enCoord.flow.active, false);
-  } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+test("/ea-team dispatch uses independent worker budgets and respects child overrides and audit isolation", () => {
+  const c = new EfficiencyCoordinator({ language: "zh-CN", sprintBudgetSteps: 3 });
+  const child = (sessionID, parentID = "lead") => {
+    c.handleEvent({ type: "session.created", data: { sessionID, parentID } });
+    return c.sessions.get(sessionID);
+  };
+  c.executeCommand("lead", "team");
+  c.executeCommand("lead", "flow private-goal");
+  assert.equal(c.getSessionProfile(child("research")), "standard");
+  c.executeFlowAdvanceTool("lead");
+  c.getOrCreateSession("worker"); // A step can arrive before session.created.
+  const worker = child("worker");
+  const ctx = { sessionID: "worker", system: [], messages: [] };
+  c.handleContextHook(ctx);
+  assert.match(ctx.messages[0].content[0].text, /子任务冲刺[\s\S]*3 步/);
+  assert.doesNotMatch(JSON.stringify(ctx), /private-goal|ea-flow|sprint-team/);
+  assert.equal(c.getSessionProfile(child("nested", "worker")), "standard");
+  assert.equal(c.getSessionProfile(child("other", "unrelated")), "standard");
+  for (let i = 1; i <= 3; i++) {
+    feed(c, makeStepEvents({ sessionID: "worker", messageID: `w${i}`, output: 2600, tools: [{ name: "read", input: { path: `${i}.js` } }] }));
+    const alert = c.handleContextHook({ sessionID: "worker", system: [], messages: [] });
+    if (i < 3) assert.equal(alert, null);
+    else assert.match(alert, /sprint_budget_reached\(3\/3\)/);
   }
+  assert.equal(c.sessions.get("lead").turnStepCount, 0);
+  assert.equal(c.executeCommand("worker", "team").action, "team-forbidden");
+  c.executeCommand("worker", "standard");
+  assert.equal(c.getSessionProfile(worker), "standard");
+  c.executeFlowAdvanceTool("lead");
+  assert.equal(c.getSessionProfile(child("auditor")), "standard");
+});
+
+test("independent sessions persist only their own flow, artifacts, mode and audit", () => {
+  const projectDir = fs.mkdtempSync(path.join(os.tmpdir(), "ea-flow-"));
+  try {
+    const c = new EfficiencyCoordinator({ projectDir });
+    const cmd = (id, text) => c.executeCommand(id, text);
+    const a = cmd("A", "flow --manual private-A");
+    assert.match(a.promptText, /Flow Phase 1\/4: DESIGN/);
+    assert.match(a.promptText, /NEVER install globally/i);
+    const first = c.sessions.get("A").flow;
+    assert.ok(fs.existsSync(first.filePath));
+    const before = fs.readFileSync(first.filePath, "utf8");
+    assert.doesNotMatch(c.executeCommand("A", "status", { targeted: true }).summary, /private-A/);
+    for (const command of ["status", "flow", "flow attach", "next", "flow mode auto", "audit 0 0", "flow stop"]) {
+      const r = cmd("B", command);
+      assert.doesNotMatch(r.summary, /private-A/);
+      assert.equal(r.dispatch, "synthetic");
+    }
+    assert.equal(c.executeFlowAdvanceTool("B").ok, false);
+    assert.equal(fs.readFileSync(first.filePath, "utf8"), before);
+    c.handleEvent({ type: "session.created", data: { sessionID: "child", parentID: "A" } });
+    assert.equal(cmd("child", "flow forbidden").action, "flow-forbidden");
+    assert.equal(cmd("child", "spike forbidden").action, "flow-forbidden");
+    const event = { sessionID: "B", prompt: { text: "/ea-flow independent-B" } };
+    c.handlePromptHook(event);
+    assert.match(event.prompt.text, /phase="design"/);
+    const second = c.sessions.get("B").flow;
+    assert.notEqual(first.filePath, second.filePath);
+    assert.notEqual(first.auditReportPath, second.auditReportPath);
+    assert.equal(second.gateMode, FLOW_GATE_MODES.AUTO);
+    assert.equal(c.executeFlowAdvanceTool("B").snapshot.phase, FLOW_PHASES.BUILD);
+    assert.equal(first.phase, FLOW_PHASES.DESIGN);
+    assert.equal(c.executeFlowAdvanceTool("A").ok, false);
+    const reload = new EfficiencyCoordinator({ projectDir });
+    assert.match(reload.executeCommand("A", "flow").summary, /private-A/);
+    assert.match(reload.executeCommand("B", "flow").summary, /设计 ✓　开发 ●/);
+    assert.equal(reload.executeCommand("A", "flow stop").action, "flow-stop");
+    assert.equal(reload.executeFlowAdvanceTool("B").snapshot.phase, FLOW_PHASES.BLIND_AUDIT);
+    fs.writeFileSync(path.join(projectDir, second.auditReportPath), "Audit Summary: P0=1, P1=0");
+    assert.equal(reload.executeFlowAdvanceTool("B").snapshot.phase, FLOW_PHASES.TRIAGE);
+    assert.equal(reload.executeFlowAdvanceTool("B").snapshot.round, 2);
+    cmd("B", "flow --manual restart");
+    cmd("B", "flow fresh");
+    assert.equal(second.gateMode, FLOW_GATE_MODES.AUTO);
+    assert.equal(second.parseAuditCountsFromReport(), null);
+    for (const phase of ["build", "blind-audit", "triage", "ship"]) {
+      assert.equal(c.executeFlowAdvanceTool("B").snapshot.phase, phase);
+    }
+    assert.ok(c.executeFlowAdvanceTool("B").completed);
+    assert.equal(c.executeFlowAdvanceTool("B").ok, false);
+    for (const corrupt of [true, false]) {
+      cmd("A", "flow reset");
+      if (corrupt) fs.writeFileSync(first.filePath, "{");
+      else fs.unlinkSync(first.filePath);
+      assert.equal(c.executeFlowAdvanceTool("A").ok, false);
+    }
+  } finally {
+    fs.rmSync(projectDir, { recursive: true, force: true });
+  }
+});
+
+test("phase prompts are append-only across steps; read phases suspend sprint write deadlines", () => {
+  const c = new EfficiencyCoordinator({ profile: "sprint", sprintBudgetSteps: 4 });
+  const start = c.executeCommand("owner", "flow focused");
+  const history = [{ role: "user", content: start.promptText }];
+  for (let i = 0; i < 3; i++) {
+    const messages = structuredClone(history);
+    c.handleContextHook({ sessionID: "owner", messages, system: [] });
+    assert.deepEqual(messages, history);
+    feed(c, makeStepEvents({ sessionID: "owner", messageID: `step${i}`, input: 10000 + i * 3000, output: 2500, tools: [{ name: "read", input: { path: `${i}.js` } }] }));
+    history.push({ role: "tool", content: `result ${i}` });
+  }
+  const next = c.executeFlowAdvanceTool("owner");
+  assert.match(next.text, /phase="build"/);
+  assert.equal(next.persistPrune, null);
+  const buildHistory = [...history, { role: "tool", content: next.text }];
+  const request = structuredClone(buildHistory);
+  c.handleContextHook({ sessionID: "owner", messages: request, system: [] });
+  assert.deepEqual(request, buildHistory);
+  assert.equal(c.getSessionProfile(c.sessions.get("owner")), "sprint");
+  assert.match(c.executeCommand("owner", "sprint implement").promptText, /# Sprint Mode/);
+  assert.equal(c.executeFlowAdvanceTool("owner").snapshot.phase, FLOW_PHASES.BLIND_AUDIT);
+  assert.equal(c.getSessionProfile(c.sessions.get("owner")), "standard");
+});
+
+test("a lost tool handoff is restored at a stable boundary after pruning or compaction", () => {
+  const c = new EfficiencyCoordinator({ language: "zh-CN" });
+  const sessionID = "recovery";
+  const start = c.executeCommand(sessionID, "flow 示例");
+  const build = c.executeFlowAdvanceTool(sessionID);
+  const raw = [
+    { role: "user", content: start.promptText },
+    { role: "assistant", content: [{ type: "tool-call", toolName: "ea_flow_advance" }] },
+    { role: "tool", content: [{ type: "tool-result", toolName: "ea_flow_advance", output: build.text }] },
+    { role: "user", content: "继续" },
+  ];
+  const render = messages => {
+    const event = { sessionID, messages: structuredClone(messages), system: [] };
+    c.handleContextHook(event);
+    return event.messages;
+  };
+  assert.deepEqual(render(raw), raw);
+  c.setSessionPruneState(sessionID, { pruneUpToTurn: 1 });
+  const pruned = render(raw);
+  assert.equal(pruned.filter(m => String(m.content).includes('phase="build"')).length, 1);
+  assert.equal(pruned[0].content, start.promptText);
+  assert.match(pruned.at(-2).content, /本阶段指引/);
+  assert.equal(pruned.at(-1).content, "继续");
+  const checkpoint = [{ role: "user", content: "<conversation-checkpoint>summary</conversation-checkpoint>" }, raw.at(-1)];
+  const restored = render(checkpoint);
+  assert.match(restored[1].content, /phase="build"/);
+  assert.deepEqual(render([...checkpoint, { role: "tool", content: "next" }]).slice(0, restored.length), restored);
+  assert.deepEqual(render(restored), restored);
+  c.executeCommand(sessionID, "flow stop");
+  assert.deepEqual(render(checkpoint), checkpoint);
 });
 
 test("dynamic profiles and flow never fall back to system even with system guard routing", () => {
   const coordinator = new EfficiencyCoordinator({ injectionTarget: INJECTION_TARGETS.SYSTEM });
   coordinator.executeCommand("owner", "sprint");
-  coordinator.executeCommand("owner", "flow private-goal");
+  const start = coordinator.executeCommand("owner", "flow private-goal");
   const ctx = { sessionID: "owner", system: [], messages: [{ role: "user", content: "go" }] };
   coordinator.handleContextHook(ctx);
-  assert.match(ctx.messages[0].content, /<ea-profile[\s\S]*<ea-flow[\s\S]*private-goal/);
+  assert.match(start.promptText, /<ea-flow[\s\S]*private-goal/);
+  assert.equal(ctx.messages[0].content, "go");
   assert.doesNotMatch(JSON.stringify(ctx.system), /ea-profile|ea-flow|private-goal/);
   const missing = { sessionID: "owner", system: [] };
   coordinator.handleContextHook(missing);
@@ -766,33 +827,29 @@ test("supports SPIKE paradigm experiment bypass with budget pacing", () => {
     coordinator.handlePromptHook({ sessionID: "ses_lead", prompt: { text: "/effective-agents flow New UI" } });
 
     // Launch SPIKE with hypothesis & quantifiable win metric
-    const spikeRes = coordinator.handlePromptHook({
-      sessionID: "ses_lead",
-      prompt: { text: "/effective-agents flow spike Replace REST polling with SSE | Latency < 100ms" },
-    });
+    const spikeRes = coordinator.executeCommand("ses_lead", "spike Replace REST polling with SSE | Latency < 100ms");
     assert.equal(spikeRes.action, "flow-spike");
-    assert.equal(coordinator.flow.phase, FLOW_PHASES.SPIKE);
-    assert.ok(fs.existsSync(path.join(tmpDir, ".ea", "spikes")));
+    assert.equal(coordinator.sessions.get("ses_lead").flow.phase, FLOW_PHASES.SPIKE);
+    assert.match(spikeRes.promptText, /SPIKE/);
+    assert.match(spikeRes.promptText, /Replace REST polling with SSE/);
+    assert.match(spikeRes.promptText, /Latency < 100ms/);
 
-    const spikeCtx = { sessionID: "ses_lead", system: [], messages: [] };
-    coordinator.handleContextHook(spikeCtx);
-    assert.match(spikeCtx.messages[0].content[0].text, /SPIKE/);
-    assert.match(spikeCtx.messages[0].content[0].text, /Replace REST polling with SSE/);
-    assert.match(spikeCtx.messages[0].content[0].text, /Latency < 100ms/);
-
-    // Steps 1..2 read-only in SPIKE (budget 4, midpoint 2) -> L1 sprint-pacing with spike_no_writes
+    // Read-only experiments need no write deadline, but the overall budget still matters.
     feed(coordinator, makeStepEvents({ sessionID: "ses_lead", messageID: "sk1", input: 10000, output: 2500, tools: [{ name: "read", input: { path: "a.js" } }] }));
     assert.equal(coordinator.handleContextHook({ sessionID: "ses_lead", system: [], messages: [] }), null);
     feed(coordinator, makeStepEvents({ sessionID: "ses_lead", messageID: "sk2", input: 13000, output: 2500, tools: [{ name: "read", input: { path: "b.js" } }] }));
+    assert.equal(coordinator.handleContextHook({ sessionID: "ses_lead", system: [], messages: [] }), null);
+    for (const n of [3, 4]) {
+      feed(coordinator, makeStepEvents({ sessionID: "ses_lead", messageID: `sk${n}`, input: 13000 + 3000 * n, output: 2500, tools: [{ name: "read", input: { path: `${n}.js` } }] }));
+    }
     const alert = coordinator.handleContextHook({ sessionID: "ses_lead", system: [], messages: [] });
-    assert.ok(alert);
-    assert.match(alert, /pattern="sprint-pacing"/);
-    assert.match(alert, /spike_no_writes\(2\/4\)/);
+    assert.match(alert, /spike_budget_reached\(4\/4\)/);
+    assert.doesNotMatch(alert, /independent writes/);
 
     // Concluding SPIKE via flow next starts next DESIGN round
     coordinator.handlePromptHook({ sessionID: "ses_lead", prompt: { text: "/effective-agents flow next" } });
-    assert.equal(coordinator.flow.phase, FLOW_PHASES.DESIGN);
-    assert.equal(coordinator.flow.round, 2);
+    assert.equal(coordinator.sessions.get("ses_lead").flow.phase, FLOW_PHASES.DESIGN);
+    assert.equal(coordinator.sessions.get("ses_lead").flow.round, 2);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
@@ -880,16 +937,16 @@ test("registers native /ea-* commands via ctx.command.transform, uses synthetic 
       });
       assert.match(syntheticReceipts[syntheticReceipts.length - 1].text, /\/ea-sprint/);
 
-      // Auto-parse Audit Summary from .ea/rounds/r1/audit.md on `/ea-next` in TRIAGE
+      // Auto-parse Audit Summary from this session’s report on `/ea-next` in TRIAGE
       // `/ea-flow <goal>` and `/ea-next` dispatch directly as prompts (no extra user turn needed)
       await cmdByName("ea-flow").execute({ sessionID: "ses_cmd", prompt: { text: "Ship v2" }, delivery: "steer" });
       assert.equal(submittedPrompts.length, 2);
-      assert.equal(submittedPrompts[1].text, "Ship v2");
+      assert.match(submittedPrompts[1].text, /^Ship v2[\s\S]*phase="design"/);
       await cmdByName("ea-next").execute({ sessionID: "ses_cmd", prompt: { text: "" }, delivery: "steer" });
       await cmdByName("ea-next").execute({ sessionID: "ses_cmd", prompt: { text: "" }, delivery: "steer" });
       await cmdByName("ea-next").execute({ sessionID: "ses_cmd", prompt: { text: "" }, delivery: "steer" });
       fs.writeFileSync(
-        path.join(tmpDir, ".ea", "rounds", "r1", "audit.md"),
+        path.join(tmpDir, submittedPrompts[3].text.match(/\.ea\/sessions\/[^\s`]+\/audit\.md/)[0]),
         "Audit Summary: P0=0, P1=0, P2=2\n\nAll core checks passed.\n",
         "utf8",
       );
@@ -900,7 +957,7 @@ test("registers native /ea-* commands via ctx.command.transform, uses synthetic 
       // Final `/ea-next` on SHIP completes the workflow via zero-model synthetic receipt
       await cmdByName("ea-next").execute({ sessionID: "ses_cmd", prompt: { text: "" }, delivery: "steer" });
       assert.equal(submittedPrompts.length, 6);
-      assert.match(syntheticReceipts[syntheticReceipts.length - 1].text, /SHIP 收口/);
+      assert.match(syntheticReceipts.at(-1).text, /工作流完成 · 共 1 轮 · 阻断问题 0/);
     } finally {
       await cleanup();
     }
@@ -922,7 +979,7 @@ test("registers ea_flow_advance tool with gates/auto/manual policies, subagent g
     const eventQueue = [];
     const fakeCtx = {
       location: { directory: tmpDir, workspaceID: "ws-gates" },
-      options: { projectDir: tmpDir, telemetryLogPath: null, flowMaxAutoRounds: 2 },
+      options: { projectDir: tmpDir, telemetryLogPath: null, flowMaxAutoRounds: 2, flowAutoPrune: true },
       storage: {
         scan: async () => ({ entries: [] }),
         set: async (k, v) => storageMap.set(k, v),
@@ -985,10 +1042,11 @@ test("registers ea_flow_advance tool with gates/auto/manual policies, subagent g
       }
       await new Promise((r) => setTimeout(r, 10));
 
-      // Start flow in default `gates` mode -> dispatches prompt directly
-      await cmdByName("ea-flow").execute({ sessionID: "ses_lead", prompt: { text: "Build billing" }, delivery: "steer" });
+      // Start flow in opt-in `gates` mode -> dispatches prompt directly
+      await cmdByName("ea-flow").execute({ sessionID: "ses_lead", prompt: { text: "--gates Build billing" }, delivery: "steer" });
       assert.equal(submittedPrompts.length, 1);
-      assert.equal(submittedPrompts[0].text, "Build billing");
+      assert.match(submittedPrompts[0].text, /^Build billing[\s\S]*phase="design"/);
+      assert.match(syntheticReceipts.at(-1).text, /工作流已启动 · 半自动 · 第 1 轮 · 开始设计/);
 
       // Unrelated lead session in the same project must NOT receive <ea-flow> or advance the flow
       const unrelatedCtx = { sessionID: "ses_other", system: [], messages: [] };
@@ -999,16 +1057,10 @@ test("registers ea_flow_advance tool with gates/auto/manual policies, subagent g
       const otherDenied = await advanceTool.execute({ summary: "unrelated" }, { sessionID: "ses_other" });
       assert.match(otherDenied.content, /当前会话未开启交付流/);
 
-      // Explicit `/ea-flow attach` transfers ownership cleanly to another session, then back
-      await cmdByName("ea-flow").execute({ sessionID: "ses_other", prompt: { text: "attach" }, delivery: "steer" });
-      const attachedCtx = { sessionID: "ses_other", system: [], messages: [] };
-      hooks.context(attachedCtx);
-      assert.equal(attachedCtx.messages.length, 1);
-      assert.match(attachedCtx.messages[0].content[0].text, /<ea-flow round="1" phase="design">/);
-      const oldOwnerCtx = { sessionID: "ses_lead", system: [], messages: [] };
-      hooks.context(oldOwnerCtx);
-      assert.equal(oldOwnerCtx.messages.length, 0);
-      await cmdByName("ea-flow").execute({ sessionID: "ses_lead", prompt: { text: "attach" }, delivery: "steer" });
+      // Ordinary context calls never append a second copy of the phase instructions.
+      const messages = [{ role: "user", content: submittedPrompts[0].text }];
+      hooks.context({ sessionID: "ses_lead", system: [], messages });
+      assert.deepEqual(messages, [{ role: "user", content: submittedPrompts[0].text }]);
 
       // DESIGN is a human gate in `gates` mode -> ea_flow_advance must refuse
       const blockedDesign = await advanceTool.execute({ summary: "Spec done" }, { sessionID: "ses_lead" });
@@ -1029,10 +1081,13 @@ test("registers ea_flow_advance tool with gates/auto/manual policies, subagent g
       // BUILD -> BLIND_AUDIT -> TRIAGE auto-advance cleanly in `gates` mode
       const toAudit = await advanceTool.execute({ summary: "Build + tests green" }, { sessionID: "ses_lead" });
       assert.match(toAudit.content, /BUILD → BLIND-AUDIT/);
+      assert.match(syntheticReceipts.at(-1).text, /开发 → 盲评/);
+      assert.equal(syntheticReceipts.at(-1).resume, false);
       assert.match(toAudit.content, /<ea-flow round="1" phase="blind-audit">/);
 
       const toTriage = await advanceTool.execute({ summary: "Audit done", p0: 0, p1: 1, p2: 2 }, { sessionID: "ses_lead" });
       assert.match(toTriage.content, /BLIND-AUDIT → TRIAGE/);
+      assert.match(syntheticReceipts.at(-1).text, /盲评 → 决策 · P0: 0 · P1: 1 · P2: 2/);
       assert.match(toTriage.content, /Human Decision Gate/);
 
       // TRIAGE is a human gate in `gates` mode -> ea_flow_advance must refuse
@@ -1042,9 +1097,10 @@ test("registers ea_flow_advance tool with gates/auto/manual policies, subagent g
 
       // Switch to `auto` mode -> TRIAGE reloops to Round 2 DESIGN autonomously
       await cmdByName("ea-flow").execute({ sessionID: "ses_lead", prompt: { text: "mode auto" }, delivery: "steer" });
-      assert.match(syntheticReceipts[syntheticReceipts.length - 1].text, /auto/);
+      assert.match(syntheticReceipts.at(-1).text, /半自动 → 全自动.*最多 2 轮/);
       const autoReloop = await advanceTool.execute({ summary: "Reloop for P1" }, { sessionID: "ses_lead" });
       assert.match(autoReloop.content, /Round 2 · TRIAGE → DESIGN/);
+      assert.match(syntheticReceipts.at(-1).text, /1 个阻断问题 · 进入第 2 轮修复/);
 
       // In Round 2 (== flowMaxAutoRounds), auto advances DESIGN -> BUILD -> BLIND_AUDIT -> TRIAGE
       await advanceTool.execute({ summary: "R2 design" }, { sessionID: "ses_lead" });
@@ -1053,6 +1109,7 @@ test("registers ea_flow_advance tool with gates/auto/manual policies, subagent g
       // Reaching maxAutoRounds with P0>0 must stop for human intervention
       const capped = await advanceTool.execute({ summary: "Still failing" }, { sessionID: "ses_lead" });
       assert.match(capped.content, /自动回流轮次上限/);
+      assert.match(syntheticReceipts.at(-1).text, /已达 2 轮上限 · 仍有 1 个阻断问题/);
 
       // Switch to `manual` mode -> blocks all agent advances
       await cmdByName("ea-flow").execute({ sessionID: "ses_lead", prompt: { text: "mode manual" }, delivery: "steer" });

@@ -2,7 +2,7 @@
 
 停止挤牙膏式单步试探，让编码 Agent 以高密度并行批次交付。
 
-**Effective Agents** 是一款零依赖的 OpenCode V2 服务端插件，通过静态执行基线、5 类运行时守卫与 KV Cache 友好的尾部熔断，减少碎片化探查与重复打补丁死循环，且不污染持久化会话历史。
+**Effective Agents** 是一款零依赖的 OpenCode V2 服务端插件，通过静态执行基线、5 类运行时守卫与 KV Cache 友好的尾部熔断，减少碎片化探查与重复打补丁死循环，临时纠偏不会写入会话历史。
 
 [官网](https://effective-agents.aigotowork.work/) · [使用指南](docs/USAGE.md) · [方法论](docs/METHODOLOGY.md) · [品牌规范](https://effective-agents.aigotowork.work/brand/) · [设计系统](DESIGN.md) · [English](README.md)
 
@@ -49,15 +49,14 @@ effective-agents uninstall
 - `/ea-agents` — 查看当前会话下的子 Agent 列表与 `#编号` / `#别名`
 - `/ea-send #1 [#2|#all|#running] <指导>` — 向运行中或空闲子 Agent 发送 `steer` 指导（不消耗主 Agent 推理轮次）
 - `/ea-sprint [#目标] [任务]` — 开启单 Agent 10 步高密度冲刺
-- `/ea-team` — 开启 8 轮主从并发冲刺（契约先行 + 互斥 `subagent`）
+- `/ea-team` — 开启 8 轮主从并发冲刺（主控锁定契约，直属子 Agent 在互斥范围内独立冲刺）
 - `/ea-standard [#目标]` — 切回默认日常模式
-- `/ea-flow [--auto|--manual] <目标>` — 启动交付工作流并立即执行 `DESIGN`（默认 `gates` 策略：在 `DESIGN`/`TRIAGE` 设人工闸，`BUILD → BLIND_AUDIT → TRIAGE` 自动流转）
-- `/ea-flow attach` — 接管当前项目的工作流，保留阶段。仅绑定会话收到阶段提示；直接执行 `/ea-next` 也会接管。
+- `/ea-flow <目标>` — 相信 Agent，优化执行。默认由 Agent 在本会话自主推进。按需选 `--manual` 逐步确认或 `--gates` 关键节点确认。见[设计原则](docs/METHODOLOGY.md)。
 - `/ea-dashboard [status|stop|--port 4174]` — 启动局域网面板，按步或按轮查看 Token 输出和输入变化，导出 HTML 报告。
 - `/ea-next [补充指令]` / `/ea-flow mode <gates|auto|manual>` / `/ea-audit <p0> <p1>` / `/ea-spike <假设> | <胜出指标>` / `/ea-flow stop`
 - `/ea-mode [#目标] shadow` / `enforce` / `off` / `on` / `reset` — 当前或指定子会话开关与观测
 
-SPIKE 是可选实验分支。Agent 负责创建独立 worktree；实验后用 `flow next` 返回下一轮 DESIGN。
+SPIKE 是可选实验分支。Agent 负责创建独立 worktree；实验后可用 `/ea-next` 返回下一轮 DESIGN。
 
 ## 开源协议
 

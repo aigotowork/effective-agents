@@ -356,7 +356,9 @@ export function pruneHookMessages(messages, watermark, { language = "en" } = {})
     const isLatestTurn = i === turns.length - 1;
     if (turn.isControl) {
       // Drop historical EA control chatter within the pruned region, but never drop the active final turn
-      if (!isLatestTurn && highestSeenRealTurn <= watermark.pruneUpToTurn) {
+      const action = turn.userMessage.metadata?.action;
+      const endsFlow = action === "flow-stop" || action === "flow-mode" || action === "flow-next";
+      if (!isLatestTurn && !endsFlow && highestSeenRealTurn <= watermark.pruneUpToTurn) {
         removedControlTurns += 1;
         output.push(...turn.messages.filter(isInstructionUpdate));
         continue;
@@ -419,15 +421,27 @@ export function pruneHookMessages(messages, watermark, { language = "en" } = {})
   };
 }
 
+// Session records contain snapshots, native payloads and UI metadata that are not model input.
+function visibleTokens(msg) {
+  let count = estimateTokens(extractMessageText(msg));
+  for (const part of Array.isArray(msg.content) ? msg.content : []) {
+    if (part.type !== "tool") continue;
+    const state = part.state || {};
+    count += estimateTokens(part.name) + estimateTokens(state.input);
+    count += estimateTokens(extractMessageText(state) || state.error);
+  }
+  return count;
+}
+
 /**
  * Analyze OpenCode's `ctx.session.context({ sessionID })` (`SessionMessageInfo[]`)
  * to lock a fixed watermark and compute immediate quantified savings before submitting
  * the command confirmation.
  *
  * @param {any[]} sessionMessages
- * @param {{ keepRecent: number, language?: string }} options
+ * @param {{ keepRecent: number, language?: string, watermark?: number, previous?: object }} options
  */
-export function analyzeSessionContext(sessionMessages, { keepRecent = 1, language = "en" } = {}) {
+export function analyzeSessionContext(sessionMessages, { keepRecent = 1, language = "en", watermark, previous } = {}) {
   const list = Array.isArray(sessionMessages) ? sessionMessages : [];
   let startIdx = 0;
   let compactionAnchorID = null;
@@ -439,6 +453,10 @@ export function analyzeSessionContext(sessionMessages, { keepRecent = 1, languag
   }
 
   const activeSlice = list.slice(startIdx);
+  const last = activeSlice.findLast((msg) => msg?.type === "assistant" && msg.tokens?.input != null);
+  const usage = last?.tokens;
+  const measuredInput = usage ? usage.input + (usage.cache?.read || 0) + (usage.cache?.write || 0) : null;
+  const prior = previous?.compactionAnchorID === compactionAnchorID ? previous.pruneUpToTurn : 0;
   /** @type {Array<{ isControl: boolean, realIndex: number, userMsg: any, assistantMsgs: any[] }>} */
   const turns = [];
   let current = null;
@@ -468,7 +486,7 @@ export function analyzeSessionContext(sessionMessages, { keepRecent = 1, languag
   }
 
   const safeKeep = Math.max(0, Math.floor(Number(keepRecent) || 0));
-  const pruneUpToTurn = Math.max(0, realTurnCount - safeKeep);
+  const pruneUpToTurn = watermark ?? Math.max(0, realTurnCount - safeKeep);
 
   let beforeTokens = 0;
   let afterTokens = 0;
@@ -478,10 +496,11 @@ export function analyzeSessionContext(sessionMessages, { keepRecent = 1, languag
   let highestSeenRealTurn = 0;
 
   for (const turn of turns) {
-    const turnBefore = estimateTokens(turn.userMsg) + estimateTokens(turn.assistantMsgs);
-    beforeTokens += turnBefore;
+    const userTokens = visibleTokens(turn.userMsg);
+    const turnBefore = turn.assistantMsgs.reduce((n, msg) => n + visibleTokens(msg), userTokens);
 
     if (turn.isControl) {
+      if (!prior || highestSeenRealTurn > prior) beforeTokens += turnBefore;
       if (highestSeenRealTurn <= pruneUpToTurn && pruneUpToTurn > 0) {
         continue;
       }
@@ -490,13 +509,11 @@ export function analyzeSessionContext(sessionMessages, { keepRecent = 1, languag
     }
 
     highestSeenRealTurn = turn.realIndex;
-    if (turn.realIndex > pruneUpToTurn) {
-      afterTokens += turnBefore;
+    if (turn.realIndex > prior) beforeTokens += turnBefore;
+    if (turn.realIndex > pruneUpToTurn) afterTokens += turnBefore;
+    if (turn.realIndex > Math.max(prior, pruneUpToTurn)) {
       continue;
     }
-
-    prunedTurns += 1;
-    afterTokens += estimateTokens(turn.userMsg);
 
     let turnToolCalls = 0;
     const turnFiles = [];
@@ -530,10 +547,15 @@ export function analyzeSessionContext(sessionMessages, { keepRecent = 1, languag
       }
     }
 
-    removedToolCalls += turnToolCalls;
     const footprint = formatFootprint(turnToolCalls, turnFiles, language);
     const keptText = [footprint, finalCleanText || fallbackText].filter(Boolean).join("\n\n");
-    afterTokens += estimateTokens(keptText);
+    const kept = userTokens + estimateTokens(keptText);
+    if (turn.realIndex <= prior) beforeTokens += kept;
+    if (turn.realIndex <= pruneUpToTurn) afterTokens += kept;
+    if (turn.realIndex > prior && turn.realIndex <= pruneUpToTurn) {
+      prunedTurns += 1;
+      removedToolCalls += turnToolCalls;
+    }
   }
 
   const savedPct =
@@ -542,6 +564,9 @@ export function analyzeSessionContext(sessionMessages, { keepRecent = 1, languag
   return {
     totalRealTurns: realTurnCount,
     keepRecent: safeKeep,
+    measuredInput,
+    measuredID: last?.id,
+    prior,
     pruneUpToTurn,
     compactionAnchorID,
     prunedTurns,

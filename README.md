@@ -39,7 +39,7 @@ A naive `< 2k tokens` alarm fails in production — on 25 real OpenCode sessions
 
 The plugin implements these controls through three steps:
 
-1. **Static Execution Baseline & Orthogonal Profiles (`prompts/<lang>/`)** — Only the baseline is pinned in `event.system`. The outgoing message tail carries mutually exclusive execution profiles (`standard` / `sprint` / `sprint-team`) and an optional project-persistent delivery flow (`DESIGN → BUILD → BLIND_AUDIT → TRIAGE → SHIP`).
+1. **Static baseline and session-local flow** — Keep the baseline in `event.system`. Profiles use the outgoing message tail. Flow adds guidance once per transition to the conversation. Trust the agent to judge readiness; reports and counts are optional.
 2. **Runtime Anti-Pattern Classifier (`src/domain/`)** — Tracks `output`, `input_delta`, parallel/compound/file-backed script batching (`>= 3` tools, `compoundBatchTools`, or failure-free batch scripts exempted), implicit non-zero shell exit codes & tracebacks in `session.tool.success`, read/write-scoped target tracking with full-command SHA-1 hashing, and cooldown with strict L1→L2 escalation across five patterns: `serial-exploration`, `micro-patching`, `retry-loop`, `stalled-drift`, and `sprint-pacing`.
 3. **KV-Cache-Friendly Tail Circuit Breakers (`prompts/<lang>/<pattern>.md`)** — Appends a concise 80–150 token `<system-reminder>` to `event.messages` tail (`messages-tail`), never mutating the static system prefix or persisted session history.
 
@@ -72,15 +72,14 @@ Inside any OpenCode session:
 - `/ea-agents` — list direct child subagents with stable `#index` and `#alias`
 - `/ea-send #1 [#2|#all|#running] <guidance>` — steer running or idle subagents directly (zero lead-model turn)
 - `/ea-sprint [#target] [task]` — 10-step single-agent high-density sprint
-- `/ea-team` — 8-turn concurrent sprint (contracts + disjoint `subagent` fan-out)
+- `/ea-team` — 8-turn concurrent sprint (lead-owned contracts + scoped `sprint` workers)
 - `/ea-standard [#target]` — switch back to the default balanced profile
-- `/ea-flow [--auto|--manual] <goal>` — start delivery workflow and run `DESIGN` immediately (`gates` default: human gates at `DESIGN`/`TRIAGE`, auto-advances `BUILD → BLIND_AUDIT → TRIAGE` via `ea_flow_advance`)
-- `/ea-flow attach` — transfer the active workflow to this session without advancing. Only its owner receives phase prompts. `/ea-next` also takes ownership.
+- `/ea-flow <goal>` — let the agent advance within this session. Use `--manual` for step-by-step control or `--gates` for selected decisions. See [design principles](docs/METHODOLOGY.md).
 - `/ea-dashboard [status|stop|--port 4174]` — start the LAN dashboard, inspect token output and input changes by step or turn and export HTML reports.
 - `/ea-next [note]` / `/ea-flow mode <gates|auto|manual>` / `/ea-audit <p0> <p1>` / `/ea-spike <hypothesis> | <winMetric>` / `/ea-flow stop`
 - `/ea-mode [#target] shadow` / `enforce` / `off` / `on` / `reset` — session- or subagent-scoped controls
 
-SPIKE is optional. The agent sets up the worktree; `flow next` after SPIKE returns to DESIGN in the next round.
+SPIKE is optional. The agent sets up the worktree; `/ea-next` after SPIKE returns to DESIGN in the next round.
 
 ## License
 

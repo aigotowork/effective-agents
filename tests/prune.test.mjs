@@ -214,6 +214,21 @@ test("super prune (/ea prune all) preserves the active live confirmation turn wh
   assert.equal(res.messages[res.messages.length - 1].content, "请直接向用户确认：[ea] 已完成超级剪枝");
 });
 
+test("prune respects compaction, cached input, previous watermark and ignores UI metadata", () => {
+  const active = [...makeSessionContextTurn(2), ...makeSessionContextTurn(3)];
+  active.at(-1).tokens = { input: 123, cache: { read: 200, write: 10 } };
+  const baseline = analyzeSessionContext(active);
+  active[1].content[0].state.metadata = { duplicate: "x".repeat(100000) };
+  const messages = [...makeSessionContextTurn(1), { type: "compaction", id: "new" }, ...active];
+  const current = analyzeSessionContext(messages, { previous: baseline });
+  assert.equal(current.beforeTokens, baseline.beforeTokens);
+  assert.equal(current.measuredInput, 333);
+  const repeat = analyzeSessionContext(messages, { previous: current });
+  assert.equal(repeat.beforeTokens, current.afterTokens);
+  assert.equal(repeat.savedPct, 0);
+  assert.equal(repeat.removedToolCalls, 0);
+});
+
 test("native /ea prune, /ea prune all, /ea prune off, and ctx.storage persistence round-trip", async () => {
   const store = new Map();
   const sessionContext = [
@@ -223,6 +238,7 @@ test("native /ea prune, /ea prune all, /ea prune off, and ctx.storage persistenc
     ...makeSessionContextTurn(4, { editedFiles: ["src/d.js"] }),
   ];
 
+  sessionContext.at(-1).tokens = { input: 240527 };
   const makeFakeCtx = (hooks, registeredCommands, submittedPrompts, syntheticCalls = []) => ({
     location: { directory: "/tmp/ea-prune-test", workspaceID: "ws-prune" },
     options: { telemetryLogPath: null },
@@ -268,9 +284,12 @@ test("native /ea prune, /ea prune all, /ea prune off, and ctx.storage persistenc
     assert.equal(prompts1.length, 0);
     assert.equal(synthetics1.length, 1);
     assert.equal(synthetics1[0].resume, false);
-    assert.match(synthetics1[0].text, /已设置常规剪枝（保留最近 1 轮）：预计压缩 3 个历史回合/);
-    assert.match(synthetics1[0].text, /水位线已锁定（≤ Turn 3）/);
+    assert.match(synthetics1[0].text, /^\[ea\] 预估 240\.5k → [\d.k]+ tokens（↓\d+%） · 剪枝 3 轮 · 移除 9 次工具调用$/);
     assert.equal(store.get("prune:ses_p1")?.pruneUpToTurn, 3);
+    const preview = synthetics1[0].text.match(/预估 [\d.k]+ → [\d.k]+ tokens（↓\d+%）/);
+    assert.ok(preview);
+    await pruneCmd.execute({ sessionID: "ses_p1", prompt: { text: "status" }, delivery: "steer" });
+    assert.ok(synthetics1[1].text.includes(preview[0]));
 
     // 2. Context hook prunes messages in-place
     const ctxEvent = {
@@ -285,11 +304,14 @@ test("native /ea prune, /ea prune all, /ea prune off, and ctx.storage persistenc
     };
     hooks1.context(ctxEvent);
     assert.equal(ctxEvent.messages.length, 3 * 2 + 4);
+    sessionContext.push({ type: "assistant", id: "new", content: [], tokens: { input: 80000 } });
+    await pruneCmd.execute({ sessionID: "ses_p1", prompt: { text: "status" }, delivery: "steer" });
+    assert.match(synthetics1[2].text, /实报 240\.5k → 80\.0k tokens/);
 
     // 3. Super `/ea-prune all` -> locks watermark <= Turn 4
     await pruneCmd.execute({ sessionID: "ses_p1", prompt: { text: "all" }, delivery: "steer" });
     assert.equal(prompts1.length, 0);
-    assert.match(synthetics1[1].text, /已设置超级剪枝（含最近 1 轮）：预计压缩 4 个历史回合/);
+    assert.match(synthetics1[3].text, /^\[ea\] 预估 80\.0k → [\d.k]+ tokens（↓\d+%） · 剪枝 1 轮 · 移除 3 次工具调用$/);
     assert.equal(store.get("prune:ses_p1")?.pruneUpToTurn, 4);
   } finally {
     await cleanup1();

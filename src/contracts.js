@@ -49,7 +49,7 @@ export const FLOW_GATE_MODES = Object.freeze({
   MANUAL: "manual",
 });
 
-export const FLOW_STATE_REL_PATH = ".ea/flow.json";
+export const FLOW_STATE_REL_PATH = "flow.json";
 
 export const INJECTION_TARGETS = Object.freeze({
   MESSAGES_TAIL: "messages-tail",
@@ -110,8 +110,8 @@ export const DEFAULT_CONFIG = Object.freeze({
   sprintBudgetSteps: 10,
   sprintTeamBudgetSteps: 8,
   spikeBudgetSteps: 6,
-  flowGateMode: FLOW_GATE_MODES.GATES,
-  flowAutoPrune: true,
+  flowGateMode: FLOW_GATE_MODES.AUTO,
+  flowAutoPrune: false,
   flowMaxAutoRounds: 3,
   pruneReminderTokens: 80_000,
   pruneReminderMinTurns: 3,
@@ -268,7 +268,7 @@ export function normalizeConfig(raw = {}) {
     ),
     spikeBudgetSteps: asPositiveInt(source.spikeBudgetSteps, DEFAULT_CONFIG.spikeBudgetSteps),
     flowGateMode,
-    flowAutoPrune: source.flowAutoPrune !== false,
+    flowAutoPrune: source.flowAutoPrune === true,
     flowMaxAutoRounds: asPositiveInt(source.flowMaxAutoRounds, DEFAULT_CONFIG.flowMaxAutoRounds),
     pruneReminderTokens: asNonNegativeInt(
       source.pruneReminderTokens,

@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import {
@@ -10,8 +11,47 @@ import {
 const VALID_PHASES = new Set(FLOW_PHASE_ORDER);
 const VALID_GATE_MODES = new Set(Object.values(FLOW_GATE_MODES));
 
+const phases = { design: "设计", build: "开发", "blind-audit": "盲评", triage: "决策", ship: "交付", spike: "实验" };
+const modes = { auto: "全自动", gates: "半自动", manual: "手动" };
+const counts = (audit) => audit?.p0 != null && audit.p1 != null
+  ? `P0: ${audit.p0} · P1: ${audit.p1} · P2: ${audit.p2 ?? 0}` : "";
+const blockers = (audit) => audit.p0 + audit.p1;
+
+export function modeReceipt(flow, limit, previous) {
+  const mode = flow.gateMode;
+  const label = previous === mode ? `当前已是${modes[mode]}` : previous ? `${modes[previous]} → ${modes[mode]}` : modes[mode];
+  const detail = mode === "auto" ? `自动推进，最多 ${limit} 轮`
+    : mode === "gates" ? "设计、决策和实验结束后等你确认" : "每阶段完成后用 /ea-next 继续";
+  return `[ea] ${label} · 第 ${flow.round} 轮 · ${phases[flow.phase]} · ${detail}`;
+}
+
+export function flowReceipt(action, snap, from) {
+  const round = `第 ${snap.round} 轮`;
+  const here = phases[snap.phase];
+  const audit = counts(snap.audit);
+  switch (action) {
+    case "start": return `[ea] 工作流已启动 · ${modes[snap.gateMode]} · ${round} · 开始设计`;
+    case "stop": return `[ea] 工作流已停止 · ${round} · ${here}阶段`;
+    case "spike": return `[ea] 实验 #${snap.spike.id} 已启动 · 预算 ${snap.spike.budgetSteps} 步 · ${snap.spike.hypothesis.replace(/\s+/g, " ").slice(0, 80)}`;
+    case "audit": return `[ea] ${round} · ${audit} · ${blockers(snap.audit) ? `${blockers(snap.audit)} 个阻断问题` : "盲评通过"}`;
+    case "complete": {
+      const initial = snap.firstBlockers;
+      const total = audit ? ` · 阻断问题 ${initial != null ? `${initial} → ` : ""}${blockers(snap.audit)}` : "";
+      return `[ea] 工作流完成 · 共 ${snap.round} 轮${total}`;
+    }
+    case "advance": {
+      if (from === "triage" && snap.phase === "design") {
+        const reason = counts(snap.previousAudit) ? `${blockers(snap.previousAudit)} 个阻断问题` : "需要修复";
+        return `[ea] ${reason} · 进入${round}修复`;
+      }
+      const detail = audit && (from === "blind-audit" || from === "triage") ? ` · ${audit}` : "";
+      return `[ea] ${round} · ${phases[from]} → ${here}${detail}`;
+    }
+  }
+}
+
 /**
- * Phases where the lead agent may autonomously advance under the default `gates` policy.
+ * Phases where the lead agent may autonomously advance under the opt-in `gates` policy.
  * High-leverage decision boundaries (`DESIGN`, `TRIAGE`, `SPIKE`) remain human-gated.
  */
 const GATES_AUTO_ADVANCE_PHASES = new Set([
@@ -30,19 +70,24 @@ function asNonNegativeIntOrNull(value) {
  * Domain aggregate for the soft 4+1 phase product-delivery workflow:
  * DESIGN -> BUILD -> BLIND_AUDIT -> TRIAGE -> (DESIGN next round | SHIP).
  *
- * Persists state to `<projectDir>/.ea/flow.json` when `projectDir` is provided,
+ * Persists state to a session-specific file when `projectDir` is provided,
  * serving as a lightweight single source of truth across turns and restarts.
  */
 export class FlowState {
   /**
    * @param {string | null} [projectDir]
-   * @param {{ defaultGateMode?: "gates" | "auto" | "manual" }} [options]
+   * @param {{ sessionID?: string, defaultGateMode?: "gates" | "auto" | "manual" }} [options]
    */
   constructor(projectDir = null, options = {}) {
     this.projectDir = projectDir;
     this.defaultGateMode = VALID_GATE_MODES.has(options.defaultGateMode)
       ? options.defaultGateMode
-      : FLOW_GATE_MODES.GATES;
+      : FLOW_GATE_MODES.AUTO;
+    this.sessionID = options.sessionID || null;
+    this.sessionDir = this.sessionID
+      ? `.ea/sessions/${createHash("sha256").update(this.sessionID).digest("hex").slice(0, 24)}`
+      : null;
+    this.run = null;
     this.active = false;
     this.ownerSessionID = null;
     this.goal = "";
@@ -53,7 +98,7 @@ export class FlowState {
       p0: null,
       p1: null,
       p2: null,
-      reportPath: ".ea/rounds/r1/audit.md",
+      reportPath: null,
     };
     this.spikeCount = 0;
     /** @type {{ id: number, hypothesis: string, winMetric: string, worktree: string, budgetSteps: number, reportPath: string } | null} */
@@ -65,11 +110,15 @@ export class FlowState {
   }
 
   get filePath() {
-    return this.projectDir ? path.join(this.projectDir, FLOW_STATE_REL_PATH) : null;
+    return this.projectDir && this.sessionDir ? path.join(this.projectDir, this.sessionDir, FLOW_STATE_REL_PATH) : null;
+  }
+
+  get artifactDir() {
+    return `${this.sessionDir || ".ea"}/${this.run}`;
   }
 
   get roundDir() {
-    return `.ea/rounds/r${this.round}`;
+    return `${this.artifactDir}/rounds/r${this.round}`;
   }
 
   get auditReportPath() {
@@ -77,7 +126,7 @@ export class FlowState {
   }
 
   /**
-   * Refresh state from disk if another process/command updated `.ea/flow.json`.
+   * Refresh state from disk if another process/command updated the session file.
    */
   sync() {
     this.#loadFromDisk();
@@ -86,17 +135,19 @@ export class FlowState {
 
   #loadFromDisk() {
     const fp = this.filePath;
-    if (!fp || !fs.existsSync(fp)) return;
+    if (!fp) return;
+    this.active = false;
+    this.ownerSessionID = null;
+    if (!fs.existsSync(fp)) return;
     try {
       const raw = JSON.parse(fs.readFileSync(fp, "utf8"));
-      if (!raw || typeof raw !== "object") return;
-      this.active = raw.active === true;
-      this.ownerSessionID =
-        typeof raw.ownerSessionID === "string" && raw.ownerSessionID.trim().length > 0
-          ? raw.ownerSessionID.trim()
-          : null;
+      if (raw?.active !== true || raw.ownerSessionID !== this.sessionID || !VALID_PHASES.has(raw.phase) ||
+          typeof raw.run !== "string" || !/^[a-f0-9-]{36}$/.test(raw.run)) return;
+      this.run = raw.run;
+      this.active = true;
+      this.ownerSessionID = this.sessionID;
       this.goal = typeof raw.goal === "string" ? raw.goal : "";
-      this.phase = VALID_PHASES.has(raw.phase) ? raw.phase : FLOW_PHASES.DESIGN;
+      this.phase = raw.phase;
       this.gateMode = VALID_GATE_MODES.has(raw.gateMode) ? raw.gateMode : this.defaultGateMode;
       this.round = Number.isInteger(raw.round) && raw.round >= 1 ? raw.round : 1;
       const rawAudit = raw.audit && typeof raw.audit === "object" ? raw.audit : {};
@@ -124,13 +175,15 @@ export class FlowState {
               reportPath:
                 typeof raw.spike.reportPath === "string" && raw.spike.reportPath.length > 0
                   ? raw.spike.reportPath
-                  : `.ea/spikes/s${raw.spike.id || 1}.md`,
+                  : `${this.artifactDir}/spikes/s${raw.spike.id || 1}.md`,
             }
           : null;
       this.history = Array.isArray(raw.history) ? raw.history.slice(-50) : [];
       this.updatedAt = typeof raw.updatedAt === "number" ? raw.updatedAt : null;
     } catch {
-      // Ignore malformed state file
+      // A missing or malformed session file must never reactivate cached instructions.
+      this.active = false;
+      this.ownerSessionID = null;
     }
   }
 
@@ -138,16 +191,18 @@ export class FlowState {
     this.updatedAt = Date.now();
     const fp = this.filePath;
     if (!fp) return;
+    const temp = `${fp}.${randomUUID()}.tmp`;
     try {
       fs.mkdirSync(path.dirname(fp), { recursive: true });
       if (this.active) {
         fs.mkdirSync(path.join(this.projectDir, this.roundDir), { recursive: true });
         if (this.phase === FLOW_PHASES.SPIKE || this.spike) {
-          fs.mkdirSync(path.join(this.projectDir, ".ea", "spikes"), { recursive: true });
+          fs.mkdirSync(path.join(this.projectDir, this.artifactDir, "spikes"), { recursive: true });
         }
       }
       const payload = {
-        version: 2,
+        version: 3,
+        run: this.run,
         active: this.active,
         ownerSessionID: this.ownerSessionID,
         goal: this.goal,
@@ -155,9 +210,9 @@ export class FlowState {
         gateMode: this.gateMode,
         round: this.round,
         artifacts: {
-          spec: ".ea/spec.md",
-          decisions: ".ea/decisions.md",
-          backlog: ".ea/backlog.md",
+          spec: `${this.artifactDir}/spec.md`,
+          decisions: `${this.artifactDir}/decisions.md`,
+          backlog: `${this.artifactDir}/backlog.md`,
           roundDir: this.roundDir,
           auditReport: this.auditReportPath,
           spikeReport: this.spike?.reportPath || null,
@@ -168,9 +223,12 @@ export class FlowState {
         history: this.history.slice(-50),
         updatedAt: this.updatedAt,
       };
-      fs.writeFileSync(fp, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
-    } catch {
-      // Never disrupt session hot path on filesystem errors
+      fs.writeFileSync(temp, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
+      fs.renameSync(temp, fp);
+    } catch (error) {
+      fs.rmSync(temp, { force: true });
+      this.#loadFromDisk();
+      throw error;
     }
   }
 
@@ -181,11 +239,12 @@ export class FlowState {
    */
   start(goal = "", options = {}) {
     const prev = this.active ? this.phase : null;
+    this.ownerSessionID = this.sessionID || options.ownerSessionID || null;
     this.active = true;
-    this.ownerSessionID =
-      typeof options.ownerSessionID === "string" && options.ownerSessionID.trim().length > 0
-        ? options.ownerSessionID.trim()
-        : null;
+    this.run = randomUUID();
+    this.spikeCount = 0;
+    this.history = [];
+    this.gateMode = this.defaultGateMode;
     this.goal = typeof goal === "string" ? goal.trim() : "";
     this.phase = FLOW_PHASES.DESIGN;
     if (VALID_GATE_MODES.has(options.gateMode)) {
@@ -210,27 +269,6 @@ export class FlowState {
     if (typeof sessionID !== "string" || sessionID.trim().length === 0) return false;
     if (!this.ownerSessionID) return false;
     return this.ownerSessionID === sessionID.trim();
-  }
-
-  /**
-   * Bind (or transfer) the active workflow to a lead session so it receives `<ea-flow>` prompts.
-   * @param {string | null | undefined} sessionID
-   */
-  attachSession(sessionID) {
-    if (!this.active) {
-      return { ok: false, reason: "not_active" };
-    }
-    const normalized = typeof sessionID === "string" ? sessionID.trim() : "";
-    if (!normalized) {
-      return { ok: false, reason: "invalid_session" };
-    }
-    const changed = this.ownerSessionID !== normalized;
-    this.ownerSessionID = normalized;
-    if (changed) {
-      this.history.push({ ts: Date.now(), from: this.phase, to: this.phase, round: this.round, note: "attach" });
-      this.#persist();
-    }
-    return { ok: true, changed, snapshot: this.getSnapshot() };
   }
 
   /**
@@ -287,30 +325,21 @@ export class FlowState {
     // Record explicit audit counts if supplied during BLIND_AUDIT or TRIAGE
     if (
       (from === FLOW_PHASES.BLIND_AUDIT || from === FLOW_PHASES.TRIAGE) &&
-      p0 !== undefined &&
-      p1 !== undefined
+      (p0 !== undefined || p1 !== undefined)
     ) {
-      this.recordAudit({ p0, p1, p2: p2 ?? 0 });
-    } else if (from === FLOW_PHASES.BLIND_AUDIT) {
+      this.recordAudit({ p0: p0 ?? this.audit.p0 ?? 0, p1: p1 ?? this.audit.p1 ?? 0, p2: p2 ?? 0 });
+    } else if (from === FLOW_PHASES.BLIND_AUDIT && this.audit.p0 === null) {
       const parsed = this.parseAuditCountsFromReport();
       if (parsed) this.recordAudit(parsed);
     }
 
     // In AUTO mode at TRIAGE, enforce maxAutoRounds before relooping
     if (this.gateMode === FLOW_GATE_MODES.AUTO && from === FLOW_PHASES.TRIAGE) {
-      let hasCounts = this.audit.p0 !== null && this.audit.p1 !== null;
-      if (!hasCounts) {
+      if (this.audit.p0 === null || this.audit.p1 === null) {
         const parsed = this.parseAuditCountsFromReport();
-        if (parsed) {
-          this.recordAudit(parsed);
-          hasCounts = true;
-        }
+        if (parsed) this.recordAudit(parsed);
       }
-      if (!hasCounts) {
-        return { ok: false, reason: "audit_counts_required", from, snapshot: this.getSnapshot() };
-      }
-      const hasBlocking = this.audit.p0 > 0 || this.audit.p1 > 0;
-      if (hasBlocking && this.round >= maxAutoRounds) {
+      if (!this.canAgentAdvance({ maxAutoRounds })) {
         return {
           ok: false,
           reason: "max_auto_rounds_reached",
@@ -351,10 +380,7 @@ export class FlowState {
    */
   startSpike({ hypothesis = "", winMetric = "", worktree = "", budgetSteps = 6, ownerSessionID = null } = {}) {
     const prev = this.active ? this.phase : null;
-    this.active = true;
-    if (typeof ownerSessionID === "string" && ownerSessionID.trim().length > 0) {
-      this.ownerSessionID = ownerSessionID.trim();
-    }
+    if (!this.active) this.start("", { ownerSessionID });
     this.spikeCount += 1;
     const id = this.spikeCount;
     this.spike = {
@@ -363,7 +389,7 @@ export class FlowState {
       winMetric: String(winMetric || "").trim(),
       worktree: String(worktree || "").trim(),
       budgetSteps: Number.isInteger(budgetSteps) && budgetSteps > 0 ? budgetSteps : 6,
-      reportPath: `.ea/spikes/s${id}.md`,
+      reportPath: `${this.artifactDir}/spikes/s${id}.md`,
     };
     this.phase = FLOW_PHASES.SPIKE;
     this.history.push({
@@ -388,12 +414,13 @@ export class FlowState {
     }
     const prev = this.active ? this.phase : null;
     this.active = true;
+    const previousAudit = nextRound ? { ...this.audit } : null;
     if (nextRound) {
       this.round += 1;
       this.audit = { p0: null, p1: null, p2: null, reportPath: this.auditReportPath };
     }
     this.phase = targetPhase;
-    this.history.push({ ts: Date.now(), from: prev, to: targetPhase, round: this.round, note });
+    this.history.push({ ts: Date.now(), from: prev, to: targetPhase, round: this.round, note, previousAudit });
     this.#persist();
     return { ok: true, snapshot: this.getSnapshot() };
   }
@@ -452,9 +479,6 @@ export class FlowState {
           autoParsed = true;
         }
       }
-      if (!hasCounts && !force) {
-        return { ok: false, reason: "audit_counts_required", snapshot: this.getSnapshot() };
-      }
       const hasBlocking = hasCounts && (this.audit.p0 > 0 || this.audit.p1 > 0);
       if (hasBlocking && !force) {
         return {
@@ -492,13 +516,17 @@ export class FlowState {
   }
 
   getSnapshot() {
+    const reviews = this.history.filter((item) => counts(item?.previousAudit));
     return {
+      firstBlockers: reviews.length ? blockers(reviews[0].previousAudit) : null,
+      previousAudit: this.history.findLast((item) => item?.previousAudit)?.previousAudit,
       active: this.active,
       ownerSessionID: this.ownerSessionID,
       goal: this.goal,
       phase: this.phase,
       gateMode: this.gateMode,
       round: this.round,
+      artifactDir: this.artifactDir,
       roundDir: this.roundDir,
       auditReportPath: this.auditReportPath,
       audit: { ...this.audit },
@@ -508,27 +536,20 @@ export class FlowState {
     };
   }
 
-  formatStatus(sessionID = null) {
-    if (!this.active) {
-      return `flow: inactive (mode=${this.gateMode}, last_phase=${this.phase}, round=${this.round}${this.goal ? `, goal="${this.goal}"` : ""})`;
-    }
-    const auditStr =
-      this.audit.p0 !== null && this.audit.p1 !== null
-        ? `P0=${this.audit.p0}, P1=${this.audit.p1}, P2=${this.audit.p2 ?? 0}`
-        : "unrecorded";
-    const bindingNote =
-      sessionID && !this.isOwnedBy(sessionID)
-        ? " | session=unbound (run /ea-flow attach to take over)"
-        : "";
-    const lines = [
-      `flow: ACTIVE | phase=${this.phase.toUpperCase()} | round=${this.round} | mode=${this.gateMode}${this.goal ? ` | goal="${this.goal}"` : ""}${bindingNote}`,
-      `artifacts: spec=.ea/spec.md, decisions=.ea/decisions.md, audit=${this.auditReportPath} (${auditStr})`,
-    ];
-    if (this.spike && this.phase === FLOW_PHASES.SPIKE) {
-      lines.push(
-        `spike: s${this.spike.id} (budget=${this.spike.budgetSteps} steps, report=${this.spike.reportPath}${this.spike.hypothesis ? `, hypothesis="${this.spike.hypothesis}"` : ""})`,
-      );
-    }
+  formatStatus(limit = 3) {
+    if (!this.active) return "[ea] 工作流未启动 · /ea-flow <目标>";
+    const snap = this.getSnapshot();
+    const round = this.gateMode === "auto" && this.round <= limit ? `${this.round}/${limit}` : this.round;
+    const steps = ["design", "build", "blind-audit", "triage", "ship"];
+    const index = steps.indexOf(this.phase);
+    const lines = [`[ea] ${modes[this.gateMode]} · 第 ${round} 轮 · ${phases[this.phase]}中`];
+    if (index >= 0) lines.push(steps.map((step, i) => `${phases[step]} ${i < index ? "✓" : i === index ? "●" : "○"}`).join("　"));
+    else if (this.spike) lines.push(`实验 #${this.spike.id} · 预算 ${this.spike.budgetSteps} 步 · ${this.spike.hypothesis}`);
+    if (this.goal) lines.push(`目标：${this.goal}`);
+    if (counts(this.audit)) lines.push(`本轮盲评：${counts(this.audit)}`);
+    else if (counts(snap.previousAudit)) lines.push(`上轮盲评：${counts(snap.previousAudit)}`);
+    if (!this.canAgentAdvance({ maxAutoRounds: limit })) lines.push("确认后用 /ea-next 继续");
+    lines.push(`产物：${this.artifactDir}`);
     return lines.join("\n");
   }
 }

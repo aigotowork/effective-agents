@@ -2,7 +2,7 @@
 
 ## One-Liner
 
-- **EN**: Stop micro-stepping. Effective Agents v1.0.0 is a zero-dependency OpenCode V2 plugin combining orthogonal execution profiles (`standard` / `sprint` / `sprint-team`), a project-persistent soft delivery flow (`DESIGN → BUILD → BLIND_AUDIT → TRIAGE → SHIP`), and KV-cache-friendly runtime circuit breakers.
+- **EN**: Stop micro-stepping. Effective Agents v1.0.0 is a zero-dependency OpenCode V2 plugin combining orthogonal execution profiles (`standard` / `sprint` / `sprint-team`), a session-local soft delivery flow (`DESIGN → BUILD → BLIND_AUDIT → TRIAGE → SHIP`), and KV-cache-friendly runtime circuit breakers.
 - **ZH**: 停止挤牙膏式单步试探。Effective Agents v1.0.0 是一款零依赖 OpenCode V2 插件，通过正交三层设计（执行节奏 × 软性交付流 × 运行时尾部熔断），把碎片微步收敛为高密度并行批次交付。
 
 ## One-Line Install
@@ -15,8 +15,8 @@ curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh
 
 1. Coding agents rarely waste turns because they lack intelligence. They waste turns because they fall into two loops: reading one file at a time, and patching around the same failing error.
 2. We shipped **Effective Agents v1.0.0** for OpenCode V2 — zero dependencies, three strictly orthogonal layers:
-   - **Execution Profiles**: `standard`, `sprint` (10-step single agent), `sprint-team` (8-turn concurrent with subagent downgrade to `standard`)
-   - **Soft Delivery Flow**: `DESIGN → BUILD → BLIND_AUDIT → TRIAGE → SHIP` persisted in `.ea/flow.json`, session-bound with human gates and automatic transitions, external skills restricted to project-local install only
+   - **Execution Profiles**: `standard`, `sprint` (10-step single agent), `sprint-team` (8-turn concurrent with scoped `sprint` workers)
+   - **Soft Delivery Flow**: `DESIGN → BUILD → BLIND_AUDIT → TRIAGE → SHIP` with session-local state and autonomous transitions, external skills restricted to project-local install only
    - **Runtime Guard**: 5 anti-patterns (`serial-exploration`, `micro-patching`, `retry-loop`, `stalled-drift`, `sprint-pacing`) appended as 80–150 token `<system-reminder>` to `event.messages` tail — never mutating static `event.system` or persisted history
 3. Measured numbers:
    - Live sessions: parallel batch density `1.50 → 6.25 tools/step` (**+316.7%**), `88.5%` KV cache hit rate
@@ -38,9 +38,9 @@ curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh
 直接按 `< 2k Token` 报警在 25 条真实历史会话回放里触发率高达 **84.87%**，若将动态提醒写入 `system`，还可能影响前缀缓存复用。
 
 所以我们把 **Effective Agents v1.0.0**（MIT 开源，零外部依赖）重构为三层正交架构：
-- **执行节奏（Profile，会话级）**：默认 `standard` 小改动直达；`/ea sprint`（10 步冲刺）；`/ea team`（8 轮主从并发，子 Agent 自动降级防递归）。
-- **软性交付流（Flow + SPIKE，项目级 `.ea/flow.json`）**：`/ea flow <目标>` 启动 `DESIGN → BUILD → BLIND_AUDIT → TRIAGE → SHIP`，设计期引入外部技能严格限制在当前项目本地安装（严禁全局），Flow 指令不注入子会话以减少盲评上下文污染。
-- **运行时守卫（Runtime Guard）**：豁免 `>=3` 并行工具、复合批处理、落盘脚本与健康 `edit → 通过测试` 闭环，只在连续低效、窗口交替报错或冲刺偏航时于出站 `event.messages` 末尾追加 80–150 token 提醒，不污染持久化历史。
+- **执行节奏（Profile，会话级）**：默认 `standard` 小改动直达；`/ea sprint`（10 步冲刺）；`/ea team`（8 轮主从并发，子 Agent 在分工范围内冲刺）。
+- **软性交付流（Flow + SPIKE，会话级）**：`/ea flow <目标>` 启动 `DESIGN → BUILD → BLIND_AUDIT → TRIAGE → SHIP`，设计期引入外部技能严格限制在当前项目本地安装（严禁全局），Flow 指令不注入子会话以减少盲评上下文污染。
+- **运行时守卫（Runtime Guard）**：豁免 `>=3` 并行工具、复合批处理、落盘脚本与健康 `edit → 通过测试` 闭环，只在连续低效、窗口交替报错或冲刺偏航时于出站 `event.messages` 末尾追加 80–150 token 提醒，阶段指引只追加一次。
 
 实测数据：
 - 25 条真实会话离线回放（357 步）：触发率由 `84.87%` 压降至 `19.61%`；

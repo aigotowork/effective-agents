@@ -48,9 +48,13 @@ export class InterventionComposer {
   /**
    * Return the optional profile prompt (`sprint`, `sprint-team`), or null for `standard`.
    * @param {string} [profile]
+   * @param {boolean} [worker]
    * @returns {string | null}
    */
-  getProfilePrompt(profile = this.config.profile) {
+  getProfilePrompt(profile = this.config.profile, worker = false) {
+    if (worker && profile === PROFILES.SPRINT) {
+      return this.registry.render(this.config.language, "sprint-worker", { budgetSteps: this.config.sprintBudgetSteps });
+    }
     const templateName = PROFILE_TO_TEMPLATE[profile];
     if (!templateName) return null;
     return this.registry.getTemplate(this.config.language, templateName);
@@ -72,7 +76,7 @@ export class InterventionComposer {
         : `（目标：${flowSnapshot.goal}）`
       : "";
     const prevRound = Math.max(1, flowSnapshot.round - 1);
-    const prevAuditPath = `.ea/rounds/r${prevRound}/audit.md`;
+    const prevAuditPath = `${flowSnapshot.artifactDir}/rounds/r${prevRound}/audit.md`;
     const auditSummary =
       flowSnapshot.audit.p0 !== null && flowSnapshot.audit.p1 !== null
         ? `P0=${flowSnapshot.audit.p0}, P1=${flowSnapshot.audit.p1}, P2=${flowSnapshot.audit.p2 ?? 0}`
@@ -81,12 +85,13 @@ export class InterventionComposer {
           : "未记录";
 
     const spike = flowSnapshot.spike;
-    const gateMode = flowSnapshot.gateMode || FLOW_GATE_MODES.GATES;
+    const gateMode = flowSnapshot.gateMode || FLOW_GATE_MODES.AUTO;
     const transitionInstruction = this.#formatFlowTransition(flowSnapshot.phase, gateMode, isEn);
     return this.registry.render(this.config.language, templateName, {
       round: flowSnapshot.round,
       nextRound: flowSnapshot.round + 1,
       goalSuffix,
+      artifactDir: flowSnapshot.artifactDir,
       gateMode,
       transitionInstruction,
       auditReportPath: flowSnapshot.auditReportPath,
@@ -98,7 +103,7 @@ export class InterventionComposer {
         spike?.winMetric ||
         (isEn ? "(define quantifiable win metric before coding)" : "（动手前先写死可量化胜出指标）"),
       spikeBudgetSteps: spike?.budgetSteps ?? this.config.spikeBudgetSteps,
-      spikeReportPath: spike?.reportPath || ".ea/spikes/s1.md",
+      spikeReportPath: spike?.reportPath || `${flowSnapshot.artifactDir}/spikes/s1.md`,
     });
   }
 
@@ -135,20 +140,15 @@ export class InterventionComposer {
           ? "Once final verification passes and the handoff summary is ready, call `ea_flow_advance` directly to close the workflow."
           : "最终验证通过并准备好交付清单后，直接调用 `ea_flow_advance` 自动完成并关闭工作流。";
       }
-      if (phase === FLOW_PHASES.BLIND_AUDIT) {
-        return isEn
-          ? "Once the report and `Audit Summary: P0=<n>, P1=<n>, P2=<n>` are written, call `ea_flow_advance` directly (passing `p0`/`p1`/`p2`) to enter `TRIAGE` and continue immediately — do not pause for `/ea-next`."
-          : "报告及首行 `Audit Summary: P0=<数>, P1=<数>, P2=<数>` 落盘后，直接调用 `ea_flow_advance`（传入 `p0`/`p1`/`p2`）自动进入 `TRIAGE` 并继续归因，无需停下等待 `/ea-next`。";
-      }
       return isEn
-        ? `Once exit criteria for this phase are met, call \`ea_flow_advance\` directly to enter \`${nextTarget}\` and continue immediately — do not pause for \`/ea-next\`.`
-        : `满足本阶段出口条件后，直接调用 \`ea_flow_advance\` 自动推进至 \`${nextTarget}\` 并立即继续执行，无需停下等待 \`/ea-next\`。`;
+        ? `Use judgment. Skip unnecessary work; ask only for consequential decisions. When ready, call ea_flow_advance to continue to ${nextTarget}. Counts are optional; pass p0/p1 for blockers requiring another round.`
+        : `自行判断，略过无价值的步骤，仅在关键取舍需要用户决定时询问。就绪后调用 ea_flow_advance 继续到 ${nextTarget}。计数可选；有阻断需回流时传 p0/p1。`;
     }
 
     if (phase === FLOW_PHASES.TRIAGE) {
       return isEn
-        ? "**Human Decision Gate**: stop after presenting the root-cause summary and P0/P1 counts; ask the user to run `/ea-next` (converge to `SHIP` or reloop `DESIGN`) or `/ea-spike <hypothesis> | <winMetric>`."
-        : "**人工决策闸口**：输出根因归类与 P0/P1 计数后停下，提示用户执行 `/ea-next`（清零进 `SHIP` 或回流下一轮 `DESIGN`）或 `/ea-spike <假设> | <指标>`。";
+        ? "**Human Decision Gate**: stop after presenting the root-cause summary; ask the user to run `/ea-next` (converge to `SHIP` or reloop `DESIGN`) or `/ea-spike <hypothesis> | <winMetric>`."
+        : "**人工决策闸口**：输出根因归类后停下，提示用户执行 `/ea-next`（清零进 `SHIP` 或回流下一轮 `DESIGN`）或 `/ea-spike <假设> | <指标>`。";
     }
     return isEn
       ? `**Human Decision Gate**: present key artifacts and trade-offs concisely, then stop and ask the user to run \`/ea-next\` (optionally with extra notes) to enter \`${nextTarget}\`.`
@@ -158,15 +158,28 @@ export class InterventionComposer {
   /**
    * Render a targeted intervention directive for the classified anti-pattern.
    * @param {import("./SessionEfficiencyState.js").PendingIntervention} intervention
+   * @param {boolean} [worker]
    * @returns {string}
    */
-  compose(intervention) {
+  compose(intervention, worker = false) {
     const templateName = PATTERN_TO_TEMPLATE[intervention.pattern] || "micro-patching";
     const signals =
       intervention.structuralSignals.length > 0
         ? intervention.structuralSignals.join(", ")
         : "none";
 
+    if (worker && intervention.pattern === ANTI_PATTERNS.SPRINT_PACING) {
+      const hint = this.config.language === "en"
+        ? "Wrap up your assignment. Batch any remaining checks and return evidence, gaps and blockers to the lead."
+        : "收尾当前分工。一次发起剩余必要检查，向主控汇报证据、未完成项和阻塞。";
+      return `<system-reminder source="effective-agents" pattern="sprint-pacing">${signals}: ${hint}</system-reminder>`;
+    }
+    if (signals.includes("spike_budget_reached(")) {
+      const hint = this.config.language === "en"
+        ? "Experiment budget reached. Compare evidence with the hypothesis and summarize the result or remaining uncertainty."
+        : "实验已到预算。对照假设和已有证据，汇报结果或仍然存在的不确定性。";
+      return `<system-reminder source="effective-agents" pattern="sprint-pacing">${signals}: ${hint}</system-reminder>`;
+    }
     return this.registry.render(this.config.language, templateName, {
       level: intervention.level,
       consecutiveLowSteps: intervention.consecutiveLowSteps,
