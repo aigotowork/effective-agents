@@ -859,16 +859,13 @@ export class EfficiencyCoordinator {
 
   #handlePruneCommand(rawArgs, state = null, sessionContext = null) {
     const arg = (rawArgs || "").trim().toLowerCase();
-    const isEn = this.config.language === "en";
 
     if (arg === "off" || arg === "undo" || arg === "clear" || arg === "reset") {
       if (state) {
         state.pruneState = null;
         state.lastPruneStats = null;
       }
-      const summary = isEn
-        ? "[ea] Context pruning disabled; full original session history restored."
-        : "[ea] 已撤销上下文剪枝，下一次请求将恢复全量原始上下文。";
+      const summary = "[ea] 已撤销上下文剪枝，下一次请求将恢复全量原始上下文。";
       return {
         handled: true,
         dispatch: "synthetic",
@@ -883,12 +880,8 @@ export class EfficiencyCoordinator {
       const ps = state?.pruneState;
       const stats = state?.lastPruneStats;
       const summary = !ps
-        ? isEn
-          ? "[ea] Context pruning is currently off for this session."
-          : "[ea] 当前会话未开启上下文剪枝。"
-        : isEn
-          ? `[ea] Context pruning active: watermark <= Turn ${ps.pruneUpToTurn} (keep=${ps.keepRecent})${stats ? `, last saved ${formatTokenCount(stats.beforeTokens)} -> ${formatTokenCount(stats.afterTokens)} tokens (-${stats.savedPct}%)` : ""}.`
-          : `[ea] 当前剪枝已开启：固定水位线 ≤ Turn ${ps.pruneUpToTurn}（保留最近 ${ps.keepRecent} 轮）${stats ? `，约 ${formatTokenCount(stats.beforeTokens)} → ${formatTokenCount(stats.afterTokens)} tokens（↓${stats.savedPct}%）` : ""}。撤销用 /ea-prune off。`;
+        ? "[ea] 当前会话未开启上下文剪枝。"
+        : `[ea] 当前剪枝已开启：固定水位线 ≤ Turn ${ps.pruneUpToTurn}（保留最近 ${ps.keepRecent} 轮）${stats ? `，约 ${formatTokenCount(stats.beforeTokens)} → ${formatTokenCount(stats.afterTokens)} tokens（↓${stats.savedPct}%）` : ""}。撤销用 /ea-prune off。`;
       return {
         handled: true,
         dispatch: "synthetic",
@@ -899,21 +892,17 @@ export class EfficiencyCoordinator {
     }
 
     let keepRecent = 1;
-    let modeLabel = isEn ? "standard prune (keep last 1 turn)" : "常规剪枝（保留最近 1 轮）";
+    let modeLabel = "常规剪枝（保留最近 1 轮）";
     if (arg === "" || arg === "normal" || arg === "default") {
       keepRecent = 1;
     } else if (arg === "all" || arg === "super" || arg === "0") {
       keepRecent = 0;
-      modeLabel = isEn ? "super prune (compress last turn too)" : "超级剪枝（含最近 1 轮）";
+      modeLabel = "超级剪枝（含最近 1 轮）";
     } else if (/^\d+$/.test(arg)) {
       keepRecent = Number(arg);
-      modeLabel = isEn
-        ? `custom prune (keep last ${keepRecent} ${keepRecent === 1 ? "turn" : "turns"})`
-        : `自定义剪枝（保留最近 ${keepRecent} 轮）`;
+      modeLabel = `自定义剪枝（保留最近 ${keepRecent} 轮）`;
     } else {
-      const summary = isEn
-        ? "[ea] Usage: /ea-prune [all | <keep-turns> | off | status]"
-        : "[ea] 用法：/ea-prune [all | <保留轮数> | off | status]";
+      const summary = "[ea] 用法：/ea-prune [all | <保留轮数> | off | status]";
       return {
         handled: true,
         dispatch: "synthetic",
@@ -929,9 +918,7 @@ export class EfficiencyCoordinator {
         language: this.config.language,
       });
       if (analysis.pruneUpToTurn <= 0) {
-        const summary = isEn
-          ? `[ea] Only ${analysis.totalRealTurns} user ${analysis.totalRealTurns === 1 ? "turn" : "turns"} so far (keep=${keepRecent}); nothing to prune yet. Use /ea-prune all to compress the latest turn too.`
-          : `[ea] 当前仅有 ${analysis.totalRealTurns} 个有效回合（保留最近 ${keepRecent} 轮），暂无可剪枝的历史过程。如需连最近 1 轮也压缩，可执行 /ea-prune all。`;
+        const summary = `[ea] 当前仅有 ${analysis.totalRealTurns} 个有效回合（保留最近 ${keepRecent} 轮），暂无可剪枝的历史过程。如需连最近 1 轮也压缩，可执行 /ea-prune all。`;
         return {
           handled: true,
           dispatch: "synthetic",
@@ -952,9 +939,7 @@ export class EfficiencyCoordinator {
         state.lastPruneStats = analysis;
         state.lastPruneReminderTokens = 0;
       }
-      const summary = isEn
-        ? `[ea] Applied ${modeLabel}: compressed ${analysis.prunedTurns} turns, removed ${analysis.removedToolCalls} tool calls, ~${formatTokenCount(analysis.beforeTokens)} -> ${formatTokenCount(analysis.afterTokens)} tokens (-${analysis.savedPct}%). Watermark locked (<= Turn ${analysis.pruneUpToTurn}); undo with /ea-prune off.`
-        : `[ea] 已完成${modeLabel}：压缩 ${analysis.prunedTurns} 个历史回合，移除 ${analysis.removedToolCalls} 次工具调用，上下文约 ${formatTokenCount(analysis.beforeTokens)} → ${formatTokenCount(analysis.afterTokens)} tokens（↓${analysis.savedPct}%）。水位线已锁定（≤ Turn ${analysis.pruneUpToTurn}），撤销用 /ea-prune off。`;
+      const summary = `[ea] 已完成${modeLabel}：压缩 ${analysis.prunedTurns} 个历史回合，移除 ${analysis.removedToolCalls} 次工具调用，上下文约 ${formatTokenCount(analysis.beforeTokens)} → ${formatTokenCount(analysis.afterTokens)} tokens（↓${analysis.savedPct}%）。水位线已锁定（≤ Turn ${analysis.pruneUpToTurn}），撤销用 /ea-prune off。`;
       return {
         handled: true,
         dispatch: "synthetic",
@@ -976,9 +961,7 @@ export class EfficiencyCoordinator {
       state.pruneState = pendingWatermark;
       state.lastPruneReminderTokens = 0;
     }
-    const summary = isEn
-      ? `[ea] Scheduled ${modeLabel}; watermark will lock on the next model call. Undo with /ea-prune off.`
-      : `[ea] 已开启${modeLabel}，将在下一次请求时锁定固定水位线。撤销用 /ea-prune off。`;
+    const summary = `[ea] 已开启${modeLabel}，将在下一次请求时锁定固定水位线。撤销用 /ea-prune off。`;
     return {
       handled: true,
       dispatch: "synthetic",

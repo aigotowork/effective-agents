@@ -154,7 +154,7 @@ function extractModifiedFile(toolName, input) {
  * @param {string} [language]
  * @returns {string}
  */
-export function formatFootprint(toolCallCount, modifiedFiles, language = "zh-CN") {
+export function formatFootprint(toolCallCount, modifiedFiles, language = "en") {
   if (toolCallCount <= 0) return "";
   const shown = modifiedFiles.slice(0, MAX_FOOTPRINT_FILES);
   const extra = modifiedFiles.length - shown.length;
@@ -318,7 +318,7 @@ export function segmentHookMessages(messages) {
  *   }
  * }}
  */
-export function pruneHookMessages(messages, watermark, { language = "zh-CN" } = {}) {
+export function pruneHookMessages(messages, watermark, { language = "en" } = {}) {
   const beforeTokens = estimateTokens(messages);
   if (!Array.isArray(messages) || !watermark || watermark.pruneUpToTurn <= 0) {
     return {
@@ -418,7 +418,7 @@ export function pruneHookMessages(messages, watermark, { language = "zh-CN" } = 
  * @param {any[]} sessionMessages
  * @param {{ keepRecent: number, language?: string }} options
  */
-export function analyzeSessionContext(sessionMessages, { keepRecent = 1, language = "zh-CN" } = {}) {
+export function analyzeSessionContext(sessionMessages, { keepRecent = 1, language = "en" } = {}) {
   const list = Array.isArray(sessionMessages) ? sessionMessages : [];
   let startIdx = 0;
   let compactionAnchorID = null;

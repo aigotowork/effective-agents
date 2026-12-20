@@ -74,21 +74,24 @@ function feed(coordinator, events) {
   for (const ev of events) coordinator.handleEvent(ev);
 }
 
-test("injects static KV-cache-friendly baseline into system prompt when enabled (idempotent)", () => {
+test("injects static KV-cache-friendly English baseline by default (idempotent) and supports zh-CN", () => {
   const coordinator = new EfficiencyCoordinator({ enableBaseline: true, enableRuntimeGuard: false });
+  assert.equal(coordinator.config.language, "en");
   const ctx = { sessionID: "ses_1", system: [], messages: [] };
   assert.equal(coordinator.handleContextHook(ctx), null);
   assert.equal(coordinator.handleContextHook(ctx), null);
   assert.equal(ctx.system.length, 1);
   assert.match(ctx.system[0].text, /Effective Execution Baseline/);
-  assert.match(ctx.system[0].text, /批（Batch）/);
-  assert.match(ctx.system[0].text, /契约/);
-  assert.match(ctx.system[0].text, /垂直切片/);
+  assert.match(ctx.system[0].text, /Merge First/);
+  assert.match(ctx.system[0].text, /contracts/i);
   assert.match(ctx.system[0].text, /subagent/);
-  assert.match(ctx.system[0].text, /落盘脚本/);
-  assert.match(ctx.system[0].text, /面向对象与面向领域/);
-  assert.match(ctx.system[0].text, /单\/双向门/);
-  assert.match(ctx.system[0].text, /最终态/);
+  assert.match(ctx.system[0].text, /One-Way/i);
+  assert.match(ctx.system[0].text, /clean final state/i);
+
+  const zhCoord = new EfficiencyCoordinator({ enableBaseline: true, enableRuntimeGuard: false, language: "zh-CN" });
+  const zhCtx = { sessionID: "ses_zh", system: [], messages: [] };
+  zhCoord.handleContextHook(zhCtx);
+  assert.match(zhCtx.system[0].text, /最大批密度/);
 });
 
 test("classifies consecutive read-only low steps as serial-exploration and honors cooldown/escalation", () => {
@@ -147,7 +150,7 @@ test("exempts clean 1-file edit->passing-test cycle while flagging fragmented mu
   const injected = coordinator.handleContextHook({ sessionID: "ses_1", system: [], messages: [] });
   assert.ok(injected);
   assert.match(injected, /pattern="micro-patching"/);
-  assert.match(injected, /并行 `edit`\/`write`/);
+  assert.match(injected, /parallel `edit`\/`write`/);
 });
 
 test("classifies high-token repeated tool failures as retry-loop architecture review", () => {
@@ -667,7 +670,7 @@ test("manages 4+1 soft delivery workflow (DESIGN->BUILD->BLIND_AUDIT->TRIAGE->re
     assert.equal(designCtx.messages.length, 1);
     assert.match(designCtx.messages[0].content[0].text, /Flow Phase 1\/4: DESIGN/);
     assert.match(designCtx.messages[0].content[0].text, /Build invoice API/);
-    assert.match(designCtx.messages[0].content[0].text, /严禁全局安装/);
+    assert.match(designCtx.messages[0].content[0].text, /NEVER install globally/i);
 
     // Subagent must NOT receive lead flow prompt (preserves blind-audit isolation)
     const auditorCtx = { sessionID: "ses_auditor", system: [], messages: [] };

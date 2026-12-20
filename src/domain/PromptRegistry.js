@@ -22,7 +22,7 @@ export class PromptRegistry {
 
   /**
    * Load raw template text for `<lang>/<name>.md`.
-   * Falls back to `zh-CN` if the requested language file is absent.
+   * Falls back to `en` if the requested language file is absent.
    * @param {string} language
    * @param {string} name
    * @returns {string}
@@ -32,7 +32,7 @@ export class PromptRegistry {
     if (this.cache.has(key)) return this.cache.get(key);
 
     const primaryPath = path.join(this.promptsDir, language, `${name}.md`);
-    const fallbackPath = path.join(this.promptsDir, "zh-CN", `${name}.md`);
+    const fallbackPath = path.join(this.promptsDir, "en", `${name}.md`);
     const targetPath = fs.existsSync(primaryPath) ? primaryPath : fallbackPath;
 
     const content = fs.readFileSync(targetPath, "utf8").trim();

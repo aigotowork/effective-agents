@@ -133,16 +133,16 @@
       ],
     },
     sprint: {
-      toolsMetric: "Budget <em>10 步</em>",
-      stepsMetric: "Pacing <em>ON</em>",
-      meta: "CMD: /ea-sprint<br/>SYSTEM: baseline.md (static)<br/>TAIL: &lt;ea-profile name='sprint'&gt;<br/>GUARD: sprint-pacing L1/L2",
-      kvLabel: "Friendly (Sprint Static)",
-      reminderTitle: "sprint-pacing · 步数预算追踪",
-      reminderBody: "过半（5/10 步）仍零写入触发 L1；触达 10/10 步未收口触发 L2 提醒收束。",
+      toolsMetric: "Ceiling <em>≤10 步</em>",
+      stepsMetric: "Merge <em>First</em>",
+      meta: "CMD: /ea-sprint<br/>SYSTEM: en/baseline.md (static)<br/>TAIL: &lt;ea-profile name='sprint'&gt;<br/>GUARD: sprint-pacing L1/L2",
+      kvLabel: "Friendly (Static EN Prefix)",
+      reminderTitle: "sprint-pacing · 上限追踪（非目标配额）",
+      reminderBody: "10 步为硬上限而非目标，能 2–4 步合并收口绝不拆批；过半零写入触发 L1，触顶触发 L2。",
       groups: [
         {
-          ts: "STEP 1-2",
-          title: "Batch 1: Full context & test baseline",
+          ts: "WAVE 1",
+          title: "Read Wave: All layout, contracts & configs",
           tone: "emerald",
           collapsed: false,
           items: [
@@ -151,13 +151,12 @@
           ],
         },
         {
-          ts: "STEP 3-8",
-          title: "Batch 2: Contracts → Layer-wide parallel writes",
+          ts: "WAVE 2-3",
+          title: "Merged Write Wave → Unified Verify",
           tone: "ochre",
           collapsed: false,
           items: [
-            "write domain/contracts.ts (compilable)",
-            "parallel write services/* + handlers/*",
+            "parallel write contracts + services + tests + docs",
             "shell scripts/verify-all.mjs (single pass)",
           ],
         },

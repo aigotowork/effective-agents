@@ -175,7 +175,7 @@ test("handles interrupted turns, pure Q&A turns, Anthropic tool_result user mess
   assert.equal(res.messages[2].content[0].text, "4");
   // Turn 2 interrupted turn has footprint fallback and no orphaned tool_result
   assert.equal(res.messages[3].content, "Read big file");
-  assert.equal(res.messages[4].content[0].text, "[已剪枝: 1 次工具调用]");
+  assert.equal(res.messages[4].content[0].text, "[pruned: 1 tool call]");
   // Control chatter dropped
   assert.equal(res.stats.removedControlTurns, 1);
   // Turn 3 kept intact

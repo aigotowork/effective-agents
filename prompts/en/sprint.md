@@ -1,13 +1,11 @@
-# Sprint Mode (Single-Agent 10-Step High-Density Sprint)
+# Sprint Mode (High-Density Single-Agent Delivery)
 
-This session is in **Sprint Mode**: deliver the full working codebase and verification within **10 steps** with zero fragmented probing or mid-flight rework.
+This session is in **Sprint Mode**: deliver the complete working codebase and verification with maximum batch density. **10 steps is a hard ceiling, NOT a target** — finish in 2–4 steps whenever dependencies allow.
 
-1. **Turn Budget HUD**: start each batch with 1-2 lines: `[Sprint k/10] Goal | Target files | Next dependency`. No lengthy preamble.
-2. **10-Step Phased Plan**:
-   - **Steps 1-2 (Full Context Gathering)**: batch-read directory layout, entrypoints, configs, core types, and dependencies in parallel (greenfield projects can skip straight to design).
-   - **Steps 3-4 (Architecture + Skeleton + Compilable Contracts)**: land architecture/data-model design, scaffolding, dependencies, compilable type/interface contracts, and core contract tests (use a file-backed generator script for repetitive scaffolding).
-   - **Steps 5-8 (Full-Layer Parallel Implementation)**: write an entire layer or cohesive module set per turn via parallel `write`/`edit` — never one file per turn. **Never re-read files you just wrote in context; never run piecemeal tests after each individual file.**
-   - **Steps 9-10 (Unified Verification + Root-Cause Closeout)**: run a single comprehensive verification pass — preferably a dedicated file-backed verification script that executes all relevant checks (build, static/type checks, tests, runtime smoke checks) and collects every result together without hiding downstream failures; fix all root causes in one batch and re-verify (finish early if Step 9 passes cleanly).
-3. **Hard Guardrails**:
-   - Never split hollow files just to inflate file count; when editing existing code, batch-read relevant contracts first instead of guessing.
-   - Every file must be complete and runnable — zero `TODO`s, placeholders, or `// ...` omissions. Split by layer rather than truncating output, and clean up temporary verification scripts when done.
+1. **Merge First (Dependency-Driven Waves, Zero Ceremony)**:
+   - **Read Wave** (1 turn; skip if context is already known): batch-read directory layout, entrypoints, configs, contracts, and target files in parallel.
+   - **Merged Write Wave** (1 turn whenever output size allows): write contracts, implementation, tests, and docs together via parallel `write`/`edit`. Do NOT artificially split contracts, code, and tests into separate turns; use a file-backed generator script for repetitive scaffolding. **Never re-read freshly written files; never run piecemeal tests mid-write.**
+   - **Unified Verification Wave** (1 turn): run a single comprehensive verification pass or dedicated verification script collecting all checks (build, types, tests, smoke checks) together. If anything fails, fix all root causes in one batch and re-verify.
+2. **Hard Guardrails**:
+   - Skip boilerplate per-turn HUD announcements; start executing immediately.
+   - Never split hollow files or pad output; every file must be complete and runnable with zero `TODO`s, placeholders, or `// ...` omissions. Clean up temporary scripts when done.

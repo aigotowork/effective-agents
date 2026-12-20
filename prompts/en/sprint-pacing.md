@@ -1,8 +1,8 @@
 <system-reminder source="effective-agents" pattern="sprint-pacing" level="{{level}}">
-Sprint pacing alert: now at step {{turnStep}}/{{budgetSteps}} (remaining budget: {{remainingSteps}}; {{metrics}}; signals: {{signals}}).
+Sprint pacing alert: now at step {{turnStep}}/{{budgetSteps}} ceiling (remaining: {{remainingSteps}}; {{metrics}}; signals: {{signals}}).
 
 Immediate course correction:
 1. Stop piecemeal reads, re-reading freshly written files, and mid-sprint micro-checks.
-2. Execute one high-density delivery batch on the next turn: write all remaining cohesive files in parallel (or dispatch disjoint `subagent` workers in `sprint-team` mode), then run a unified verification script or single full verification pass to collect all results and close out.
-3. Never leave `TODO`s, placeholders, or omitted code to hit the budget.
+2. Merge all remaining independent writes (code, tests, docs) into the very next turn via parallel `write`/`edit` (or disjoint `subagent` fan-out in `sprint-team`), then close out in a single unified verification pass.
+3. Never leave `TODO`s, placeholders, or omitted code to stay under the ceiling.
 </system-reminder>

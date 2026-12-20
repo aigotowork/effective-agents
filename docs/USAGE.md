@@ -77,12 +77,12 @@ effective-agents uninstall        # 卸载插件
 
 以下以中文模板为例（英文版在 `prompts/en/` 完全对应）：
 
-### 1. 常驻静态基线（`prompts/zh-CN/baseline.md`，所有 `enforce` 会话注入 `event.system`）
-- 覆盖 6 条普适理念与纪律：**规模分级**、**批次声明与四阶段流**、**契约先行/SSOT/数据驱动**、**垂直切片与并发扇出**、**单/双向门自主决策**、**根因止损与干净最终态**。
+### 1. 常驻静态基线（默认英文 `prompts/en/baseline.md`，可选 `zh-CN`，注入 `event.system`）
+- 核心原则为 **Merge First（最大批密度）**：只因硬数据依赖或输出上限拆批，常规任务 2~3 轮收口（并行全读 → 合并全写 → 统一验证），同步覆盖**可执行契约/SSOT**、**并发扇出/落盘脚本**、**单/双向门自主决策**、**根因止损与干净最终态**。
 
-### 2. 可选执行节奏 Profile（开启时追加至 `event.system`）
-- **`sprint`**（`prompts/zh-CN/sprint.md`）：10 步阶段拓扑（1~2 上下文 → 3~4 架构契约 → 5~8 按层全量并行写入、禁重读与中途碎测 → 9~10 统一全量验证收口）+ HUD 倒计时。
-- **`sprint-team`**（`prompts/zh-CN/sprint-team.md`，仅主会话）：8 轮主从并发流（1~2 上下文 → 3~4 锁死契约 → 5~6 互斥目录并发派 `subagent` → 7~8 集成与统一验证）。
+### 2. 可选冲刺 Profile（出站 `messages[tail]` 注入，不污染 System Prompt）
+- **`sprint`**（`prompts/en/sprint.md`）：单 Agent 高密度冲刺，**10 步为硬上限而非目标**（依赖允许时 2~4 步直接收口），合并全写、禁重读与中途碎测。
+- **`sprint-team`**（`prompts/en/sprint-team.md`，仅主会话）：主从并发冲刺，**8 轮主控为硬上限**（探查+锁契约 → 互斥目录并发派 `subagent` → 合并集成与统一验证）。
 
 ### 3. 软性交付流阶段提示词（Flow 激活时，仅主会话 `event.system`，按阶段切换）
 

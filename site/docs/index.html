@@ -98,7 +98,7 @@ curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh -s -- --unin
 
           <section id="slash" class="doc-section">
             <h2>对话内斜杠命令</h2>
-            <p>输入 <code>/ea-</code> 即可在 OpenCode 命令面板中直接发现全部子命令（同时向后兼容 <code>/ea &lt;子命令&gt;</code>）。纯控制命令通过 <code>synthetic(resume: false)</code> 静默回执，<strong>不消耗模型推理与 token</strong>；动态 Profile / Flow 指令仅挂载于出站 <code>messages[tail]</code>，绝不改写静态 System Prompt。</p>
+            <p>输入 <code>/ea-</code> 即可在 OpenCode 命令面板中直接发现全部子命令（同时向后兼容 <code>/ea &lt;子命令&gt;</code>）。模型提示词默认英文（<code>language: "en"</code>，可选 <code>zh-CN</code>），用户回执保持中文；纯控制命令走 <code>synthetic(resume: false)</code> 零模型消耗；动态 Profile / Flow 仅挂载于出站 <code>messages[tail]</code>，绝不改写静态 System Prompt。</p>
             <pre class="code-frame">/ea                           # 查看当前状态与活跃 Flow（/ea help 查速查）
 /ea-prune [all | N | off]     # 无损剪枝历史过程（默认留近1轮 / all全压 / off撤销）
 /ea-sprint [任务]             # 单 Agent 10 步冲刺（附任务则切换并立即执行）

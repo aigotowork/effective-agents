@@ -107,7 +107,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   pruneReminderTokens: 80_000,
   pruneReminderMinTurns: 3,
   windowSize: 12,
-  language: "zh-CN",
+  language: "en",
   commandPrefix: "/ea",
   telemetryLogPath: null,
   projectDir: null,
@@ -189,7 +189,7 @@ export function normalizeConfig(raw = {}) {
     ? source.injectionTarget
     : DEFAULT_CONFIG.injectionTarget;
 
-  const language = source.language === "en" ? "en" : "zh-CN";
+  const language = source.language === "zh-CN" ? "zh-CN" : "en";
   let telemetryLogPath = DEFAULT_CONFIG.telemetryLogPath;
   if (source.telemetryLogPath === false || source.telemetryLogPath === null || source.telemetryLogPath === "") {
     telemetryLogPath = null;
