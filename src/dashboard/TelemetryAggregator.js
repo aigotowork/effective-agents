@@ -223,6 +223,8 @@ function computeKpis(sessions) {
   let totalInputTokens = 0;
   let cacheMeasuredInputTokens = 0;
   let outputTokens = 0;
+  let positiveDeltaInTotal = 0;
+  let positiveDeltaInSteps = 0;
   let filesReadCount = 0;
   let filesWrittenCount = 0;
   let linesAdded = 0;
@@ -247,6 +249,8 @@ function computeKpis(sessions) {
     totalInputTokens += s.totalInputTokens;
     cacheMeasuredInputTokens += s.cacheMeasuredInputTokens || 0;
     outputTokens += s.outputTokens;
+    positiveDeltaInTotal += s.positiveDeltaInTotal || 0;
+    positiveDeltaInSteps += s.positiveDeltaInSteps || 0;
     filesReadCount += s.filesReadCount;
     filesWrittenCount += s.filesWrittenCount;
     linesAdded += s.linesAdded;
@@ -263,6 +267,9 @@ function computeKpis(sessions) {
     ? +((cacheReadTokens / cacheMeasuredInputTokens) * 100).toFixed(1)
     : 0;
   const toolFailRatePct = totalTools > 0 ? +((failedTools / totalTools) * 100).toFixed(1) : 0;
+  const avgOutputPerStep = totalSteps > 0 ? Math.round(outputTokens / totalSteps) : 0;
+  const avgDeltaInPerStep =
+    positiveDeltaInSteps > 0 ? Math.round(positiveDeltaInTotal / positiveDeltaInSteps) : 0;
 
   return {
     sessions: sessions.length,
@@ -281,6 +288,8 @@ function computeKpis(sessions) {
     cacheWriteTokens,
     totalInputTokens,
     outputTokens,
+    avgOutputPerStep,
+    avgDeltaInPerStep,
     cacheHitRatePct,
     filesReadCount,
     filesWrittenCount,
@@ -325,6 +334,8 @@ function computeProjectBreakdown(sessions) {
       cacheHitRatePct: k.cacheHitRatePct,
       totalInputTokens: k.totalInputTokens,
       outputTokens: k.outputTokens,
+      avgOutputPerStep: k.avgOutputPerStep,
+      avgDeltaInPerStep: k.avgDeltaInPerStep,
       linesAdded: k.linesAdded,
       linesDeleted: k.linesDeleted,
       eaActionsCount: k.eaActionsCount,
@@ -386,7 +397,8 @@ function computeProfileComparison(sessions) {
       avgToolsPerStep: k.avgToolsPerStep,
       batchRatePct: k.batchRatePct,
       cacheHitRatePct: k.cacheHitRatePct,
-      avgOutputPerStep: k.totalSteps > 0 ? Math.round(k.outputTokens / k.totalSteps) : 0,
+      avgOutputPerStep: k.avgOutputPerStep,
+      avgDeltaInPerStep: k.avgDeltaInPerStep,
       linesChanged: k.linesAdded + k.linesDeleted,
     };
   });
@@ -481,6 +493,7 @@ export function aggregateTelemetryRecords(records, options = {}) {
       detailsBySession.set(sid, {
         summary: enriched,
         steps: [],
+        turns: [],
         markers: [],
         eaImpacts: [],
         toolCounts: {},
@@ -505,6 +518,8 @@ export function aggregateTelemetryRecords(records, options = {}) {
 
     let explicitTurns = 0;
     let inferredTurns = 0;
+    let currentTurnIndex = 1;
+    let pendingTurnAdvance = false;
     let totalTools = 0;
     let batchedSteps = 0;
     let lowEffSteps = 0;
@@ -538,13 +553,15 @@ export function aggregateTelemetryRecords(records, options = {}) {
 
       if (ev.kind === "turn.started") {
         explicitTurns += 1;
+        currentTurnIndex = ev.turnIndex || explicitTurns;
+        pendingTurnAdvance = false;
         if (day) day.turns += 1;
         markers.push({
           type: "turn",
           ts,
           stepIndex: steps.length,
-          turnIndex: ev.turnIndex || explicitTurns,
-          label: `Turn ${ev.turnIndex || explicitTurns}`,
+          turnIndex: currentTurnIndex,
+          label: `Turn ${currentTurnIndex}`,
           profile: ev.profile || "standard",
         });
         continue;
@@ -587,6 +604,10 @@ export function aggregateTelemetryRecords(records, options = {}) {
       }
 
       if (ev.kind === "step.ended") {
+        if (pendingTurnAdvance && explicitTurns === 0) {
+          currentTurnIndex += 1;
+          pendingTurnAdvance = false;
+        }
         const stepIdx = steps.length + 1;
         const agent = ev.agent || lastAgent || "unknown";
         lastAgent = agent;
@@ -634,7 +655,10 @@ export function aggregateTelemetryRecords(records, options = {}) {
         filesWrittenCount += fWriteCnt;
         linesAdded += added;
         linesDeleted += deleted;
-        if (ev.finish === "stop") inferredTurns += 1;
+        if (ev.finish === "stop") {
+          inferredTurns += 1;
+          pendingTurnAdvance = true;
+        }
 
         if (day) {
           day.steps += 1;
@@ -654,6 +678,7 @@ export function aggregateTelemetryRecords(records, options = {}) {
 
         steps.push({
           index: stepIdx,
+          turnIndex: currentTurnIndex,
           ts,
           messageID: ev.messageID || "",
           agent,
@@ -671,7 +696,9 @@ export function aggregateTelemetryRecords(records, options = {}) {
           cacheReadTokens: cacheRead,
           cacheWriteTokens: cacheWrite,
           totalInputTokens: totIn,
+          cacheHitRatePct: totIn > 0 && hasCacheMeasure ? +((cacheRead / totIn) * 100).toFixed(1) : 0,
           inputDeltaTokens: ev.inputDeltaTokens ?? null,
+          nextDeltaIn: null,
           outputTokens: outTok,
           reasoningTokens: reasTok,
           filesRead: fRead,
@@ -687,6 +714,24 @@ export function aggregateTelemetryRecords(records, options = {}) {
     }
 
     if (steps.length === 0 && eaActionsCount === 0) continue;
+
+    // Compute per-step feed into next step (`nextDeltaIn`) and positive-delta averages
+    let positiveDeltaInTotal = 0;
+    let positiveDeltaInSteps = 0;
+    for (let i = 0; i < steps.length; i += 1) {
+      if (i + 1 < steps.length) {
+        const nextDelta = steps[i + 1].totalInputTokens - steps[i].totalInputTokens;
+        steps[i].nextDeltaIn = nextDelta;
+        if (nextDelta > 0) {
+          positiveDeltaInTotal += nextDelta;
+          positiveDeltaInSteps += 1;
+        }
+      }
+      if (steps[i].inputDeltaTokens === null && i > 0) {
+        steps[i].inputDeltaTokens = steps[i].totalInputTokens - steps[i - 1].totalInputTokens;
+      }
+    }
+    const turnsTimeline = buildTurnsTimeline(steps);
 
     const turns = explicitTurns > 0 ? explicitTurns : Math.max(1, inferredTurns);
     const avgToolsPerStep = steps.length > 0 ? +(totalTools / steps.length).toFixed(2) : 0;
@@ -727,6 +772,11 @@ export function aggregateTelemetryRecords(records, options = {}) {
       peakContextTokens,
       outputTokens,
       reasoningTokens,
+      positiveDeltaInTotal,
+      positiveDeltaInSteps,
+      avgOutputPerStep: steps.length > 0 ? Math.round(outputTokens / steps.length) : 0,
+      avgDeltaInPerStep:
+        positiveDeltaInSteps > 0 ? Math.round(positiveDeltaInTotal / positiveDeltaInSteps) : 0,
       cacheHitRatePct,
       filesReadCount,
       filesWrittenCount,
@@ -751,6 +801,7 @@ export function aggregateTelemetryRecords(records, options = {}) {
     detailsBySession.set(sessionID, {
       summary: enriched,
       steps,
+      turns: turnsTimeline,
       markers,
       eaImpacts: computeEaImpacts(steps, markers),
       toolCounts,
@@ -804,6 +855,59 @@ function formatEaActionLabel(ev) {
   if (act === "flow-spike") return "/ea-spike";
   if (act === "flow-stop") return "/ea-flow stop";
   return `/ea-${act}`;
+}
+
+function buildTurnsTimeline(steps) {
+  if (!steps || steps.length === 0) return [];
+  const byTurn = new Map();
+  for (const st of steps) {
+    const tIdx = st.turnIndex || 1;
+    let b = byTurn.get(tIdx);
+    if (!b) {
+      b = {
+        turnIndex: tIdx,
+        stepStart: st.index,
+        stepEnd: st.index,
+        stepCount: 0,
+        firstTs: st.ts,
+        lastTs: st.ts,
+        startInputTokens: st.totalInputTokens,
+        peakInputTokens: st.totalInputTokens,
+        endInputTokens: st.totalInputTokens,
+        totalInputTokens: 0,
+        cacheReadTokens: 0,
+        outputTokens: 0,
+        reasoningTokens: 0,
+        toolCalls: 0,
+        linesAdded: 0,
+        linesDeleted: 0,
+      };
+      byTurn.set(tIdx, b);
+    }
+    b.stepEnd = st.index;
+    b.stepCount += 1;
+    b.lastTs = st.ts;
+    if (st.totalInputTokens > b.peakInputTokens) b.peakInputTokens = st.totalInputTokens;
+    b.endInputTokens = st.totalInputTokens;
+    b.totalInputTokens += st.totalInputTokens;
+    b.cacheReadTokens += st.cacheReadTokens;
+    b.outputTokens += st.outputTokens;
+    b.reasoningTokens += st.reasoningTokens;
+    b.toolCalls += st.toolCount;
+    b.linesAdded += st.linesAdded;
+    b.linesDeleted += st.linesDeleted;
+  }
+  const list = [...byTurn.values()].sort((a, b) => a.turnIndex - b.turnIndex);
+  for (let i = 0; i < list.length; i += 1) {
+    const cur = list[i];
+    cur.cacheHitRatePct = cur.totalInputTokens > 0
+      ? +((cur.cacheReadTokens / cur.totalInputTokens) * 100).toFixed(1)
+      : 0;
+    cur.nextTurnDeltaIn = i + 1 < list.length
+      ? list[i + 1].startInputTokens - cur.startInputTokens
+      : null;
+  }
+  return list;
 }
 
 function computeEaImpacts(steps, markers) {

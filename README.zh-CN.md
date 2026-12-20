@@ -53,7 +53,7 @@ effective-agents uninstall
 - `/ea-standard [#目标]` — 切回默认日常模式
 - `/ea-flow [--auto|--manual] <目标>` — 启动交付工作流并立即执行 `DESIGN`（默认 `gates` 策略：在 `DESIGN`/`TRIAGE` 设人工闸，`BUILD → BLIND_AUDIT → TRIAGE` 自动流转）
 - `/ea-flow attach` — 接管当前项目的工作流，保留阶段。仅绑定会话收到阶段提示；直接执行 `/ea-next` 也会接管。
-- `/ea-dashboard [status|stop|--port 4174]` — 启动局域网面板，查看会话指标、导出 HTML 报告。
+- `/ea-dashboard [status|stop|--port 4174]` — 启动局域网面板，按步或按轮查看 Token 输出和输入变化，导出 HTML 报告。
 - `/ea-next [补充指令]` / `/ea-flow mode <gates|auto|manual>` / `/ea-audit <p0> <p1>` / `/ea-spike <假设> | <胜出指标>` / `/ea-flow stop`
 - `/ea-mode [#目标] shadow` / `enforce` / `off` / `on` / `reset` — 当前或指定子会话开关与观测
 

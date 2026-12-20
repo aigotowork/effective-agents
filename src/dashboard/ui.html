@@ -82,7 +82,7 @@
     }
     .seg button:last-child { border-right: 0; }
     .seg button.active { background: var(--indigo); color: #f2ece0; font-weight: 600; }
-    [data-theme="dark"] .seg button.active { background: var(--vermilion); color: #fff; }
+    [data-theme="dark"] .seg button.active, .trace-console .seg button.active { background: var(--vermilion); color: #fff; }
     .scope-bar {
       display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
       margin-bottom: 10px; font-size: 12px; color: var(--ink-muted);
@@ -252,15 +252,24 @@
       const STATIC = window.__EA_STATIC_SNAPSHOT__ || null;
       const state = {
         project: "", profile: "", range: 0, query: "", breakdownTab: "projects",
+        traceMode: "context", ioTableTab: "steps",
         overview: null, selectedSessionID: null, sessionDetail: null, selectedStepIndex: null,
       };
 
       const fmtInt = (n) => Number(n || 0).toLocaleString("en-US");
       const fmtTok = (n) => {
         const v = Number(n || 0);
-        if (v >= 1_000_000) return (v / 1_000_000).toFixed(2) + "M";
-        if (v >= 1_000) return (v / 1_000).toFixed(1) + "k";
-        return String(Math.round(v));
+        const abs = Math.abs(v);
+        const sign = v < 0 ? "-" : "";
+        if (abs >= 1_000_000) return sign + (abs / 1_000_000).toFixed(2) + "M";
+        if (abs >= 1_000) return sign + (abs / 1_000).toFixed(1) + "k";
+        return sign + String(Math.round(abs));
+      };
+      const fmtSignedTok = (n) => {
+        if (n === null || n === undefined) return "-";
+        const v = Number(n);
+        if (!Number.isFinite(v)) return "-";
+        return (v > 0 ? "+" : "") + fmtTok(v);
       };
       const fmtBytes = (b) => {
         const v = Number(b || 0);
@@ -372,7 +381,7 @@
           { label: "项目 / 会话 / 步数", val: fmtInt(k.sessions), sub: fmtInt(k.projects || 0) + " 项目 · " + fmtInt(k.totalTurns) + " 轮 · " + fmtInt(k.totalSteps) + " 步", accent: "var(--indigo)" },
           { label: "批处理密度", val: k.avgToolsPerStep + " /step", sub: fmtInt(k.totalTools) + " tools · 批处理率 " + k.batchRatePct + "%", accent: "var(--forest)" },
           { label: "KV-Cache 命中率", val: k.cacheHitRatePct + "%", sub: "Cache " + fmtTok(k.cacheReadTokens) + " · 失败率 " + k.toolFailRatePct + "%", accent: "var(--ochre)" },
-          { label: "Token 吞吐", val: fmtTok(k.outputTokens), sub: "Output · Input " + fmtTok(k.totalInputTokens), accent: "var(--indigo)" },
+          { label: "单步 I/O 吞吐", val: fmtTok(k.avgOutputPerStep) + " / " + fmtTok(k.avgDeltaInPerStep), sub: "均输出/均ΔIn · 总出 " + fmtTok(k.outputTokens), accent: "var(--indigo)" },
           { label: "文件与代码变更", val: "+" + fmtInt(k.linesAdded) + " / -" + fmtInt(k.linesDeleted), sub: "读 " + fmtInt(k.filesReadCount) + " · 写 " + fmtInt(k.filesWrittenCount) + " 次", accent: "var(--forest)" },
           { label: "EA 干预与剪枝收益", val: k.pruneSavedTokens > 0 ? "-" + fmtTok(k.pruneSavedTokens) : fmtInt(k.eaActionsCount + k.interventionsCount), sub: "EA " + fmtInt(k.eaActionsCount) + " · 守卫 " + fmtInt(k.interventionsCount) + " · 剪枝 " + fmtInt(k.pruneCount), accent: "var(--vermilion)" },
         ];
@@ -388,13 +397,13 @@
           hint.textContent = "点击任意项目行下钻筛选，再次点击取消";
           const rows = ov.projectBreakdown || [];
           if (rows.length === 0) { wrap.innerHTML = '<div class="empty">暂无项目数据</div>'; return; }
-          wrap.innerHTML = '<table><thead><tr><th>项目</th><th>会话</th><th>轮/步</th><th>Tools/Step</th><th>批处理率</th><th>Cache%</th><th>代码行</th><th>EA/守卫</th></tr></thead><tbody>' +
+          wrap.innerHTML = '<table><thead><tr><th>项目</th><th>会话</th><th>轮/步</th><th>Tools/Step</th><th>均出/均ΔIn</th><th>Cache%</th><th>代码行</th><th>EA/守卫</th></tr></thead><tbody>' +
             rows.map((r) => '<tr class="clickable' + (state.project === r.projectName ? " active-row" : "") + '" data-proj="' + esc(r.projectName) + '">' +
               '<td><strong>' + esc(r.projectName) + '</strong></td>' +
               '<td class="mono">' + fmtInt(r.sessions) + '</td>' +
               '<td class="mono">' + fmtInt(r.turns) + '/' + fmtInt(r.steps) + '</td>' +
               '<td class="mono"><strong>' + r.avgToolsPerStep + '</strong></td>' +
-              '<td class="mono">' + r.batchRatePct + '%</td>' +
+              '<td class="mono">' + fmtTok(r.avgOutputPerStep) + '/+' + fmtTok(r.avgDeltaInPerStep) + '</td>' +
               '<td class="mono">' + r.cacheHitRatePct + '%</td>' +
               '<td class="mono"><span class="pos">+' + fmtInt(r.linesAdded) + '</span>/<span class="neg">-' + fmtInt(r.linesDeleted) + '</span></td>' +
               '<td class="mono">' + fmtInt(r.eaActionsCount) + '/' + fmtInt(r.interventionsCount) + '</td>' +
@@ -409,11 +418,12 @@
         } else {
           hint.textContent = "standard vs sprint vs sprint-team 横向对比";
           const rows = ov.profileComparison || [];
-          wrap.innerHTML = '<table><thead><tr><th>Profile</th><th>会话</th><th>均步数</th><th>Tools/Step</th><th>批处理率</th><th>Cache%</th><th>均输出/步</th><th>代码变更</th></tr></thead><tbody>' +
+          wrap.innerHTML = '<table><thead><tr><th>Profile</th><th>会话</th><th>均步数</th><th>Tools/Step</th><th>批处理率</th><th>Cache%</th><th>均输出/步</th><th>均ΔIn/步</th><th>代码变更</th></tr></thead><tbody>' +
             rows.map((r) => '<tr><td><span class="tag ' + (r.profile === "sprint" ? "sprint" : r.profile === "sprint-team" ? "team" : "") + '">' + esc(r.profile) + '</span></td>' +
               '<td class="mono">' + fmtInt(r.sessions) + '</td><td class="mono">' + r.avgStepsPerSession + '</td>' +
               '<td class="mono"><strong>' + r.avgToolsPerStep + '</strong></td><td class="mono">' + r.batchRatePct + '%</td>' +
               '<td class="mono">' + r.cacheHitRatePct + '%</td><td class="mono">' + fmtTok(r.avgOutputPerStep) + '</td>' +
+              '<td class="mono">+' + fmtTok(r.avgDeltaInPerStep) + '</td>' +
               '<td class="mono">' + fmtInt(r.linesChanged) + '</td></tr>').join("") + "</tbody></table>";
         }
       }
@@ -544,6 +554,68 @@
           bars + markerSvg + xLabels + "</svg>";
       }
 
+      function buildIoSvg(detail) {
+        const steps = detail.steps || [];
+        const markers = (detail.markers || []).filter((m) => m.type === "ea" || m.type === "intervention");
+        if (steps.length === 0) return '<div class="empty" style="color:#aeb7cc;">该会话单步轨迹已压缩归档，仅保留上方汇总指标。</div>';
+
+        const W = Math.max(760, Math.min(steps.length, 400) * 20 + 90);
+        const padL = 56, padR = 24, topY = 26, topH = 98, midY = 196, posH = 56, negH = 52, H = 296;
+        const plotW = W - padL - padR;
+        const stepW = plotW / Math.max(1, steps.length);
+        const maxOut = Math.max(200, ...steps.map((s) => s.outputTokens || 0));
+        const maxPosDelta = Math.max(500, ...steps.map((s) => (s.nextDeltaIn > 0 ? s.nextDeltaIn : 0)));
+        const maxNegDelta = Math.max(500, ...steps.map((s) => (s.nextDeltaIn < 0 ? -s.nextDeltaIn : 0)));
+        const xOf = (i) => padL + (i + 0.5) * stepW;
+        const bw = Math.max(6, Math.min(18, stepW * 0.68));
+
+        const outBars = steps.map((s, i) => {
+          const bh = Math.max(2, ((s.outputTokens || 0) / maxOut) * topH);
+          const bx = xOf(i) - bw / 2, by = topY + topH - bh;
+          const sel = state.selectedStepIndex === s.index ? ' stroke="#ffffff" stroke-width="2"' : "";
+          const tip = "Step #" + s.index + " · 总输入 " + fmtTok(s.totalInputTokens) + " → 输出 " + fmtTok(s.outputTokens) + " → 下步ΔIn " + fmtSignedTok(s.nextDeltaIn);
+          return '<rect class="step-bar" data-step="' + s.index + '" x="' + bx.toFixed(1) + '" y="' + by.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + bh.toFixed(1) + '" fill="#34d399"' + sel + '><title>' + tip + '</title></rect>';
+        }).join("");
+
+        const deltaBars = steps.map((s, i) => {
+          const d = s.nextDeltaIn;
+          if (d === null || d === undefined || d === 0) return "";
+          const bx = xOf(i) - bw / 2;
+          const sel = state.selectedStepIndex === s.index ? ' stroke="#ffffff" stroke-width="2"' : "";
+          const tip = "Step #" + s.index + " 喂给下步 ΔIn: " + fmtSignedTok(d);
+          if (d > 0) {
+            const bh = Math.max(2, (d / maxPosDelta) * posH);
+            return '<rect class="step-bar" data-step="' + s.index + '" x="' + bx.toFixed(1) + '" y="' + (midY - bh).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + bh.toFixed(1) + '" fill="#e8b243"' + sel + '><title>' + tip + '</title></rect>';
+          }
+          const bh = Math.max(3, (-d / maxNegDelta) * negH);
+          return '<rect class="step-bar" data-step="' + s.index + '" x="' + bx.toFixed(1) + '" y="' + midY + '" width="' + bw.toFixed(1) + '" height="' + bh.toFixed(1) + '" fill="#f26444"' + sel + '><title>' + tip + ' (剪枝/压缩回落)</title></rect>';
+        }).join("");
+
+        const markerSvg = markers.map((m, idx) => {
+          const stepPos = Math.min(steps.length - 1, Math.max(0, m.stepIndex));
+          const mx = padL + stepPos * stepW;
+          const col = m.type === "ea" ? "#f26444" : "#e8b243";
+          const ly = 14 + (idx % 2) * 12;
+          return '<line x1="' + mx.toFixed(1) + '" y1="' + topY + '" x2="' + mx.toFixed(1) + '" y2="' + (midY + negH) + '" stroke="' + col + '" stroke-width="1.3" stroke-dasharray="4,3"/>' +
+            '<text x="' + (mx + 4).toFixed(1) + '" y="' + ly + '" fill="' + col + '" font-size="10" class="mono">' + esc(m.label) + "</text>";
+        }).join("");
+
+        const xLabels = steps.map((s, i) => {
+          if (steps.length > 24 && i % Math.ceil(steps.length / 16) !== 0 && i !== steps.length - 1) return "";
+          return '<text x="' + xOf(i).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="middle" fill="#8b96b0" font-size="10" class="mono">#' + s.index + "</text>";
+        }).join("");
+
+        return '<svg class="trace-svg" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + " " + H + '">' +
+          '<line x1="' + padL + '" y1="' + (topY + topH) + '" x2="' + (W - padR) + '" y2="' + (topY + topH) + '" stroke="rgba(242,236,224,0.2)"/>' +
+          '<text x="' + (padL - 6) + '" y="' + (topY + 8) + '" text-anchor="end" fill="#34d399" font-size="10" class="mono">Out ' + fmtTok(maxOut) + '</text>' +
+          '<text x="' + (padL - 6) + '" y="' + (topY + topH + 3) + '" text-anchor="end" fill="#8b96b0" font-size="10" class="mono">0</text>' +
+          '<line x1="' + padL + '" y1="' + midY + '" x2="' + (W - padR) + '" y2="' + midY + '" stroke="rgba(242,236,224,0.32)"/>' +
+          '<text x="' + (padL - 6) + '" y="' + (midY - posH + 8) + '" text-anchor="end" fill="#e8b243" font-size="10" class="mono">+' + fmtTok(maxPosDelta) + '</text>' +
+          '<text x="' + (padL - 6) + '" y="' + (midY + 3) + '" text-anchor="end" fill="#8b96b0" font-size="10" class="mono">ΔIn 0</text>' +
+          '<text x="' + (padL - 6) + '" y="' + (midY + negH) + '" text-anchor="end" fill="#f26444" font-size="10" class="mono">-' + fmtTok(maxNegDelta) + '</text>' +
+          outBars + deltaBars + markerSvg + xLabels + "</svg>";
+      }
+
       function renderDetail() {
         const panel = document.getElementById("detailPanel");
         const d = state.sessionDetail;
@@ -559,19 +631,55 @@
             d.eaImpacts.map((im) => '<tr><td class="mono">Step #' + im.stepIndex + '</td><td><span class="tag ' + (im.type === "ea" ? "ea" : "sprint") + '">' + esc(im.label) + '</span></td><td class="mono">' + im.beforeToolsPerStep + '</td><td class="mono"><strong>' + im.afterToolsPerStep + '</strong></td><td class="mono">' + fmtTok(im.beforeAvgContext) + '</td><td class="mono"><strong>' + fmtTok(im.afterAvgContext) + "</strong></td></tr>").join("") + "</tbody></table></div>"
           : "";
 
+        const deltaClass = selStep && selStep.nextDeltaIn !== null ? (selStep.nextDeltaIn < 0 ? "pos" : selStep.nextDeltaIn > 15000 ? "neg" : "") : "";
         const inspectorHtml = selStep
-          ? '<div class="inspector"><div class="section-head"><span class="section-title">Step #' + selStep.index + ' 明细（点击上方泳道柱切换）</span><span class="mono" style="font-size:11px;color:var(--ink-subtle);">' + fmtTime(selStep.ts) + ' · ' + esc(selStep.finish) + '</span></div>' +
+          ? '<div class="inspector"><div class="section-head"><span class="section-title">Step #' + selStep.index + ' (Turn ' + (selStep.turnIndex || 1) + ') 明细（点击图表或下方流水行切换）</span><span class="mono" style="font-size:11px;color:var(--ink-subtle);">' + fmtTime(selStep.ts) + ' · ' + esc(selStep.finish) + '</span></div>' +
             '<div class="inspector-grid">' +
-              '<div class="mini-stat"><div class="k">工具调用</div><div class="v num">' + selStep.toolCount + (selStep.failedToolCount ? ' <span class="neg">(' + selStep.failedToolCount + ' fail)</span>' : "") + '</div></div>' +
-              '<div class="mini-stat"><div class="k">上下文 / 缓存读</div><div class="v num">' + fmtTok(selStep.totalInputTokens) + ' / ' + fmtTok(selStep.cacheReadTokens) + '</div></div>' +
-              '<div class="mini-stat"><div class="k">输出 / 推理</div><div class="v num">' + fmtTok(selStep.outputTokens) + (selStep.reasoningTokens ? " / " + fmtTok(selStep.reasoningTokens) : "") + '</div></div>' +
-              '<div class="mini-stat"><div class="k">代码行变化</div><div class="v num"><span class="pos">+' + selStep.linesAdded + '</span> / <span class="neg">-' + selStep.linesDeleted + '</span></div></div>' +
+              '<div class="mini-stat"><div class="k">本步输入 (Cache%)</div><div class="v num">' + fmtTok(selStep.totalInputTokens) + ' <span style="font-size:12px;color:var(--ink-muted);">(' + (selStep.cacheHitRatePct || 0) + '%)</span></div></div>' +
+              '<div class="mini-stat"><div class="k">本步输出 (含推理)</div><div class="v num" style="color:var(--forest);">' + fmtTok(selStep.outputTokens) + (selStep.reasoningTokens ? ' <span style="font-size:12px;color:var(--ink-muted);">/' + fmtTok(selStep.reasoningTokens) + '</span>' : "") + '</div></div>' +
+              '<div class="mini-stat"><div class="k">喂给下步新增输入 ΔIn</div><div class="v num ' + deltaClass + '">' + fmtSignedTok(selStep.nextDeltaIn) + '</div></div>' +
+              '<div class="mini-stat"><div class="k">工具 / 代码行</div><div class="v num">' + selStep.toolCount + 't · <span class="pos">+' + selStep.linesAdded + '</span>/<span class="neg">-' + selStep.linesDeleted + '</span></div></div>' +
             '</div>' +
             (selStep.toolNames.length ? '<div style="font-size:11.5px;color:var(--ink-muted);">工具清单：<div class="chips">' + selStep.toolNames.map((t) => '<span class="chip mono">' + esc(t) + "</span>").join("") + "</div></div>" : "") +
             (selStep.filesWritten.length ? '<div style="font-size:11.5px;color:var(--ink-muted);margin-top:6px;">写入文件：<div class="chips">' + selStep.filesWritten.map((f) => '<span class="chip mono">' + esc(f) + "</span>").join("") + "</div></div>" : "") +
             (selStep.filesRead.length ? '<div style="font-size:11.5px;color:var(--ink-muted);margin-top:6px;">读取文件：<div class="chips">' + selStep.filesRead.map((f) => '<span class="chip mono">' + esc(f) + "</span>").join("") + "</div></div>" : "") +
             (selStep.reasons.length ? '<div style="font-size:11.5px;color:var(--ink-muted);margin-top:6px;">守卫判定：<span class="mono">' + esc(selStep.reasons.join(", ")) + "</span></div>" : "") +
             "</div>"
+          : "";
+
+        const ioLedgerHtml = d.steps.length > 0
+          ? '<div class="inspector"><div class="section-head"><span class="section-title">逐步 / 逐轮 Token 输入输出流水</span><div class="seg" id="ioTableSeg"><button data-tab="steps" class="' + (state.ioTableTab === "steps" ? "active" : "") + '">按步 (' + d.steps.length + ')</button><button data-tab="turns" class="' + (state.ioTableTab === "turns" ? "active" : "") + '">按轮 (' + (d.turns || []).length + ')</button></div></div>' +
+            '<div style="max-height:260px;overflow-y:auto;">' +
+            (state.ioTableTab === "steps"
+              ? '<table><thead><tr><th>Step</th><th>本步总输入</th><th>Cache%</th><th>本步输出</th><th>→ 下步新增 ΔIn</th><th>工具</th><th>代码行</th></tr></thead><tbody>' +
+                d.steps.slice().reverse().map((st) => {
+                  const activeRow = state.selectedStepIndex === st.index ? " active-row" : "";
+                  const dCls = st.nextDeltaIn === null ? "" : (st.nextDeltaIn < 0 ? "pos" : st.nextDeltaIn > 15000 ? "neg" : "");
+                  return '<tr class="clickable' + activeRow + '" data-jump-step="' + st.index + '">' +
+                    '<td class="mono">#' + st.index + ' <span style="color:var(--ink-subtle);">T' + (st.turnIndex || 1) + '</span></td>' +
+                    '<td class="mono">' + fmtTok(st.totalInputTokens) + '</td>' +
+                    '<td class="mono">' + (st.cacheHitRatePct || 0) + '%</td>' +
+                    '<td class="mono"><strong>' + fmtTok(st.outputTokens) + '</strong></td>' +
+                    '<td class="mono ' + dCls + '">' + fmtSignedTok(st.nextDeltaIn) + '</td>' +
+                    '<td class="mono">' + st.toolCount + '</td>' +
+                    '<td class="mono"><span class="pos">+' + st.linesAdded + '</span>/<span class="neg">-' + st.linesDeleted + '</span></td>' +
+                    '</tr>';
+                }).join("") + '</tbody></table>'
+              : '<table><thead><tr><th>Turn</th><th>步数范围</th><th>起始/峰值输入</th><th>Cache%</th><th>本轮总输出</th><th>→ 下轮ΔIn</th><th>工具</th><th>代码行</th></tr></thead><tbody>' +
+                (d.turns || []).slice().reverse().map((t) => {
+                  const dCls = t.nextTurnDeltaIn === null ? "" : (t.nextTurnDeltaIn < 0 ? "pos" : t.nextTurnDeltaIn > 25000 ? "neg" : "");
+                  return '<tr class="clickable" data-jump-step="' + t.stepEnd + '">' +
+                    '<td class="mono"><strong>Turn ' + t.turnIndex + '</strong></td>' +
+                    '<td class="mono">#' + t.stepStart + '–#' + t.stepEnd + ' (' + t.stepCount + '步)</td>' +
+                    '<td class="mono">' + fmtTok(t.startInputTokens) + ' / ' + fmtTok(t.peakInputTokens) + '</td>' +
+                    '<td class="mono">' + t.cacheHitRatePct + '%</td>' +
+                    '<td class="mono"><strong>' + fmtTok(t.outputTokens) + '</strong></td>' +
+                    '<td class="mono ' + dCls + '">' + fmtSignedTok(t.nextTurnDeltaIn) + '</td>' +
+                    '<td class="mono">' + t.toolCalls + '</td>' +
+                    '<td class="mono"><span class="pos">+' + t.linesAdded + '</span>/<span class="neg">-' + t.linesDeleted + '</span></td>' +
+                    '</tr>';
+                }).join("") + '</tbody></table>') +
+            '</div></div>'
           : "";
 
         const topTools = Object.entries(d.toolCounts || {}).sort((a, b) => b[1] - a[1]).slice(0, 12);
@@ -583,16 +691,21 @@
             (d.filesWritten.length ? d.filesWritten.slice(0, 16).map((f) => '<span class="chip mono">' + esc(f) + "</span>").join("") : '<span class="chip">无</span>') +
           '</div></div></div>';
 
+        const legendHtml = state.traceMode === "io"
+          ? '<span><i class="sw" style="background:#34d399;"></i>上轨：本步输出 Output</span><span><i class="sw" style="background:#e8b243;"></i>下轨正柱：喂给下步新增输入 (+ΔIn)</span><span><i class="sw" style="background:#f26444;"></i>下轨负柱：剪枝/压缩回落 (-ΔIn)</span>'
+          : '<span><i class="sw" style="background:#e8b243;"></i>上下文总 Token</span><span><i class="sw" style="background:#34d399;"></i>KV-Cache 命中 / 批处理步</span><span><i class="sw" style="background:#f26444;"></i>低效/失败步 / EA 命令时间点</span>';
+        const chartSvg = state.traceMode === "io" ? buildIoSvg(d) : buildTraceSvg(d);
+
         panel.innerHTML =
           '<div class="trace-console"><div class="trace-head"><div>' +
             '<div class="trace-title">' + esc(displayTitle(s)) + '</div>' +
             '<div class="trace-sub"><span class="mono">' + esc(s.sessionID) + '</span><button class="btn" id="copySidBtn" style="padding:1px 7px;font-size:11px;" type="button">复制 ID</button>' + (s.model ? '<span>Model: ' + esc(s.model) + '</span>' : "") + '</div>' +
-            '<div class="trace-badges"><span>项目: ' + esc(s.projectName) + '</span><span>Profile: ' + esc(s.profile) + '</span><span>' + s.turns + ' 轮 · ' + s.steps + ' 步 · ' + s.toolCalls + ' 工具</span><span>Cache ' + s.cacheHitRatePct + '%</span><span>耗时 ' + fmtDur(s.durationSec) + '</span><span>读 ' + s.filesReadCount + ' / 写 ' + s.filesWrittenCount + '</span><span>代码 +' + s.linesAdded + ' / -' + s.linesDeleted + '</span>' + (s.pruneSavedTokens > 0 ? '<span style="color:#34d399;">剪枝省 ' + fmtTok(s.pruneSavedTokens) + ' tok</span>' : "") + '</div>' +
-          '</div></div>' +
+            '<div class="trace-badges"><span>项目: ' + esc(s.projectName) + '</span><span>Profile: ' + esc(s.profile) + '</span><span>' + s.turns + ' 轮 · ' + s.steps + ' 步 · ' + s.toolCalls + ' 工具</span><span>均出 ' + fmtTok(s.avgOutputPerStep) + ' / 均ΔIn +' + fmtTok(s.avgDeltaInPerStep) + '</span><span>Cache ' + s.cacheHitRatePct + '%</span><span>耗时 ' + fmtDur(s.durationSec) + '</span><span>代码 +' + s.linesAdded + ' / -' + s.linesDeleted + '</span>' + (s.pruneSavedTokens > 0 ? '<span style="color:#34d399;">剪枝省 ' + fmtTok(s.pruneSavedTokens) + ' tok</span>' : "") + '</div>' +
+          '</div><div class="seg" id="traceModeSeg" style="border-color:rgba(242,236,224,0.28);"><button data-mode="context" class="' + (state.traceMode === "context" ? "active" : "") + '" style="color:#f2ece0;">上下文 & 工具</button><button data-mode="io" class="' + (state.traceMode === "io" ? "active" : "") + '" style="color:#f2ece0;">步级 I/O 吞吐</button></div></div>' +
           archivedNote +
-          '<div class="legend" style="margin-top:8px;"><span><i class="sw" style="background:#e8b243;"></i>上下文总 Token</span><span><i class="sw" style="background:#34d399;"></i>KV-Cache 命中 / 批处理步</span><span><i class="sw" style="background:#f26444;"></i>低效/失败步 / EA 命令时间点</span></div>' +
-          '<div class="chart-wrap">' + buildTraceSvg(d) + '</div></div>' +
-          '<div class="detail-body">' + inspectorHtml + impactsHtml + summaryFooter + '</div>';
+          '<div class="legend" style="margin-top:8px;">' + legendHtml + '</div>' +
+          '<div class="chart-wrap">' + chartSvg + '</div></div>' +
+          '<div class="detail-body">' + inspectorHtml + ioLedgerHtml + impactsHtml + summaryFooter + '</div>';
 
         const copyBtn = document.getElementById("copySidBtn");
         if (copyBtn) {
@@ -602,6 +715,24 @@
             setTimeout(() => { copyBtn.textContent = "复制 ID"; }, 1200);
           });
         }
+        panel.querySelectorAll("#traceModeSeg button").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.traceMode = btn.getAttribute("data-mode") || "context";
+            renderDetail();
+          });
+        });
+        panel.querySelectorAll("#ioTableSeg button").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.ioTableTab = btn.getAttribute("data-tab") || "steps";
+            renderDetail();
+          });
+        });
+        panel.querySelectorAll("tr[data-jump-step]").forEach((tr) => {
+          tr.addEventListener("click", () => {
+            state.selectedStepIndex = Number(tr.getAttribute("data-jump-step"));
+            renderDetail();
+          });
+        });
         const chartWrap = panel.querySelector(".chart-wrap");
         if (chartWrap) chartWrap.scrollLeft = chartWrap.scrollWidth;
         panel.querySelectorAll(".step-bar").forEach((bar) => {

@@ -179,6 +179,16 @@ export function mergeSessionSummaries(base, incoming) {
     peakContextTokens: Math.max(safeNum(base.peakContextTokens), safeNum(incoming.peakContextTokens)),
     outputTokens: safeNum(base.outputTokens) + safeNum(incoming.outputTokens),
     reasoningTokens: safeNum(base.reasoningTokens) + safeNum(incoming.reasoningTokens),
+    positiveDeltaInTotal: safeNum(base.positiveDeltaInTotal) + safeNum(incoming.positiveDeltaInTotal),
+    positiveDeltaInSteps: safeNum(base.positiveDeltaInSteps) + safeNum(incoming.positiveDeltaInSteps),
+    avgOutputPerStep: steps > 0 ? Math.round((safeNum(base.outputTokens) + safeNum(incoming.outputTokens)) / steps) : 0,
+    avgDeltaInPerStep:
+      safeNum(base.positiveDeltaInSteps) + safeNum(incoming.positiveDeltaInSteps) > 0
+        ? Math.round(
+            (safeNum(base.positiveDeltaInTotal) + safeNum(incoming.positiveDeltaInTotal)) /
+              (safeNum(base.positiveDeltaInSteps) + safeNum(incoming.positiveDeltaInSteps)),
+          )
+        : 0,
     cacheHitRatePct: cacheMeasuredInputTokens > 0
       ? +((cacheReadTokens / cacheMeasuredInputTokens) * 100).toFixed(1)
       : 0,
@@ -256,6 +266,9 @@ export function compactHotLogToRollup(logPath, rollupPath = deriveRollupPath(log
         totalInputTokens: 0,
         cacheMeasuredInputTokens: 0,
         peakContextTokens: 0,
+        lastTotalInputTokens: null,
+        positiveDeltaInTotal: 0,
+        positiveDeltaInSteps: 0,
         outputTokens: 0,
         reasoningTokens: 0,
         filesReadCount: 0,
@@ -329,6 +342,14 @@ export function compactHotLogToRollup(logPath, rollupPath = deriveRollupPath(log
       s.totalInputTokens += totIn;
       if (hasCacheMeasure) s.cacheMeasuredInputTokens += totIn;
       if (totIn > s.peakContextTokens) s.peakContextTokens = totIn;
+      if (s.lastTotalInputTokens !== null) {
+        const delta = totIn - s.lastTotalInputTokens;
+        if (delta > 0) {
+          s.positiveDeltaInTotal += delta;
+          s.positiveDeltaInSteps += 1;
+        }
+      }
+      s.lastTotalInputTokens = totIn;
       s.outputTokens += outTok;
       s.reasoningTokens += reasTok;
       s.filesReadCount += fRead;
@@ -388,6 +409,11 @@ export function compactHotLogToRollup(logPath, rollupPath = deriveRollupPath(log
       peakContextTokens: s.peakContextTokens,
       outputTokens: s.outputTokens,
       reasoningTokens: s.reasoningTokens,
+      positiveDeltaInTotal: s.positiveDeltaInTotal,
+      positiveDeltaInSteps: s.positiveDeltaInSteps,
+      avgOutputPerStep: s.steps > 0 ? Math.round(s.outputTokens / s.steps) : 0,
+      avgDeltaInPerStep:
+        s.positiveDeltaInSteps > 0 ? Math.round(s.positiveDeltaInTotal / s.positiveDeltaInSteps) : 0,
       cacheHitRatePct: s.cacheMeasuredInputTokens > 0
         ? +((s.cacheReadTokens / s.cacheMeasuredInputTokens) * 100).toFixed(1)
         : 0,

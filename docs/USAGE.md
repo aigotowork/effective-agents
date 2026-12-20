@@ -1,4 +1,4 @@
-# Effective Agents 使用指南（v1.0.0）
+# Effective Agents 使用指南（v1.1.0）
 
 Effective Agents 采用**三层正交设计**，层与层之间零重叠、零冲突：
 - **执行节奏（Profile，三选一）**：`standard` / `sprint` / `sprint-team` — 管“单阶段内怎么发力”
@@ -61,7 +61,7 @@ Effective Agents 采用**三层正交设计**，层与层之间零重叠、零�
 
 /ea                    查看当前状态与活跃 Flow
 /ea-mode shadow | enforce | off    观测 / 拦截 / 关闭（仅当前会话）
-/ea-dashboard [stop | status]      手动启动/查看/停止本地效能遥测 Web 面板（默认端口 4174）
+/ea-dashboard [stop | status]      启动/查看/停止面板（默认 4174），按步或按轮查看 Token 输入输出
 ```
 
 ### 终端 CLI

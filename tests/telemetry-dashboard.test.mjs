@@ -200,6 +200,8 @@ test("DashboardServer serves UI, overview/session JSON, static HTML report, and 
       { ts: now - 4000, kind: "step.ended", sessionID: "ses_d1", profile: "standard", agent: "build", finish: "tool-calls", totalInputTokens: 20000, cacheReadTokens: 15000, rawInputTokens: 5000, outputTokens: 600, toolCount: 1, toolNames: ["read"], filesReadCount: 1, filesRead: ["a.js"] },
       { ts: now - 3500, kind: "ea.action", sessionID: "ses_d1", action: "prune-set", stepIndex: 1, savedTokens: 12000, savedPct: 60 },
       { ts: now - 3000, kind: "step.ended", sessionID: "ses_d1", profile: "sprint", agent: "build", finish: "stop", totalInputTokens: 8000, cacheReadTokens: 6000, rawInputTokens: 2000, outputTokens: 900, toolCount: 4, batched: true, toolNames: ["edit", "edit", "write", "shell"], filesWrittenCount: 3, filesWritten: ["a.js", "b.js", "c.js"], linesAdded: 45, linesDeleted: 10 },
+      { ts: now - 2500, kind: "turn.started", sessionID: "ses_d1", turnIndex: 2, stepIndex: 2, profile: "sprint" },
+      { ts: now - 2000, kind: "step.ended", sessionID: "ses_d1", profile: "sprint", agent: "build", finish: "stop", totalInputTokens: 14000, cacheReadTokens: 11000, rawInputTokens: 3000, outputTokens: 1200, toolCount: 2, toolNames: ["read", "edit"], filesReadCount: 1, filesWrittenCount: 1, linesAdded: 10, linesDeleted: 2 },
     ];
     fs.writeFileSync(logPath, `${lines.map((l) => JSON.stringify(l)).join("\n")}\n`, "utf8");
 
@@ -216,14 +218,25 @@ test("DashboardServer serves UI, overview/session JSON, static HTML report, and 
       const ov = await ovRes.json();
       assert.equal(ov.sessions.length, 1);
       assert.equal(ov.kpis.pruneSavedTokens, 12000);
-      assert.equal(ov.kpis.linesAdded, 45);
+      assert.equal(ov.kpis.linesAdded, 55);
+      assert.equal(ov.kpis.avgOutputPerStep, 900);
+      assert.equal(ov.kpis.avgDeltaInPerStep, 6000);
 
       const detRes = await fetch(`${info.url}/api/session/ses_d1`);
       assert.equal(detRes.status, 200);
       const det = await detRes.json();
-      assert.equal(det.steps.length, 2);
+      assert.equal(det.steps.length, 3);
+      assert.equal(det.steps[0].nextDeltaIn, -12000);
+      assert.equal(det.steps[1].nextDeltaIn, 6000);
+      assert.equal(det.steps[2].nextDeltaIn, null);
+      assert.equal(det.summary.avgOutputPerStep, 900);
+      assert.equal(det.summary.avgDeltaInPerStep, 6000);
+      assert.equal(det.turns.length, 2);
+      assert.equal(det.turns[0].outputTokens, 1500);
+      assert.equal(det.turns[0].nextTurnDeltaIn, -6000);
+      assert.equal(det.turns[1].outputTokens, 1200);
       assert.equal(det.eaImpacts.length, 1);
-      assert.equal(det.eaImpacts[0].afterToolsPerStep, 4);
+      assert.equal(det.eaImpacts[0].afterToolsPerStep, 3);
 
       const staticHtml = renderStaticReportHtml(logPath, { dbPath: null });
       assert.match(staticHtml, /window\.__EA_STATIC_SNAPSHOT__/);

@@ -76,7 +76,7 @@ Inside any OpenCode session:
 - `/ea-standard [#target]` — switch back to the default balanced profile
 - `/ea-flow [--auto|--manual] <goal>` — start delivery workflow and run `DESIGN` immediately (`gates` default: human gates at `DESIGN`/`TRIAGE`, auto-advances `BUILD → BLIND_AUDIT → TRIAGE` via `ea_flow_advance`)
 - `/ea-flow attach` — transfer the active workflow to this session without advancing. Only its owner receives phase prompts. `/ea-next` also takes ownership.
-- `/ea-dashboard [status|stop|--port 4174]` — start the LAN dashboard, inspect session metrics and export HTML reports.
+- `/ea-dashboard [status|stop|--port 4174]` — start the LAN dashboard, inspect token output and input changes by step or turn and export HTML reports.
 - `/ea-next [note]` / `/ea-flow mode <gates|auto|manual>` / `/ea-audit <p0> <p1>` / `/ea-spike <hypothesis> | <winMetric>` / `/ea-flow stop`
 - `/ea-mode [#target] shadow` / `enforce` / `off` / `on` / `reset` — session- or subagent-scoped controls
 
