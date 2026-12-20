@@ -9,6 +9,12 @@ import {
   isReadOnlyShellCommand,
 } from "../domain/EfficiencyPolicy.js";
 import { FlowState } from "../domain/FlowState.js";
+import {
+  analyzeSessionContext,
+  formatTokenCount,
+  pruneHookMessages,
+  segmentHookMessages,
+} from "../domain/ContextPruner.js";
 import { InterventionComposer } from "../domain/InterventionComposer.js";
 import { SessionEfficiencyState } from "../domain/SessionEfficiencyState.js";
 import { TelemetryRecorder } from "./TelemetryRecorder.js";
@@ -328,7 +334,26 @@ export class EfficiencyCoordinator {
   }
 
   /**
+   * Restore a persisted prune watermark (e.g. loaded from `ctx.storage` on plugin startup).
+   * @param {string} sessionID
+   * @param {any} pruneState
+   */
+  setSessionPruneState(sessionID, pruneState) {
+    if (!sessionID || !pruneState || typeof pruneState !== "object") return;
+    const state = this.getOrCreateSession(sessionID);
+    state.pruneState = {
+      pruneUpToTurn: Math.max(0, Math.floor(Number(pruneState.pruneUpToTurn) || 0)),
+      keepRecent: Math.max(0, Math.floor(Number(pruneState.keepRecent) || 0)),
+      compactionAnchorID: typeof pruneState.compactionAnchorID === "string" ? pruneState.compactionAnchorID : null,
+      ...(typeof pruneState.checkpointCount === "number" ? { checkpointCount: pruneState.checkpointCount } : {}),
+      ...(typeof pruneState.pendingKeepRecent === "number" ? { pendingKeepRecent: pruneState.pendingKeepRecent } : {}),
+      updatedAt: Number(pruneState.updatedAt) || Date.now(),
+    };
+  }
+
+  /**
    * Handle `ctx.session.hook("context")` immediately before a model call.
+   * 0. If the user locked a `/ea prune` watermark for this session, prune historical turns in-place.
    * 1. In `enforce` mode with `enableBaseline`, pushes the static baseline into `event.system`.
    * 2. If a runtime anti-pattern intervention is pending, injects it into `messages-tail` (or records in shadow).
    * @param {any} event
@@ -337,6 +362,38 @@ export class EfficiencyCoordinator {
   handleContextHook(event) {
     if (!event || !event.sessionID) return null;
     const state = this.sessions.get(event.sessionID);
+
+    // Layer 0: user-requested deterministic context pruning (view-level, non-destructive)
+    if (state?.pruneState && Array.isArray(event.messages) && event.messages.length > 0) {
+      const seg = segmentHookMessages(event.messages);
+      if (typeof state.pruneState.pendingKeepRecent === "number") {
+        const keepRecent = Math.max(0, state.pruneState.pendingKeepRecent);
+        state.pruneState = {
+          pruneUpToTurn: Math.max(0, seg.realTurnCount - keepRecent),
+          keepRecent,
+          checkpointCount: seg.checkpointCount,
+          updatedAt: Date.now(),
+        };
+      }
+      const checkpointReset =
+        (typeof state.pruneState.checkpointCount === "number" &&
+          seg.checkpointCount > state.pruneState.checkpointCount) ||
+        (state.pruneState.pruneUpToTurn > 0 && seg.realTurnCount < state.pruneState.pruneUpToTurn);
+      if (checkpointReset) {
+        state.pruneState = null;
+        state.lastPruneStats = null;
+      } else if (state.pruneState.pruneUpToTurn > 0) {
+        if (typeof state.pruneState.checkpointCount !== "number") {
+          state.pruneState.checkpointCount = seg.checkpointCount;
+        }
+        const pruned = pruneHookMessages(event.messages, state.pruneState, {
+          language: this.config.language,
+        });
+        event.messages.splice(0, event.messages.length, ...pruned.messages);
+        state.lastPruneStats = pruned.stats;
+      }
+    }
+
     if (!this.isSessionEnabled(state)) return null;
     if (state && this.config.ignoreSubagents && state.isSubagent) return null;
 
@@ -383,7 +440,37 @@ export class EfficiencyCoordinator {
       cooldownSteps: this.config.cooldownSteps,
       policy: this.policy,
     });
-    if (!pending) return null;
+    if (!pending) {
+      // Optional gentle high-context reminder when unpruned history grows large
+      if (
+        !isShadow &&
+        !state.isSubagent &&
+        this.config.pruneReminderTokens > 0 &&
+        Array.isArray(event.messages) &&
+        (state.previousTotalInputTokens || 0) >= this.config.pruneReminderTokens &&
+        (state.previousTotalInputTokens || 0) >= (state.lastPruneReminderTokens || 0) + 40_000
+      ) {
+        const seg = segmentHookMessages(event.messages);
+        const watermarkTurn = state.pruneState?.pruneUpToTurn || 0;
+        const unprunedOlderTurns = Math.max(0, seg.realTurnCount - 1 - watermarkTurn);
+        if (unprunedOlderTurns >= this.config.pruneReminderMinTurns) {
+          state.lastPruneReminderTokens = state.previousTotalInputTokens;
+          const hint =
+            this.config.language === "en"
+              ? `<ea-prune-hint>Context is ~${formatTokenCount(state.previousTotalInputTokens)} tokens with ${unprunedOlderTurns} prunable historical turns. Mention briefly at the end of your reply that /ea prune (or /ea prune all) can trim old tool outputs.</ea-prune-hint>`
+              : `<ea-prune-hint>当前上下文约 ${formatTokenCount(state.previousTotalInputTokens)} tokens，有 ${unprunedOlderTurns} 个历史回合可无损剪枝。可在回复末尾简短提醒用户执行 /ea prune（或 /ea prune all）清理旧过程输出。</ea-prune-hint>`;
+          injectDirective(event, hint, INJECTION_TARGETS.MESSAGES_TAIL);
+          this.telemetry.record({
+            kind: "prune.reminder",
+            sessionID: event.sessionID,
+            totalInputTokens: state.previousTotalInputTokens,
+            unprunedOlderTurns,
+          });
+          return hint;
+        }
+      }
+      return null;
+    }
 
     const directive = this.composer.compose(pending);
     if (isShadow) {
@@ -419,9 +506,10 @@ export class EfficiencyCoordinator {
    * and the fallback `prompt` hook.
    * @param {string | null | undefined} sessionID
    * @param {string} rawArgs
-   * @returns {{ handled: true, action: string, summary: string, promptText: string }}
+   * @param {{ sessionContext?: any[] | null }} [options]
+   * @returns {{ handled: true, action: string, summary: string, promptText: string, persistPrune?: { op: "set" | "remove", value?: any } }}
    */
-  executeCommand(sessionID, rawArgs = "") {
+  executeCommand(sessionID, rawArgs = "", options = {}) {
     const trimmed = typeof rawArgs === "string" ? rawArgs.trim() : "";
     const lower = trimmed.toLowerCase();
     const state = sessionID ? this.getOrCreateSession(sessionID) : null;
@@ -538,6 +626,11 @@ export class EfficiencyCoordinator {
         summary,
         promptText: task ? `${summary}\n\n请按 sprint-team 模式直接执行以下任务：\n${task}` : `请直接向用户确认：${summary}`,
       };
+    }
+
+    // Context pruning: `/ea prune [all | <N> | off | status]`
+    if (lower === "prune" || lower.startsWith("prune ")) {
+      return this.#handlePruneCommand(trimmed.slice(5).trim(), state, options.sessionContext || null);
     }
 
     // Flow shortcuts: `/ea next`, `/ea audit ...`, `/ea spike ...`, and `/ea flow ...`
@@ -731,11 +824,138 @@ export class EfficiencyCoordinator {
     };
   }
 
+  #handlePruneCommand(rawArgs, state = null, sessionContext = null) {
+    const arg = (rawArgs || "").trim().toLowerCase();
+    const isEn = this.config.language === "en";
+
+    if (arg === "off" || arg === "undo" || arg === "clear" || arg === "reset") {
+      if (state) {
+        state.pruneState = null;
+        state.lastPruneStats = null;
+      }
+      const summary = isEn
+        ? "[ea] Context pruning disabled; full original session history restored."
+        : "[ea] 已撤销上下文剪枝，下一次请求将恢复全量原始上下文。";
+      return {
+        handled: true,
+        action: "prune-off",
+        summary,
+        promptText: `请直接向用户确认：${summary}`,
+        persistPrune: { op: "remove" },
+      };
+    }
+
+    if (arg === "status") {
+      const ps = state?.pruneState;
+      const stats = state?.lastPruneStats;
+      const summary = !ps
+        ? isEn
+          ? "[ea] Context pruning is currently off for this session."
+          : "[ea] 当前会话未开启上下文剪枝。"
+        : isEn
+          ? `[ea] Context pruning active: watermark <= Turn ${ps.pruneUpToTurn} (keep=${ps.keepRecent})${stats ? `, last saved ${formatTokenCount(stats.beforeTokens)} -> ${formatTokenCount(stats.afterTokens)} tokens (-${stats.savedPct}%)` : ""}.`
+          : `[ea] 当前剪枝已开启：固定水位线 ≤ Turn ${ps.pruneUpToTurn}（保留最近 ${ps.keepRecent} 轮）${stats ? `，约 ${formatTokenCount(stats.beforeTokens)} → ${formatTokenCount(stats.afterTokens)} tokens（↓${stats.savedPct}%）` : ""}。撤销用 /ea prune off。`;
+      return {
+        handled: true,
+        action: "prune-status",
+        summary,
+        promptText: `请直接向用户确认：${summary}`,
+      };
+    }
+
+    let keepRecent = 1;
+    let modeLabel = isEn ? "standard prune (keep last 1 turn)" : "常规剪枝（保留最近 1 轮）";
+    if (arg === "" || arg === "normal" || arg === "default") {
+      keepRecent = 1;
+    } else if (arg === "all" || arg === "super" || arg === "0") {
+      keepRecent = 0;
+      modeLabel = isEn ? "super prune (compress last turn too)" : "超级剪枝（含最近 1 轮）";
+    } else if (/^\d+$/.test(arg)) {
+      keepRecent = Number(arg);
+      modeLabel = isEn
+        ? `custom prune (keep last ${keepRecent} ${keepRecent === 1 ? "turn" : "turns"})`
+        : `自定义剪枝（保留最近 ${keepRecent} 轮）`;
+    } else {
+      const summary = isEn
+        ? "[ea] Usage: /ea prune [all | <keep-turns> | off | status]"
+        : "[ea] 用法：/ea prune [all | <保留轮数> | off | status]";
+      return {
+        handled: true,
+        action: "prune-invalid",
+        summary,
+        promptText: `请直接向用户确认：${summary}`,
+      };
+    }
+
+    if (Array.isArray(sessionContext)) {
+      const analysis = analyzeSessionContext(sessionContext, {
+        keepRecent,
+        language: this.config.language,
+      });
+      if (analysis.pruneUpToTurn <= 0) {
+        const summary = isEn
+          ? `[ea] Only ${analysis.totalRealTurns} user ${analysis.totalRealTurns === 1 ? "turn" : "turns"} so far (keep=${keepRecent}); nothing to prune yet. Use /ea prune all to compress the latest turn too.`
+          : `[ea] 当前仅有 ${analysis.totalRealTurns} 个有效回合（保留最近 ${keepRecent} 轮），暂无可剪枝的历史过程。如需连最近 1 轮也压缩，可执行 /ea prune all。`;
+        return {
+          handled: true,
+          action: "prune-noop",
+          summary,
+          promptText: `请直接向用户确认：${summary}`,
+        };
+      }
+
+      const watermark = {
+        pruneUpToTurn: analysis.pruneUpToTurn,
+        keepRecent,
+        compactionAnchorID: analysis.compactionAnchorID,
+        updatedAt: Date.now(),
+      };
+      if (state) {
+        state.pruneState = watermark;
+        state.lastPruneStats = analysis;
+        state.lastPruneReminderTokens = 0;
+      }
+      const summary = isEn
+        ? `[ea] Applied ${modeLabel}: compressed ${analysis.prunedTurns} turns, removed ${analysis.removedToolCalls} tool calls, ~${formatTokenCount(analysis.beforeTokens)} -> ${formatTokenCount(analysis.afterTokens)} tokens (-${analysis.savedPct}%). Watermark locked (<= Turn ${analysis.pruneUpToTurn}); undo with /ea prune off.`
+        : `[ea] 已完成${modeLabel}：压缩 ${analysis.prunedTurns} 个历史回合，移除 ${analysis.removedToolCalls} 次工具调用，上下文约 ${formatTokenCount(analysis.beforeTokens)} → ${formatTokenCount(analysis.afterTokens)} tokens（↓${analysis.savedPct}%）。水位线已锁定（≤ Turn ${analysis.pruneUpToTurn}），撤销用 /ea prune off。`;
+      return {
+        handled: true,
+        action: "prune-set",
+        summary,
+        promptText: `请直接向用户确认：${summary}`,
+        persistPrune: { op: "set", value: watermark },
+      };
+    }
+
+    // Fallback when sessionContext is not preloaded (e.g. prompt hook path): lock on next context hook
+    const pendingWatermark = {
+      pruneUpToTurn: 0,
+      keepRecent,
+      pendingKeepRecent: keepRecent,
+      updatedAt: Date.now(),
+    };
+    if (state) {
+      state.pruneState = pendingWatermark;
+      state.lastPruneReminderTokens = 0;
+    }
+    const summary = isEn
+      ? `[ea] Scheduled ${modeLabel}; watermark will lock on the next model call. Undo with /ea prune off.`
+      : `[ea] 已开启${modeLabel}，将在下一次请求时锁定固定水位线。撤销用 /ea prune off。`;
+    return {
+      handled: true,
+      action: "prune-set",
+      summary,
+      promptText: `请直接向用户确认：${summary}`,
+      persistPrune: { op: "set", value: pendingWatermark },
+    };
+  }
+
   formatHelp() {
     return [
       "Effective Agents (/ea) 命令速查",
       "──────────────────────────────",
       "/ea                         查看当前模式、会话计数与活跃 Flow",
+      "/ea prune [all | N | off]   无损剪枝历史过程（默认留近1轮 / all全压 / off撤销）",
       "/ea sprint [任务]           单 Agent 10 步冲刺（附任务则立即执行）",
       "/ea team [任务]             8 轮主从并发冲刺（附任务则立即执行）",
       "/ea standard                切回默认日常模式",
@@ -774,6 +994,13 @@ export class EfficiencyCoordinator {
       }
     } else {
       lines.push("session: no steps recorded yet");
+    }
+    if (state?.pruneState && state.pruneState.pruneUpToTurn > 0) {
+      const ps = state.pruneState;
+      const st = state.lastPruneStats;
+      lines.push(
+        `prune: active (watermark <= Turn ${ps.pruneUpToTurn}, keep=${ps.keepRecent}${st ? `, saved=-${st.savedPct}%` : ""})`,
+      );
     }
     if (this.flow.sync().active) {
       lines.push(this.flow.formatStatus());

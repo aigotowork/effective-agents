@@ -47,6 +47,7 @@ Effective Agents 采用**三层正交设计**，层与层之间零重叠、零�
 /ea sprint                    单 Agent 10 步冲刺
 /ea team                      8 轮主从并发冲刺
 /ea standard                  切回默认日常模式
+/ea prune [all | N | off]     无损剪枝历史过程（默认留近1轮 / all全压 / off撤销）
 
 /ea flow <目标>               启动软性交付流（Round 1 DESIGN）
 /ea next                 按收敛规则推进下一阶段（或回流）

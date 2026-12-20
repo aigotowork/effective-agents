@@ -100,6 +100,7 @@ curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh -s -- --unin
             <p>Profile 与模式控制严格作用于<strong>当前会话</strong>，多会话并发互不串台；Flow 状态持久化于项目目录 <code>.ea/flow.json</code>。</p>
             <pre class="code-frame">/ea                         # 查看当前模式、节奏、计数与活跃 Flow
 /ea help                    # 查看全部 /ea 命令速查
+/ea prune [all | N | off]   # 无损剪枝历史过程（默认留近1轮 / all全压 / off撤销）
 /ea sprint [任务]           # 单 Agent 10 步冲刺（附任务则切换并立即执行）
 /ea team [任务]             # 8 轮主从并发冲刺（附任务则切换并立即执行）
 /ea standard                # 切回默认日常平衡态

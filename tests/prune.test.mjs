@@ -1,0 +1,337 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  analyzeSessionContext,
+  formatFootprint,
+  pruneHookMessages,
+  segmentHookMessages,
+} from "../src/domain/ContextPruner.js";
+import { EfficiencyCoordinator } from "../src/runtime/EfficiencyCoordinator.js";
+import plugin from "../src/server.js";
+
+function makeHookTurn(idx, { editedFiles = [], extraReads = 2, finalText = `Turn ${idx} done.`, includeReasoning = true } = {}) {
+  const msgs = [{ role: "user", content: `User request ${idx}` }];
+  const toolCalls = [];
+  const toolResults = [];
+  for (let r = 0; r < extraReads; r += 1) {
+    const callId = `t${idx}_r${r}`;
+    toolCalls.push({
+      type: "tool-call",
+      toolCallId: callId,
+      toolName: "read",
+      input: { path: `src/file_${idx}_${r}.js` },
+    });
+    toolResults.push({
+      type: "tool-result",
+      toolCallId: callId,
+      toolName: "read",
+      output: "x".repeat(1200),
+    });
+  }
+  for (let e = 0; e < editedFiles.length; e += 1) {
+    const callId = `t${idx}_e${e}`;
+    toolCalls.push({
+      type: "tool-call",
+      toolCallId: callId,
+      toolName: "edit",
+      input: { path: editedFiles[e], oldString: "a", newString: "b" },
+    });
+    toolResults.push({
+      type: "tool-result",
+      toolCallId: callId,
+      toolName: "edit",
+      output: `Edited ${editedFiles[e]}`,
+    });
+  }
+  if (toolCalls.length > 0) {
+    msgs.push({
+      role: "assistant",
+      content: [
+        ...(includeReasoning ? [{ type: "reasoning", text: `Thinking for turn ${idx}...` }] : []),
+        ...toolCalls,
+      ],
+    });
+    msgs.push({ role: "tool", content: toolResults });
+  }
+  if (finalText !== null) {
+    msgs.push({
+      role: "assistant",
+      content: [{ type: "text", text: finalText }],
+    });
+  }
+  return msgs;
+}
+
+function makeSessionContextTurn(idx, { editedFiles = [], extraReads = 2, finalText = `Turn ${idx} done.` } = {}) {
+  const parts = [];
+  for (let r = 0; r < extraReads; r += 1) {
+    parts.push({
+      type: "tool",
+      id: `tc_${idx}_r${r}`,
+      name: "read",
+      state: { status: "completed", input: { path: `src/file_${idx}_${r}.js` }, content: "x".repeat(1200) },
+    });
+  }
+  for (let e = 0; e < editedFiles.length; e += 1) {
+    parts.push({
+      type: "tool",
+      id: `tc_${idx}_e${e}`,
+      name: "edit",
+      state: { status: "completed", input: { path: editedFiles[e] }, content: "Edited" },
+    });
+  }
+  const out = [{ type: "user", id: `u_${idx}`, text: `User request ${idx}` }];
+  if (parts.length > 0) {
+    out.push({ type: "assistant", id: `a_${idx}_tools`, content: parts });
+  }
+  if (finalText !== null) {
+    out.push({ type: "assistant", id: `a_${idx}_final`, content: [{ type: "text", text: finalText }] });
+  }
+  return out;
+}
+
+test("pruneHookMessages compresses turns <= watermark with 1-line footprint and keeps later turns intact", () => {
+  const messages = [
+    ...makeHookTurn(1, { editedFiles: ["src/auth.js", "tests/auth.test.mjs"] }),
+    ...makeHookTurn(2, { editedFiles: [], extraReads: 3 }),
+    ...makeHookTurn(3, { editedFiles: ["src/api.js"], extraReads: 1 }),
+    ...makeHookTurn(4, { editedFiles: ["src/ui.js"], extraReads: 2 }),
+  ];
+
+  const res = pruneHookMessages(messages, { pruneUpToTurn: 3 }, { language: "zh-CN" });
+  assert.equal(res.stats.totalRealTurns, 4);
+  assert.equal(res.stats.prunedTurns, 3);
+  assert.equal(res.stats.removedToolCalls, 4 + 3 + 2);
+  assert.ok(res.stats.savedPct >= 50);
+
+  // Turns 1..3 -> 2 messages each (user + pruned assistant), Turn 4 -> 4 messages intact
+  assert.equal(res.messages.length, 3 * 2 + 4);
+
+  // Check Turn 1 footprint + preserved final report
+  assert.equal(res.messages[0].content, "User request 1");
+  assert.equal(res.messages[1].role, "assistant");
+  assert.match(res.messages[1].content[0].text, /^\[已剪枝: 4 次工具调用 \| 修改: src\/auth\.js, tests\/auth\.test\.mjs\]/);
+  assert.match(res.messages[1].content[0].text, /Turn 1 done\./);
+
+  // Check Turn 2 read-only footprint (no modified files)
+  assert.match(res.messages[3].content[0].text, /^\[已剪枝: 3 次工具调用\]/);
+  assert.doesNotMatch(res.messages[3].content[0].text, /修改:/);
+
+  // Check zero tool/tool-call messages in pruned prefix (indices 0..5)
+  for (let i = 0; i < 6; i += 1) {
+    assert.notEqual(res.messages[i].role, "tool");
+  }
+
+  // Turn 4 remains 100% intact with tool calls and tool results
+  assert.equal(res.messages[6].content, "User request 4");
+  assert.equal(res.messages[7].role, "assistant");
+  assert.equal(res.messages[8].role, "tool");
+  assert.equal(res.messages[9].content[0].text, "Turn 4 done.");
+});
+
+test("fixed watermark keeps pruned prefix byte-identical as new turns arrive (KV-cache friendly)", () => {
+  const base = [
+    ...makeHookTurn(1, { editedFiles: ["src/a.js"] }),
+    ...makeHookTurn(2, { editedFiles: ["src/b.js"] }),
+    ...makeHookTurn(3, { editedFiles: ["src/c.js"] }),
+  ];
+  const afterT3 = pruneHookMessages(base, { pruneUpToTurn: 2 });
+  const withT4 = pruneHookMessages([...base, ...makeHookTurn(4)], { pruneUpToTurn: 2 });
+  const withT5 = pruneHookMessages([...base, ...makeHookTurn(4), ...makeHookTurn(5)], { pruneUpToTurn: 2 });
+
+  const prefix3 = JSON.stringify(afterT3.messages.slice(0, 4));
+  const prefix4 = JSON.stringify(withT4.messages.slice(0, 4));
+  const prefix5 = JSON.stringify(withT5.messages.slice(0, 4));
+  assert.equal(prefix3, prefix4);
+  assert.equal(prefix4, prefix5);
+});
+
+test("handles interrupted turns, pure Q&A turns, Anthropic tool_result user messages, and compaction checkpoints", () => {
+  const messages = [
+    { role: "user", content: "<conversation-checkpoint>\nSummary of earlier session\n</conversation-checkpoint>" },
+    // Turn 1: pure Q&A (no tool calls) -> should keep verbatim without [已剪枝]
+    { role: "user", content: "What is 2+2?" },
+    { role: "assistant", content: [{ type: "text", text: "4" }] },
+    // Turn 2: interrupted turn with Anthropic-style tool_result inside role=user, no final text
+    { role: "user", content: "Read big file" },
+    { role: "assistant", content: [{ type: "tool_use", id: "c1", name: "read", input: { path: "big.js" } }] },
+    { role: "user", content: [{ type: "tool_result", tool_use_id: "c1", content: "y".repeat(1000) }] },
+    // Historical /ea control chatter -> dropped when within pruned region
+    { role: "user", content: "请直接向用户确认：[ea] 已开启 sprint" },
+    { role: "assistant", content: [{ type: "text", text: "[ea] 已开启 sprint" }] },
+    // Turn 3: active kept turn
+    ...makeHookTurn(3, { extraReads: 1 }),
+  ];
+
+  const seg = segmentHookMessages(messages);
+  assert.equal(seg.checkpointCount, 1);
+  assert.equal(seg.realTurnCount, 3);
+
+  const res = pruneHookMessages(messages, { pruneUpToTurn: 2 });
+  // Checkpoint preserved verbatim
+  assert.match(res.messages[0].content, /<conversation-checkpoint>/);
+  // Turn 1 pure Q&A has no footprint prefix
+  assert.equal(res.messages[1].content, "What is 2+2?");
+  assert.equal(res.messages[2].content[0].text, "4");
+  // Turn 2 interrupted turn has footprint fallback and no orphaned tool_result
+  assert.equal(res.messages[3].content, "Read big file");
+  assert.equal(res.messages[4].content[0].text, "[已剪枝: 1 次工具调用]");
+  // Control chatter dropped
+  assert.equal(res.stats.removedControlTurns, 1);
+  // Turn 3 kept intact
+  assert.equal(res.messages[5].content, "User request 3");
+});
+
+test("super prune (/ea prune all) preserves the active live confirmation turn while pruning all prior turns", () => {
+  const messages = [
+    ...makeHookTurn(1, { editedFiles: ["a.js"] }),
+    ...makeHookTurn(2, { editedFiles: ["b.js"] }),
+    { role: "user", content: "请直接向用户确认：[ea] 已完成超级剪枝" },
+  ];
+  const res = pruneHookMessages(messages, { pruneUpToTurn: 2 });
+  assert.equal(res.stats.prunedTurns, 2);
+  assert.equal(res.messages[res.messages.length - 1].content, "请直接向用户确认：[ea] 已完成超级剪枝");
+});
+
+test("native /ea prune, /ea prune all, /ea prune off, and ctx.storage persistence round-trip", async () => {
+  const store = new Map();
+  const sessionContext = [
+    ...makeSessionContextTurn(1, { editedFiles: ["src/a.js"] }),
+    ...makeSessionContextTurn(2, { editedFiles: ["src/b.js"] }),
+    ...makeSessionContextTurn(3, { editedFiles: ["src/c.js"] }),
+    ...makeSessionContextTurn(4, { editedFiles: ["src/d.js"] }),
+  ];
+
+  const makeFakeCtx = (hooks, registeredCommands, submittedPrompts) => ({
+    location: { directory: "/tmp/ea-prune-test", workspaceID: "ws-prune" },
+    options: { telemetryLogPath: null },
+    storage: {
+      get: async (k) => store.get(k),
+      set: async (k, v) => { store.set(k, v); },
+      remove: async (k) => { store.delete(k); },
+      scan: async ({ prefix }) => ({
+        entries: [...store.entries()]
+          .filter(([k]) => k.startsWith(prefix))
+          .map(([key, value]) => ({ key, value })),
+      }),
+    },
+    event: { subscribe: () => (async function* () {})() },
+    session: {
+      context: async () => sessionContext,
+      hook: async (name, fn) => {
+        hooks[name] = fn;
+        return { dispose() {} };
+      },
+      prompt: async (input) => { submittedPrompts.push(input); },
+    },
+    command: {
+      transform: async (cb) => {
+        cb({ add: (def) => registeredCommands.push(def) });
+        return { dispose() {} };
+      },
+    },
+  });
+
+  const hooks1 = {};
+  const cmds1 = [];
+  const prompts1 = [];
+  const cleanup1 = await plugin.setup(makeFakeCtx(hooks1, cmds1, prompts1));
+  try {
+    // 1. Normal `/ea prune` -> locks watermark <= Turn 3, persists to ctx.storage, reports stats
+    await cmds1[0].execute({ sessionID: "ses_p1", prompt: { text: "prune" }, delivery: "steer" });
+    assert.match(prompts1[0].text, /已完成常规剪枝（保留最近 1 轮）：压缩 3 个历史回合/);
+    assert.match(prompts1[0].text, /水位线已锁定（≤ Turn 3）/);
+    assert.equal(store.get("prune:ses_p1")?.pruneUpToTurn, 3);
+
+    // 2. Context hook prunes messages in-place
+    const ctxEvent = {
+      sessionID: "ses_p1",
+      system: [],
+      messages: [
+        ...makeHookTurn(1, { editedFiles: ["src/a.js"] }),
+        ...makeHookTurn(2, { editedFiles: ["src/b.js"] }),
+        ...makeHookTurn(3, { editedFiles: ["src/c.js"] }),
+        ...makeHookTurn(4, { editedFiles: ["src/d.js"] }),
+      ],
+    };
+    hooks1.context(ctxEvent);
+    assert.equal(ctxEvent.messages.length, 3 * 2 + 4);
+
+    // 3. Super `/ea prune all` -> locks watermark <= Turn 4
+    await cmds1[0].execute({ sessionID: "ses_p1", prompt: { text: "prune all" }, delivery: "steer" });
+    assert.match(prompts1[1].text, /已完成超级剪枝（含最近 1 轮）：压缩 4 个历史回合/);
+    assert.equal(store.get("prune:ses_p1")?.pruneUpToTurn, 4);
+  } finally {
+    await cleanup1();
+  }
+
+  // 4. Simulate plugin reload / restart -> hydrates watermark from ctx.storage
+  const hooks2 = {};
+  const cmds2 = [];
+  const prompts2 = [];
+  const cleanup2 = await plugin.setup(makeFakeCtx(hooks2, cmds2, prompts2));
+  try {
+    const ctxAfterReload = {
+      sessionID: "ses_p1",
+      system: [],
+      messages: [
+        ...makeHookTurn(1, { editedFiles: ["src/a.js"] }),
+        ...makeHookTurn(2, { editedFiles: ["src/b.js"] }),
+        ...makeHookTurn(3, { editedFiles: ["src/c.js"] }),
+        ...makeHookTurn(4, { editedFiles: ["src/d.js"] }),
+      ],
+    };
+    hooks2.context(ctxAfterReload);
+    assert.equal(ctxAfterReload.messages.length, 4 * 2);
+
+    // 5. Undo `/ea prune off` -> removes from storage and restores full original messages
+    await cmds2[0].execute({ sessionID: "ses_p1", prompt: { text: "prune off" }, delivery: "steer" });
+    assert.equal(store.has("prune:ses_p1"), false);
+    const ctxRestored = {
+      sessionID: "ses_p1",
+      system: [],
+      messages: [
+        ...makeHookTurn(1),
+        ...makeHookTurn(2),
+        ...makeHookTurn(3),
+        ...makeHookTurn(4),
+      ],
+    };
+    hooks2.context(ctxRestored);
+    assert.equal(ctxRestored.messages.length, 16);
+  } finally {
+    await cleanup2();
+  }
+});
+
+test("emits a single gentle prune reminder when context >= 80k tokens and >= 3 prunable turns", () => {
+  const coordinator = new EfficiencyCoordinator({ telemetryLogPath: null });
+  const state = coordinator.getOrCreateSession("ses_big");
+  state.previousTotalInputTokens = 85_000;
+
+  const messages = [
+    ...makeHookTurn(1),
+    ...makeHookTurn(2),
+    ...makeHookTurn(3),
+    ...makeHookTurn(4),
+  ];
+  const first = coordinator.handleContextHook({ sessionID: "ses_big", system: [], messages });
+  assert.ok(first);
+  assert.match(first, /<ea-prune-hint>/);
+  assert.match(first, /\/ea prune/);
+
+  // Does not spam on the next step at similar token count
+  const second = coordinator.handleContextHook({ sessionID: "ses_big", system: [], messages: [...messages] });
+  assert.equal(second, null);
+});
+
+test("formatFootprint supports English and truncates >5 modified files", () => {
+  const fp = formatFootprint(9, ["a.js", "b.js", "c.js", "d.js", "e.js", "f.js"], "en");
+  assert.equal(fp, "[pruned: 9 tool calls | modified: a.js, b.js, c.js, d.js, e.js (+1 more)]");
+  const analysis = analyzeSessionContext([
+    ...makeSessionContextTurn(1),
+    ...makeSessionContextTurn(2),
+  ], { keepRecent: 1 });
+  assert.equal(analysis.pruneUpToTurn, 1);
+  assert.equal(analysis.prunedTurns, 1);
+});

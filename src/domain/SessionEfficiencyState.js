@@ -50,6 +50,21 @@ export class SessionEfficiencyState {
     this.patternCounts = {};
     /** @type {PendingIntervention | null} */
     this.pendingIntervention = null;
+    /**
+     * Fixed context-pruning watermark for this session (persisted via `ctx.storage`).
+     * @type {{
+     *   pruneUpToTurn: number,
+     *   keepRecent: number,
+     *   compactionAnchorID?: string | null,
+     *   pendingKeepRecent?: number | null,
+     *   updatedAt: number,
+     * } | null}
+     */
+    this.pruneState = null;
+    /** @type {Record<string, any> | null} */
+    this.lastPruneStats = null;
+    /** Token level at which the last gentle `/ea prune` reminder was emitted. */
+    this.lastPruneReminderTokens = 0;
 
     /**
      * Active step accumulator keyed by assistantMessageID.

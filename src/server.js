@@ -90,6 +90,20 @@ export default {
     };
 
     try {
+      // Hydrate persisted per-session prune watermarks from ctx.storage (best-effort)
+      if (ctx?.storage && typeof ctx.storage.scan === "function") {
+        try {
+          const page = await ctx.storage.scan({ prefix: "prune:", limit: 200 });
+          for (const entry of page?.entries || []) {
+            if (typeof entry?.key === "string" && entry.key.startsWith("prune:")) {
+              coordinator.setSessionPruneState(entry.key.slice(6), entry.value);
+            }
+          }
+        } catch {
+          // Storage scan is best-effort
+        }
+      }
+
       void (async () => {
         try {
           for await (const event of ctx.event.subscribe({
@@ -98,6 +112,9 @@ export default {
           })) {
             if (!matchesLocation(event, ctx?.location)) continue;
             coordinator.handleEvent(event);
+            if (event?.type === "session.deleted" && event?.data?.sessionID && ctx?.storage?.remove) {
+              void Promise.resolve(ctx.storage.remove(`prune:${event.data.sessionID}`)).catch(() => {});
+            }
           }
         } catch {
           // Stream closed or aborted on plugin unload
@@ -120,9 +137,34 @@ export default {
           editor.add({
             name: commandName,
             description:
-              "Effective Agents: status | help | sprint | team | standard | flow | next | audit | spike | shadow | off",
+              "Effective Agents: status | prune | help | sprint | team | standard | flow | next | audit | spike | shadow | off",
             execute: async ({ sessionID, prompt, delivery }) => {
-              const res = coordinator.executeCommand(sessionID, prompt?.text || "");
+              const rawArgs = typeof prompt?.text === "string" ? prompt.text.trim() : "";
+              let sessionContext = null;
+              if (/^prune(?:\s|$)/i.test(rawArgs) && sessionID && ctx.session?.context) {
+                try {
+                  const ctxRes = await ctx.session.context({ sessionID });
+                  sessionContext = Array.isArray(ctxRes)
+                    ? ctxRes
+                    : Array.isArray(ctxRes?.data)
+                      ? ctxRes.data
+                      : null;
+                } catch {
+                  sessionContext = null;
+                }
+              }
+              const res = coordinator.executeCommand(sessionID, rawArgs, { sessionContext });
+              if (sessionID && res.persistPrune && ctx?.storage) {
+                try {
+                  if (res.persistPrune.op === "set" && typeof ctx.storage.set === "function") {
+                    await ctx.storage.set(`prune:${sessionID}`, res.persistPrune.value);
+                  } else if (res.persistPrune.op === "remove" && typeof ctx.storage.remove === "function") {
+                    await ctx.storage.remove(`prune:${sessionID}`);
+                  }
+                } catch {
+                  // Best-effort persistence
+                }
+              }
               await ctx.session.prompt({
                 ...prompt,
                 sessionID,

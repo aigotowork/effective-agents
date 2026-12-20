@@ -104,6 +104,8 @@ export const DEFAULT_CONFIG = Object.freeze({
   sprintBudgetSteps: 10,
   sprintTeamBudgetSteps: 8,
   spikeBudgetSteps: 6,
+  pruneReminderTokens: 80_000,
+  pruneReminderMinTurns: 3,
   windowSize: 12,
   language: "zh-CN",
   commandPrefix: "/ea",
@@ -136,6 +138,8 @@ export const DEFAULT_CONFIG = Object.freeze({
  * @property {number} sprintBudgetSteps
  * @property {number} sprintTeamBudgetSteps
  * @property {number} spikeBudgetSteps
+ * @property {number} pruneReminderTokens
+ * @property {number} pruneReminderMinTurns
  * @property {number} windowSize
  * @property {"zh-CN"|"en"} language
  * @property {string} commandPrefix
@@ -244,6 +248,14 @@ export function normalizeConfig(raw = {}) {
       DEFAULT_CONFIG.sprintTeamBudgetSteps,
     ),
     spikeBudgetSteps: asPositiveInt(source.spikeBudgetSteps, DEFAULT_CONFIG.spikeBudgetSteps),
+    pruneReminderTokens: asNonNegativeInt(
+      source.pruneReminderTokens,
+      DEFAULT_CONFIG.pruneReminderTokens,
+    ),
+    pruneReminderMinTurns: asPositiveInt(
+      source.pruneReminderMinTurns,
+      DEFAULT_CONFIG.pruneReminderMinTurns,
+    ),
     windowSize: Math.max(
       escalationThreshold + 2,
       failureWindowSteps + 2,
