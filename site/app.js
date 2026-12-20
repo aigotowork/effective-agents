@@ -46,7 +46,7 @@
   // Install command switcher & copy
   const INSTALL_CMDS = {
     curl: "curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh",
-    npx: "npx github:aigotowork/ea install",
+    npx: "npx github:aigotowork/effective-agents install",
     project: "curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh -s -- --project",
   };
   let activeInstall = "curl";
@@ -219,7 +219,7 @@
           collapsed: false,
           items: [
             "clean subagent (no Flow prompt) → .ea/rounds/r1/audit.md",
-            "/ea-next → TRIAGE",
+            "ea_flow_advance → TRIAGE",
             "/ea-audit 0 0",
             "/ea-next → SHIP",
           ],
@@ -465,8 +465,8 @@
       code: `# 可选叠加并发冲刺 Profile
 /ea-team
 
-# 施工与全量验证完成后推进至盲评
-/ea-next`,
+# 验证通过后主控自动进入盲评
+# 仅 manual 模式需要 /ea-next`,
     },
     "blind-audit": {
       title: "BLIND_AUDIT · 禁源码视角独立盲评",
@@ -476,16 +476,16 @@
         "插件自动不向子会话注入 Flow 指令，配合提示词约束减少上下文泄露（非底层沙箱）。",
         "盲评结论写入 .ea/rounds/r{n}/audit.md，给出可复现步骤与 P0/P1/P2 计数。",
       ],
-      code: `# 盲评完成后先进入 TRIAGE，再记录计数
-/ea-next
+      code: `# 主控记录盲评计数并自动进入 TRIAGE
+# 如需手动更正计数：
 /ea-audit 1 0 2`,
     },
     triage: {
       title: "TRIAGE · 根因归类与三路收敛",
       desc: "禁止表层打补丁，按根因决定进入 SHIP、开启下一轮回流 DESIGN，或启动 SPIKE 范式实验。",
       rules: [
-        "P0 = 0 且 P1 = 0 → 执行 flow next 进入 SHIP 收口。",
-        "存在常规 P0/P1 → 执行 flow next 自动递增轮次，回流下一轮 DESIGN。",
+        "P0 = 0 且 P1 = 0 → 执行 /ea-next 进入 SHIP 收口。",
+        "存在常规 P0/P1 → 执行 /ea-next 自动递增轮次，回流下一轮 DESIGN。",
         "遇到结构性天花板 → 启动独立 git worktree 的 SPIKE 范式实验。",
       ],
       code: `# 记录盲评计数后由规则决定去向
@@ -501,7 +501,7 @@
       rules: [
         "硬红线：必须在独立 git worktree 与实验分支开展，不污染主工作区。",
         "预设量化胜出指标与默认 6 步预算（配套 sprint-pacing 追踪）。",
-        "结论写入 .ea/spikes/s{n}.md，结束后执行 flow next 回到下一轮 DESIGN。",
+        "结论写入 .ea/spikes/s{n}.md，结束后执行 /ea-next 回到下一轮 DESIGN。",
       ],
       code: `/ea-spike 替换为增量索引 | 查询 < 20ms
 # 报告路径：.ea/spikes/s1.md
@@ -514,9 +514,9 @@
       rules: [
         "删除构建与验证期间产生的临时脚本与孤立文件。",
         "核对 README、USAGE 与变更接口完全同步。",
-        "执行最后一次 flow next 标记本轮工作流完成并关闭。",
+        "默认由主控在验证通过后关闭工作流。",
       ],
-      code: `# 完成清理与最终验证后结束工作流
+      code: `# 仅 manual 模式需要手动收口
 /ea-next
 # → [effective-agents] 交付工作流已完成（SHIP 收口）`,
     },

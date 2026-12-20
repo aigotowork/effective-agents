@@ -1,5 +1,5 @@
 /**
- * Immutable value object capturing efficiency metrics for a single completed model step.
+ * Immutable value object capturing efficiency & telemetry metrics for a single completed model step.
  */
 export class StepMetrics {
   /**
@@ -9,6 +9,9 @@ export class StepMetrics {
    * @param {string} params.finish
    * @param {number} params.outputTokens
    * @param {number} params.reasoningTokens
+   * @param {number} params.rawInputTokens
+   * @param {number} params.cacheReadTokens
+   * @param {number} params.cacheWriteTokens
    * @param {number} params.totalInputTokens
    * @param {number | null} params.inputDeltaTokens
    * @param {number} params.toolCount
@@ -16,6 +19,12 @@ export class StepMetrics {
    * @param {number} params.scriptBatchCount
    * @param {readonly string[]} params.toolNames
    * @param {readonly string[]} params.targets
+   * @param {readonly string[]} params.filesRead
+   * @param {readonly string[]} params.filesWritten
+   * @param {number} params.filesReadCount
+   * @param {number} params.filesWrittenCount
+   * @param {number} params.linesAdded
+   * @param {number} params.linesDeleted
    * @param {number} params.timestamp
    */
   constructor(params) {
@@ -24,6 +33,9 @@ export class StepMetrics {
     this.finish = params.finish;
     this.outputTokens = params.outputTokens;
     this.reasoningTokens = params.reasoningTokens;
+    this.rawInputTokens = params.rawInputTokens;
+    this.cacheReadTokens = params.cacheReadTokens;
+    this.cacheWriteTokens = params.cacheWriteTokens;
     this.totalInputTokens = params.totalInputTokens;
     this.inputDeltaTokens = params.inputDeltaTokens;
     this.toolCount = params.toolCount;
@@ -31,22 +43,18 @@ export class StepMetrics {
     this.scriptBatchCount = params.scriptBatchCount;
     this.toolNames = Object.freeze([...params.toolNames]);
     this.targets = Object.freeze([...params.targets]);
+    this.filesRead = Object.freeze([...(params.filesRead || [])]);
+    this.filesWritten = Object.freeze([...(params.filesWritten || [])]);
+    this.filesReadCount = params.filesReadCount || 0;
+    this.filesWrittenCount = params.filesWrittenCount || 0;
+    this.linesAdded = params.linesAdded || 0;
+    this.linesDeleted = params.linesDeleted || 0;
     this.timestamp = params.timestamp;
     Object.freeze(this);
   }
 
   /**
    * Build StepMetrics from raw OpenCode V2 token usage and step tool telemetry.
-   * @param {Object} input
-   * @param {string} input.messageID
-   * @param {string} [input.agent]
-   * @param {string} [input.finish]
-   * @param {{ input?: number, output?: number, reasoning?: number, cache?: { read?: number, write?: number } }} [input.tokens]
-   * @param {number | null} [input.previousTotalInputTokens]
-   * @param {boolean} [input.includeReasoningInOutput]
-   * @param {{ toolNames?: string[], targets?: string[], failedCount?: number, scriptBatchCount?: number }} [input.toolActivity]
-   * @param {number} [input.timestamp]
-   * @returns {StepMetrics}
    */
   static fromStepData({
     messageID,
@@ -78,6 +86,20 @@ export class StepMetrics {
     const targets = Array.isArray(toolActivity.targets) ? toolActivity.targets : [];
     const failedToolCount = Number(toolActivity.failedCount) || 0;
     const scriptBatchCount = Number(toolActivity.scriptBatchCount) || 0;
+    const filesRead = toolActivity.filesRead instanceof Set
+      ? [...toolActivity.filesRead]
+      : Array.isArray(toolActivity.filesRead)
+        ? toolActivity.filesRead
+        : [];
+    const filesWritten = toolActivity.filesWritten instanceof Set
+      ? [...toolActivity.filesWritten]
+      : Array.isArray(toolActivity.filesWritten)
+        ? toolActivity.filesWritten
+        : [];
+    const filesReadCount = Number(toolActivity.filesReadCount) || filesRead.length;
+    const filesWrittenCount = Number(toolActivity.filesWrittenCount) || filesWritten.length;
+    const linesAdded = Number(toolActivity.linesAdded) || 0;
+    const linesDeleted = Number(toolActivity.linesDeleted) || 0;
 
     return new StepMetrics({
       messageID,
@@ -85,6 +107,9 @@ export class StepMetrics {
       finish,
       outputTokens,
       reasoningTokens,
+      rawInputTokens: rawInput,
+      cacheReadTokens: cacheRead,
+      cacheWriteTokens: cacheWrite,
       totalInputTokens,
       inputDeltaTokens,
       toolCount: toolNames.length,
@@ -92,6 +117,12 @@ export class StepMetrics {
       scriptBatchCount,
       toolNames,
       targets,
+      filesRead,
+      filesWritten,
+      filesReadCount,
+      filesWrittenCount,
+      linesAdded,
+      linesDeleted,
       timestamp,
     });
   }

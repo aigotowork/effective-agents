@@ -1,8 +1,24 @@
 import fs from "node:fs";
 import path from "node:path";
-import { FLOW_PHASES, FLOW_PHASE_ORDER, FLOW_STATE_REL_PATH } from "../contracts.js";
+import {
+  FLOW_GATE_MODES,
+  FLOW_PHASES,
+  FLOW_PHASE_ORDER,
+  FLOW_STATE_REL_PATH,
+} from "../contracts.js";
 
 const VALID_PHASES = new Set(FLOW_PHASE_ORDER);
+const VALID_GATE_MODES = new Set(Object.values(FLOW_GATE_MODES));
+
+/**
+ * Phases where the lead agent may autonomously advance under the default `gates` policy.
+ * High-leverage decision boundaries (`DESIGN`, `TRIAGE`, `SPIKE`) remain human-gated.
+ */
+const GATES_AUTO_ADVANCE_PHASES = new Set([
+  FLOW_PHASES.BUILD,
+  FLOW_PHASES.BLIND_AUDIT,
+  FLOW_PHASES.SHIP,
+]);
 
 function asNonNegativeIntOrNull(value) {
   if (value === null || value === undefined || value === "") return null;
@@ -20,12 +36,18 @@ function asNonNegativeIntOrNull(value) {
 export class FlowState {
   /**
    * @param {string | null} [projectDir]
+   * @param {{ defaultGateMode?: "gates" | "auto" | "manual" }} [options]
    */
-  constructor(projectDir = null) {
+  constructor(projectDir = null, options = {}) {
     this.projectDir = projectDir;
+    this.defaultGateMode = VALID_GATE_MODES.has(options.defaultGateMode)
+      ? options.defaultGateMode
+      : FLOW_GATE_MODES.GATES;
     this.active = false;
+    this.ownerSessionID = null;
     this.goal = "";
     this.phase = FLOW_PHASES.DESIGN;
+    this.gateMode = this.defaultGateMode;
     this.round = 1;
     this.audit = {
       p0: null,
@@ -69,8 +91,13 @@ export class FlowState {
       const raw = JSON.parse(fs.readFileSync(fp, "utf8"));
       if (!raw || typeof raw !== "object") return;
       this.active = raw.active === true;
+      this.ownerSessionID =
+        typeof raw.ownerSessionID === "string" && raw.ownerSessionID.trim().length > 0
+          ? raw.ownerSessionID.trim()
+          : null;
       this.goal = typeof raw.goal === "string" ? raw.goal : "";
       this.phase = VALID_PHASES.has(raw.phase) ? raw.phase : FLOW_PHASES.DESIGN;
+      this.gateMode = VALID_GATE_MODES.has(raw.gateMode) ? raw.gateMode : this.defaultGateMode;
       this.round = Number.isInteger(raw.round) && raw.round >= 1 ? raw.round : 1;
       const rawAudit = raw.audit && typeof raw.audit === "object" ? raw.audit : {};
       this.audit = {
@@ -122,8 +149,10 @@ export class FlowState {
       const payload = {
         version: 2,
         active: this.active,
+        ownerSessionID: this.ownerSessionID,
         goal: this.goal,
         phase: this.phase,
+        gateMode: this.gateMode,
         round: this.round,
         artifacts: {
           spec: ".ea/spec.md",
@@ -148,18 +177,157 @@ export class FlowState {
   /**
    * Start or restart the flow at Round 1 DESIGN.
    * @param {string} [goal]
+   * @param {{ gateMode?: "gates" | "auto" | "manual", ownerSessionID?: string | null }} [options]
    */
-  start(goal = "") {
+  start(goal = "", options = {}) {
     const prev = this.active ? this.phase : null;
     this.active = true;
+    this.ownerSessionID =
+      typeof options.ownerSessionID === "string" && options.ownerSessionID.trim().length > 0
+        ? options.ownerSessionID.trim()
+        : null;
     this.goal = typeof goal === "string" ? goal.trim() : "";
     this.phase = FLOW_PHASES.DESIGN;
+    if (VALID_GATE_MODES.has(options.gateMode)) {
+      this.gateMode = options.gateMode;
+    }
     this.round = 1;
     this.audit = { p0: null, p1: null, p2: null, reportPath: this.auditReportPath };
     this.spike = null;
-    this.history.push({ ts: Date.now(), from: prev, to: this.phase, round: this.round, note: "start" });
+    this.history.push({ ts: Date.now(), from: prev, to: this.phase, round: this.round, note: `start:${this.gateMode}` });
     this.#persist();
     return this.getSnapshot();
+  }
+
+  /**
+   * Whether the active workflow is explicitly bound to the given session.
+   * Unbound or other-session flows never leak into unrelated sessions.
+   * @param {string | null | undefined} sessionID
+   * @returns {boolean}
+   */
+  isOwnedBy(sessionID) {
+    if (!this.active) return false;
+    if (typeof sessionID !== "string" || sessionID.trim().length === 0) return false;
+    if (!this.ownerSessionID) return false;
+    return this.ownerSessionID === sessionID.trim();
+  }
+
+  /**
+   * Bind (or transfer) the active workflow to a lead session so it receives `<ea-flow>` prompts.
+   * @param {string | null | undefined} sessionID
+   */
+  attachSession(sessionID) {
+    if (!this.active) {
+      return { ok: false, reason: "not_active" };
+    }
+    const normalized = typeof sessionID === "string" ? sessionID.trim() : "";
+    if (!normalized) {
+      return { ok: false, reason: "invalid_session" };
+    }
+    const changed = this.ownerSessionID !== normalized;
+    this.ownerSessionID = normalized;
+    if (changed) {
+      this.history.push({ ts: Date.now(), from: this.phase, to: this.phase, round: this.round, note: "attach" });
+      this.#persist();
+    }
+    return { ok: true, changed, snapshot: this.getSnapshot() };
+  }
+
+  /**
+   * Update the flow gate policy (`gates` | `auto` | `manual`).
+   * @param {string} mode
+   */
+  setGateMode(mode) {
+    if (!VALID_GATE_MODES.has(mode)) {
+      return { ok: false, error: `Invalid gate mode: ${mode}` };
+    }
+    this.gateMode = mode;
+    this.#persist();
+    return { ok: true, snapshot: this.getSnapshot() };
+  }
+
+  /**
+   * Whether the lead agent is allowed to advance out of the current phase autonomously.
+   * @param {{ maxAutoRounds?: number }} [options]
+   */
+  canAgentAdvance({ maxAutoRounds = 3 } = {}) {
+    if (!this.active) return false;
+    if (this.gateMode === FLOW_GATE_MODES.MANUAL) return false;
+    if (this.gateMode === FLOW_GATE_MODES.GATES) {
+      return GATES_AUTO_ADVANCE_PHASES.has(this.phase);
+    }
+    // AUTO mode: allow all phases except TRIAGE reloop beyond maxAutoRounds
+    if (this.phase === FLOW_PHASES.TRIAGE) {
+      const hasBlocking =
+        this.audit.p0 !== null &&
+        this.audit.p1 !== null &&
+        (this.audit.p0 > 0 || this.audit.p1 > 0);
+      if (hasBlocking && this.round >= maxAutoRounds) return false;
+    }
+    return true;
+  }
+
+  /**
+   * Controlled phase transition invoked by the lead agent via `ea_flow_advance`.
+   * Respects `gateMode` (`gates` / `auto` / `manual`) and `maxAutoRounds` safety cap.
+   * @param {{ summary?: string, p0?: number, p1?: number, p2?: number, maxAutoRounds?: number }} [options]
+   */
+  advanceByAgent({ summary = "", p0, p1, p2, maxAutoRounds = 3 } = {}) {
+    if (!this.active) {
+      return { ok: false, reason: "not_active" };
+    }
+    const from = this.phase;
+    if (this.gateMode === FLOW_GATE_MODES.MANUAL) {
+      return { ok: false, reason: "manual_mode_human_gate", from, snapshot: this.getSnapshot() };
+    }
+    if (this.gateMode === FLOW_GATE_MODES.GATES && !GATES_AUTO_ADVANCE_PHASES.has(from)) {
+      return { ok: false, reason: "human_gate_required", from, snapshot: this.getSnapshot() };
+    }
+
+    // Record explicit audit counts if supplied during BLIND_AUDIT or TRIAGE
+    if (
+      (from === FLOW_PHASES.BLIND_AUDIT || from === FLOW_PHASES.TRIAGE) &&
+      p0 !== undefined &&
+      p1 !== undefined
+    ) {
+      this.recordAudit({ p0, p1, p2: p2 ?? 0 });
+    } else if (from === FLOW_PHASES.BLIND_AUDIT) {
+      const parsed = this.parseAuditCountsFromReport();
+      if (parsed) this.recordAudit(parsed);
+    }
+
+    // In AUTO mode at TRIAGE, enforce maxAutoRounds before relooping
+    if (this.gateMode === FLOW_GATE_MODES.AUTO && from === FLOW_PHASES.TRIAGE) {
+      let hasCounts = this.audit.p0 !== null && this.audit.p1 !== null;
+      if (!hasCounts) {
+        const parsed = this.parseAuditCountsFromReport();
+        if (parsed) {
+          this.recordAudit(parsed);
+          hasCounts = true;
+        }
+      }
+      if (!hasCounts) {
+        return { ok: false, reason: "audit_counts_required", from, snapshot: this.getSnapshot() };
+      }
+      const hasBlocking = this.audit.p0 > 0 || this.audit.p1 > 0;
+      if (hasBlocking && this.round >= maxAutoRounds) {
+        return {
+          ok: false,
+          reason: "max_auto_rounds_reached",
+          from,
+          maxAutoRounds,
+          snapshot: this.getSnapshot(),
+        };
+      }
+    }
+
+    const res = this.advance({ force: false });
+    if (!res.ok) return { ...res, from };
+    if (summary && this.history.length > 0) {
+      this.history[this.history.length - 1].note = `agent:${String(summary).trim().slice(0, 120)}`;
+      this.#persist();
+    }
+    return { ...res, from, snapshot: this.getSnapshot() };
   }
 
   /**
@@ -179,11 +347,14 @@ export class FlowState {
 
   /**
    * Launch an isolated paradigm experiment (SPIKE) in a dedicated git worktree.
-   * @param {{ hypothesis?: string, winMetric?: string, worktree?: string, budgetSteps?: number }} [options]
+   * @param {{ hypothesis?: string, winMetric?: string, worktree?: string, budgetSteps?: number, ownerSessionID?: string | null }} [options]
    */
-  startSpike({ hypothesis = "", winMetric = "", worktree = "", budgetSteps = 6 } = {}) {
+  startSpike({ hypothesis = "", winMetric = "", worktree = "", budgetSteps = 6, ownerSessionID = null } = {}) {
     const prev = this.active ? this.phase : null;
     this.active = true;
+    if (typeof ownerSessionID === "string" && ownerSessionID.trim().length > 0) {
+      this.ownerSessionID = ownerSessionID.trim();
+    }
     this.spikeCount += 1;
     const id = this.spikeCount;
     this.spike = {
@@ -301,6 +472,7 @@ export class FlowState {
     }
     if (from === FLOW_PHASES.SHIP) {
       this.active = false;
+      this.ownerSessionID = null;
       this.history.push({ ts: Date.now(), from, to: "completed", round: this.round, note: "shipped" });
       this.#persist();
       return { ok: true, completed: true, snapshot: this.getSnapshot() };
@@ -311,6 +483,7 @@ export class FlowState {
   stop() {
     const prev = this.active ? this.phase : null;
     this.active = false;
+    this.ownerSessionID = null;
     if (prev) {
       this.history.push({ ts: Date.now(), from: prev, to: "stopped", round: this.round, note: "stop" });
     }
@@ -321,8 +494,10 @@ export class FlowState {
   getSnapshot() {
     return {
       active: this.active,
+      ownerSessionID: this.ownerSessionID,
       goal: this.goal,
       phase: this.phase,
+      gateMode: this.gateMode,
       round: this.round,
       roundDir: this.roundDir,
       auditReportPath: this.auditReportPath,
@@ -333,16 +508,20 @@ export class FlowState {
     };
   }
 
-  formatStatus() {
+  formatStatus(sessionID = null) {
     if (!this.active) {
-      return `flow: inactive (last_phase=${this.phase}, round=${this.round}${this.goal ? `, goal="${this.goal}"` : ""})`;
+      return `flow: inactive (mode=${this.gateMode}, last_phase=${this.phase}, round=${this.round}${this.goal ? `, goal="${this.goal}"` : ""})`;
     }
     const auditStr =
       this.audit.p0 !== null && this.audit.p1 !== null
         ? `P0=${this.audit.p0}, P1=${this.audit.p1}, P2=${this.audit.p2 ?? 0}`
         : "unrecorded";
+    const bindingNote =
+      sessionID && !this.isOwnedBy(sessionID)
+        ? " | session=unbound (run /ea-flow attach to take over)"
+        : "";
     const lines = [
-      `flow: ACTIVE | phase=${this.phase.toUpperCase()} | round=${this.round}${this.goal ? ` | goal="${this.goal}"` : ""}`,
+      `flow: ACTIVE | phase=${this.phase.toUpperCase()} | round=${this.round} | mode=${this.gateMode}${this.goal ? ` | goal="${this.goal}"` : ""}${bindingNote}`,
       `artifacts: spec=.ea/spec.md, decisions=.ea/decisions.md, audit=${this.auditReportPath} (${auditStr})`,
     ];
     if (this.spike && this.phase === FLOW_PHASES.SPIKE) {

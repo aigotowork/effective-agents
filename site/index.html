@@ -228,6 +228,8 @@
                   <span class="spec-pill">/ea-standard</span>
                   <span class="spec-pill">/ea-sprint</span>
                   <span class="spec-pill">/ea-team</span>
+                  <span class="spec-pill">/ea-agents</span>
+                  <span class="spec-pill">/ea-send #1</span>
                 </div>
               </div>
               <div class="layer-boundary">
@@ -243,7 +245,7 @@
               </div>
               <div class="layer-body">
                 <p>
-                  状态持久化在 <code>.ea/flow.json</code>，由用户通过斜杠命令推进阶段。主会话按阶段挂载短指令，覆盖 3 层溯源决策、禁读源码视角盲评、P0/P1 归因回流与独立 <code>git worktree</code> 范式实验。
+                  用 <code>/ea-flow</code> 启动设计。确认契约后，主控 Agent 连续完成构建、独立盲评和问题归因，再由你决定交付、返工或开启实验。阶段指令只发给绑定的主会话。
                 </p>
                 <div class="layer-specs">
                   <span class="spec-pill">/ea-flow &lt;目标&gt;</span>
@@ -275,7 +277,7 @@
               </div>
               <div class="layer-boundary">
                 <strong>缓存与历史安全</strong>
-                不修改静态 <code>event.system</code> 前缀，保持 KV Cache 友好；尾部指令与 <code>/ea-prune</code> 固定水位线均仅作用于出站请求，不改写持久化历史。
+                用 <code>/ea-dashboard</code> 查看各项目的工具调用、缓存命中和守卫干预，导出 HTML 报告。用 <code>/ea-prune</code> 精简出站上下文，原始历史保留。
               </div>
             </article>
           </div>
@@ -341,7 +343,7 @@
               <h2 class="section-title">从设计到交付，五个阶段</h2>
             </div>
             <p class="section-desc">
-              选择阶段查看指令。SPIKE 是可选实验分支。阶段由用户显式推进，状态持久化于 <code>.ea/flow.json</code>。
+              选择阶段查看默认流程。用 <code>--auto</code> 自动推进，或用 <code>--manual</code> 逐步确认。换会话时用 <code>/ea-flow attach</code> 接管。
             </p>
           </div>
 

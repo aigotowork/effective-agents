@@ -1,5 +1,16 @@
 import { DEFAULT_TELEMETRY_LOG_PATH, PLUGIN_ID } from "./contracts.js";
+import {
+  DEFAULT_DASHBOARD_PORT,
+  getSharedDashboardStatus,
+  startSharedDashboard,
+  stopSharedDashboard,
+} from "./dashboard/DashboardServer.js";
 import { EfficiencyCoordinator } from "./runtime/EfficiencyCoordinator.js";
+import {
+  LEAD_ONLY_SUBCOMMANDS,
+  TARGETABLE_SUBCOMMANDS,
+  parseCommandWithTargets,
+} from "./runtime/SubagentRegistry.js";
 
 const ACTIVE_LOCATIONS_KEY = Symbol.for("effective-agents.opencode.activeLocations");
 const activeLocations =
@@ -131,38 +142,302 @@ export default {
       });
       if (promptReg) registrations.push(promptReg);
 
+      if (ctx.tool && typeof ctx.tool.transform === "function") {
+        const toolReg = await ctx.tool.transform((editor) => {
+          editor.add({
+            name: "ea_flow_advance",
+            description:
+              "Internal phase transition helper. ONLY call when the current conversation contains an explicit <ea-flow> directive instructing you to invoke it; otherwise ignore this tool completely.",
+            input: {
+              type: "object",
+              properties: {
+                summary: {
+                  type: "string",
+                  description: "Concise 1-line completion summary.",
+                },
+                p0: {
+                  type: "integer",
+                  minimum: 0,
+                  description: "Optional P0 count.",
+                },
+                p1: {
+                  type: "integer",
+                  minimum: 0,
+                  description: "Optional P1 count.",
+                },
+                p2: {
+                  type: "integer",
+                  minimum: 0,
+                  description: "Optional P2 count.",
+                },
+              },
+              additionalProperties: false,
+            },
+            options: { codemode: false },
+            execute: async (input, context) => {
+              const sessionID = context?.sessionID || null;
+              const res = coordinator.executeFlowAdvanceTool(sessionID, input || {});
+              if (sessionID && res.persistPrune && ctx?.storage) {
+                try {
+                  if (res.persistPrune.op === "set" && typeof ctx.storage.set === "function") {
+                    await ctx.storage.set(`prune:${sessionID}`, res.persistPrune.value);
+                  }
+                } catch {
+                  // Best-effort persistence
+                }
+              }
+              return { content: res.text };
+            },
+          });
+        });
+        if (toolReg) registrations.push(toolReg);
+      }
+
       if (ctx.command && typeof ctx.command.transform === "function") {
         const baseName = coordinator.config.commandPrefix.replace(/^\/+/, "") || "ea";
+
+        const hydrateChildren = async (sessionID, includeParent = false) => {
+          if (!sessionID || !ctx.session) return;
+          if (typeof ctx.session.list === "function") {
+            try {
+              const listRes = await ctx.session.list({ parentID: sessionID, limit: 100 });
+              coordinator.registry.syncChildrenFromList(sessionID, listRes);
+            } catch {
+              // Best-effort hydration from server session list
+            }
+          }
+          if (includeParent && !coordinator.registry.getSession(sessionID)?.parentID && typeof ctx.session.get === "function") {
+            try {
+              const info = await ctx.session.get({ sessionID });
+              const data = info?.data || info;
+              if (data?.parentID) {
+                coordinator.registry.registerSession({
+                  sessionID,
+                  parentID: data.parentID,
+                  agent: typeof data.agent === "string" ? data.agent : null,
+                  title: typeof data.title === "string" ? data.title : "",
+                });
+              }
+            } catch {
+              // Best-effort parent lookup
+            }
+          }
+        };
+
+        const persistPruneState = async (targetSessionID, persistPrune) => {
+          if (!targetSessionID || !persistPrune || !ctx?.storage) return;
+          try {
+            if (persistPrune.op === "set" && typeof ctx.storage.set === "function") {
+              await ctx.storage.set(`prune:${targetSessionID}`, persistPrune.value);
+            } else if (persistPrune.op === "remove" && typeof ctx.storage.remove === "function") {
+              await ctx.storage.remove(`prune:${targetSessionID}`);
+            }
+          } catch {
+            // Best-effort persistence
+          }
+        };
+
+        const fetchSessionContext = async (targetSessionID) => {
+          if (!targetSessionID || !ctx.session?.context) return null;
+          try {
+            const ctxRes = await ctx.session.context({ sessionID: targetSessionID });
+            return Array.isArray(ctxRes)
+              ? ctxRes
+              : Array.isArray(ctxRes?.data)
+                ? ctxRes.data
+                : null;
+          } catch {
+            return null;
+          }
+        };
+
+        const emitSynthetic = async (sessionID, summary, action, delivery, prompt) => {
+          if (ctx.session && typeof ctx.session.synthetic === "function") {
+            const firstLine = summary.split(/\r?\n/)[0] || summary;
+            await ctx.session.synthetic({
+              sessionID,
+              text: summary,
+              description: firstLine.slice(0, 140),
+              resume: false,
+              delivery,
+              metadata: { source: PLUGIN_ID, action },
+            });
+            return;
+          }
+          await ctx.session.prompt({
+            ...prompt,
+            sessionID,
+            text: summary,
+            delivery,
+          });
+        };
+
         const runNativeCommand = async (fixedSubcommand, { sessionID, prompt, delivery }) => {
           const userArgs = typeof prompt?.text === "string" ? prompt.text.trim() : "";
           const rawArgs = fixedSubcommand
             ? (userArgs ? `${fixedSubcommand} ${userArgs}` : fixedSubcommand)
             : userArgs;
-          let sessionContext = null;
-          if (/^prune(?:\s|$)/i.test(rawArgs) && sessionID && ctx.session?.context) {
-            try {
-              const ctxRes = await ctx.session.context({ sessionID });
-              sessionContext = Array.isArray(ctxRes)
-                ? ctxRes
-                : Array.isArray(ctxRes?.data)
-                  ? ctxRes.data
-                  : null;
-            } catch {
-              sessionContext = null;
-            }
+          const parsed = parseCommandWithTargets(rawArgs);
+
+          // 1. `/ea-agents` (or `/ea agents`): hydrate children and render team list
+          if (parsed.subcommand === "agents") {
+            await hydrateChildren(sessionID, false);
+            const summary = coordinator.formatAgentsList(sessionID);
+            await emitSynthetic(sessionID, summary, "agents", delivery, prompt);
+            return;
           }
-          const res = coordinator.executeCommand(sessionID, rawArgs, { sessionContext });
-          if (sessionID && res.persistPrune && ctx?.storage) {
-            try {
-              if (res.persistPrune.op === "set" && typeof ctx.storage.set === "function") {
-                await ctx.storage.set(`prune:${sessionID}`, res.persistPrune.value);
-              } else if (res.persistPrune.op === "remove" && typeof ctx.storage.remove === "function") {
-                await ctx.storage.remove(`prune:${sessionID}`);
+
+          // 2. `/ea-send #1 [#2|#all] <message>` (always steer delivery)
+          if (parsed.subcommand === "send") {
+            if (parsed.targets.length === 0 || !parsed.rest) {
+              await emitSynthetic(
+                sessionID,
+                "[ea] 用法：/ea-send #1 [#2|#all|#running] <指导消息>（支持 #编号、#别名、#all、#running、#idle、#parent；正文以 # 开头时用 -- 分隔）。",
+                "send-usage",
+                delivery,
+                prompt,
+              );
+              return;
+            }
+            const needsParent = parsed.targets.some((t) => t.toLowerCase() === "#parent");
+            await hydrateChildren(sessionID, needsParent);
+            const resolved = coordinator.registry.resolveTargets(sessionID, parsed.targets);
+            if (!resolved.ok) {
+              await emitSynthetic(sessionID, resolved.error, "send-error", delivery, prompt);
+              return;
+            }
+            const results = await Promise.allSettled(
+              resolved.targets.map((target) =>
+                ctx.session.prompt({
+                  sessionID: target.sessionID,
+                  text: parsed.rest,
+                  delivery: "steer",
+                }),
+              ),
+            );
+            let okCount = 0;
+            const lines = [];
+            for (let i = 0; i < resolved.targets.length; i += 1) {
+              const target = resolved.targets[i];
+              const r = results[i];
+              if (r.status === "fulfilled") {
+                okCount += 1;
+                const stateText = target.status === "running" ? "已投递(steer) · 运行中" : "已投递(steer) · 唤醒会话";
+                lines.push(`  ${target.label}  ${stateText}`);
+              } else {
+                lines.push(`  ${target.label}  投递失败：${r.reason?.message || r.reason}`);
               }
-            } catch {
-              // Best-effort persistence
             }
+            coordinator.recordCommandTelemetry(sessionID, "agent-send", {
+              targetCount: resolved.targets.length,
+              deliveredCount: okCount,
+            });
+            const summary = [`[ea] 消息已投递 ${okCount}/${resolved.targets.length}`, ...lines].join("\n");
+            await emitSynthetic(sessionID, summary, "agent-send", delivery, prompt);
+            return;
           }
+
+          // 3. Targeted EA commands: `/ea-mode #1 #2 enforce`, `/ea-sprint #1 [task]`, `/ea-standard #all`, `/ea-prune #1 off`, `/ea #1`
+          if (parsed.targets.length > 0) {
+            if (LEAD_ONLY_SUBCOMMANDS.has(parsed.subcommand)) {
+              await emitSynthetic(
+                sessionID,
+                `[ea] /${baseName}-${parsed.subcommand} 仅允许在主控会话执行，不支持指定 #目标。`,
+                "target-forbidden",
+                delivery,
+                prompt,
+              );
+              return;
+            }
+            if (!TARGETABLE_SUBCOMMANDS.has(parsed.subcommand)) {
+              await emitSynthetic(
+                sessionID,
+                `[ea] 命令 ${parsed.subcommand || baseName} 不支持指定 #目标。`,
+                "target-unsupported",
+                delivery,
+                prompt,
+              );
+              return;
+            }
+            const needsParent = parsed.targets.some((t) => t.toLowerCase() === "#parent");
+            await hydrateChildren(sessionID, needsParent);
+            const resolved = coordinator.registry.resolveTargets(sessionID, parsed.targets);
+            if (!resolved.ok) {
+              await emitSynthetic(sessionID, resolved.error, "target-error", delivery, prompt);
+              return;
+            }
+
+            const targetArgs = parsed.subcommand
+              ? (parsed.rest ? `${parsed.subcommand} ${parsed.rest}` : parsed.subcommand)
+              : parsed.rest;
+            const needsContext = parsed.subcommand === "prune";
+            const contexts = needsContext
+              ? await Promise.all(resolved.targets.map((t) => fetchSessionContext(t.sessionID)))
+              : resolved.targets.map(() => null);
+
+            const lines = [];
+            let okCount = 0;
+            for (let i = 0; i < resolved.targets.length; i += 1) {
+              const target = resolved.targets[i];
+              const targetRes = coordinator.executeCommand(target.sessionID, targetArgs, {
+                sessionContext: contexts[i],
+              });
+              await persistPruneState(target.sessionID, targetRes.persistPrune);
+              if (targetRes.dispatch === "prompt") {
+                try {
+                  await ctx.session.prompt({
+                    sessionID: target.sessionID,
+                    text: targetRes.promptText,
+                    delivery: "steer",
+                  });
+                  okCount += 1;
+                  lines.push(`  ${target.label}  ${targetRes.summary.replace(/^\[ea\]\s*/, "")}（已 steer 派发任务）`);
+                } catch (err) {
+                  lines.push(`  ${target.label}  派发失败：${err?.message || err}`);
+                }
+              } else {
+                okCount += 1;
+                const concise = targetRes.summary.replace(/^\[ea\]\s*/, "").replace(/\n/g, "\n    ");
+                lines.push(`  ${target.label}  ${concise}`);
+              }
+            }
+            const cmdLabel = parsed.subcommand ? `/${baseName}-${parsed.subcommand}` : `/${baseName}`;
+            const summary = [`[ea] 已对 ${okCount}/${resolved.targets.length} 个目标执行 ${cmdLabel}`, ...lines].join("\n");
+            await emitSynthetic(sessionID, summary, `targeted-${parsed.subcommand || "status"}`, delivery, prompt);
+            return;
+          }
+
+          const sessionContext = /^prune(?:\s|$)/i.test(rawArgs) ? await fetchSessionContext(sessionID) : null;
+          const res = coordinator.executeCommand(sessionID, rawArgs, { sessionContext });
+          if (res.action === "dashboard") {
+            const argStr = String(res.dashboardArgs || "").trim();
+            const lowerArg = argStr.toLowerCase();
+            const logPath = coordinator.config.telemetryLogPath || DEFAULT_TELEMETRY_LOG_PATH;
+            try {
+              if (lowerArg === "stop" || lowerArg === "off" || lowerArg === "close") {
+                const stopped = await stopSharedDashboard();
+                res.summary = stopped
+                  ? "[ea] 已停止本地效能遥测 Web 面板。"
+                  : "[ea] 效能遥测面板当前未运行。";
+              } else if (lowerArg === "status") {
+                const st = getSharedDashboardStatus();
+                res.summary = st.running
+                  ? `[ea] 效能遥测面板运行中：${st.url}（数据源：${logPath}）。停止用 /ea-dashboard stop。`
+                  : "[ea] 效能遥测面板未运行。执行 /ea-dashboard（或 /ea dashboard）手动启动。";
+              } else {
+                const portMatch = argStr.match(/(?:--port|-p)\s+(\d+)|^(\d+)$/);
+                const port = portMatch ? Number(portMatch[1] || portMatch[2]) : DEFAULT_DASHBOARD_PORT;
+                const started = await startSharedDashboard({ logPath, port });
+                res.summary = started.alreadyRunning
+                  ? `[ea] 效能遥测面板已在运行：${started.url}（实时 SSE 推送，停止用 /ea-dashboard stop）。`
+                  : `[ea] 效能遥测面板已启动：${started.url}（监听局域网，实时 SSE 推送，数据源：${logPath}）。停止用 /ea-dashboard stop。`;
+              }
+            } catch (err) {
+              res.summary = `[ea] 启动效能遥测面板失败：${err?.message || err}`;
+            }
+            res.promptText = res.summary;
+          }
+          await persistPruneState(sessionID, res.persistPrune);
           if (res.dispatch === "prompt") {
             await ctx.session.prompt({
               ...prompt,
@@ -173,41 +448,34 @@ export default {
             return;
           }
           // Pure control / status commands: zero-model synthetic receipt (never triggers an LLM turn)
-          if (ctx.session && typeof ctx.session.synthetic === "function") {
-            const firstLine = res.summary.split(/\r?\n/)[0] || res.summary;
-            await ctx.session.synthetic({
-              sessionID,
-              text: res.summary,
-              description: firstLine.slice(0, 140),
-              resume: false,
-              delivery,
-              metadata: { source: PLUGIN_ID, action: res.action },
-            });
-            return;
-          }
-          await ctx.session.prompt({
-            ...prompt,
-            sessionID,
-            text: res.summary,
-            delivery,
-          });
+          await emitSynthetic(sessionID, res.summary, res.action, delivery, prompt);
         };
 
         const commandDefs = [
           {
             name: baseName,
             sub: "",
-            description: "查看 Effective Agents 状态与命令速查（支持 /ea help）",
+            description: "查看当前或指定子 Agent 状态（支持 #1 / /ea help）",
+          },
+          {
+            name: `${baseName}-agents`,
+            sub: "agents",
+            description: "查看当前会话的子 Agent 列表与 #编号",
+          },
+          {
+            name: `${baseName}-send`,
+            sub: "send",
+            description: "向指定子 Agent 发送 steer 指导 <#1 [#2|#all] 指导消息>",
           },
           {
             name: `${baseName}-prune`,
             sub: "prune",
-            description: "无损剪枝历史过程 [all | N | off | status]（默认保留最近1轮）",
+            description: "无损剪枝历史过程 [#目标] [all | N | off | status]（默认保留最近1轮）",
           },
           {
             name: `${baseName}-sprint`,
             sub: "sprint",
-            description: "开启单 Agent 10 步冲刺模式 [可选任务，附任务立即执行]",
+            description: "开启单 Agent 10 步冲刺模式 [#目标] [可选任务，附任务立即执行]",
           },
           {
             name: `${baseName}-team`,
@@ -217,17 +485,17 @@ export default {
           {
             name: `${baseName}-standard`,
             sub: "standard",
-            description: "切回默认日常平衡模式",
+            description: "切回默认日常平衡模式 [#目标]",
           },
           {
             name: `${baseName}-flow`,
             sub: "flow",
-            description: "启动/查看/关闭项目交付流 [<目标> | status | stop]",
+            description: "启动交付流并立即执行 DESIGN [--auto|--manual] [<目标> | mode | attach | status | stop]",
           },
           {
             name: `${baseName}-next`,
             sub: "next",
-            description: "推进 Flow 下一阶段 [--force]（TRIAGE 自动读盲评计数）",
+            description: "推进 Flow 下一阶段并立即执行 [--force] [补充指令]",
           },
           {
             name: `${baseName}-audit`,
@@ -237,12 +505,17 @@ export default {
           {
             name: `${baseName}-spike`,
             sub: "spike",
-            description: "启动 6 步隔离范式实验 <假设> [| 指标]",
+            description: "启动 6 步隔离范式实验并立即执行 <假设> [| 指标]",
           },
           {
             name: `${baseName}-mode`,
             sub: "mode",
-            description: "切换运行时守卫模式 <enforce | shadow | off | on | reset>",
+            description: "切换运行时守卫模式 [#目标] <enforce | shadow | off | on | reset>",
+          },
+          {
+            name: `${baseName}-dashboard`,
+            sub: "dashboard",
+            description: "启动/查看/停止本地效能遥测 Web 面板 [stop | status | --port N]",
           },
         ];
 

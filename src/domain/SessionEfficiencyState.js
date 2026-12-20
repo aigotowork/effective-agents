@@ -24,9 +24,12 @@ export class SessionEfficiencyState {
    * @param {Object} [options]
    * @param {boolean} [options.isSubagent]
    */
-  constructor(sessionID, { isSubagent = false } = {}) {
+  constructor(sessionID, { isSubagent = false, parentID = null } = {}) {
     this.sessionID = sessionID;
     this.isSubagent = isSubagent;
+    this.parentID = typeof parentID === "string" && parentID.length > 0 ? parentID : null;
+    this.totalTurnsObserved = 0;
+    this.metaRecorded = false;
     this.lastActivityAt = Date.now();
     /** @type {boolean | null} */
     this.enabledOverride = null;
@@ -93,6 +96,12 @@ export class SessionEfficiencyState {
         agent,
         toolNames: [],
         targets: [],
+        filesRead: new Set(),
+        filesWritten: new Set(),
+        filesReadCount: 0,
+        filesWrittenCount: 0,
+        linesAdded: 0,
+        linesDeleted: 0,
         failedCount: 0,
         scriptBatchCount: 0,
         callNames: new Map(),
@@ -144,7 +153,18 @@ export class SessionEfficiencyState {
 
   recordToolEvent(
     messageID,
-    { callID, toolName, target = null, command = null, failed = false, isScriptBatch = false },
+    {
+      callID,
+      toolName,
+      target = null,
+      command = null,
+      failed = false,
+      isScriptBatch = false,
+      fileRead = null,
+      fileWritten = null,
+      linesAdded = 0,
+      linesDeleted = 0,
+    },
   ) {
     if (!messageID) return;
     const bucket = this.#ensureBucket(messageID);
@@ -166,6 +186,16 @@ export class SessionEfficiencyState {
     if (target) {
       bucket.targets.push(target);
     }
+    if (fileRead) {
+      bucket.filesReadCount += 1;
+      if (bucket.filesRead.size < 12) bucket.filesRead.add(fileRead);
+    }
+    if (fileWritten) {
+      bucket.filesWrittenCount += 1;
+      if (bucket.filesWritten.size < 12) bucket.filesWritten.add(fileWritten);
+    }
+    if (linesAdded > 0) bucket.linesAdded += linesAdded;
+    if (linesDeleted > 0) bucket.linesDeleted += linesDeleted;
   }
 
   /**

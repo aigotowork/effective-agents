@@ -100,17 +100,22 @@ curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh -s -- --unin
             <h2>对话内斜杠命令</h2>
             <p>输入 <code>/ea-</code> 即可在 OpenCode 命令面板中直接发现全部子命令（同时向后兼容 <code>/ea &lt;子命令&gt;</code>）。模型提示词默认英文（<code>language: "en"</code>，可选 <code>zh-CN</code>），用户回执保持中文；纯控制命令走 <code>synthetic(resume: false)</code> 零模型消耗；动态 Profile / Flow 仅挂载于出站 <code>messages[tail]</code>，绝不改写静态 System Prompt。</p>
             <pre class="code-frame">/ea                           # 查看当前状态与活跃 Flow（/ea help 查速查）
+/ea-agents                    # 查看子 Agent 编号和运行状态
+/ea-send #1 先验证接口         # 直接指导子 Agent，可指定 #all 或 #running
 /ea-prune [all | N | off]     # 无损剪枝历史过程（默认留近1轮 / all全压 / off撤销）
 /ea-sprint [任务]             # 单 Agent 10 步冲刺（附任务则切换并立即执行）
 /ea-team [任务]               # 8 轮主从并发冲刺（附任务则切换并立即执行）
 /ea-standard                  # 切回默认日常平衡态
 
-/ea-flow &lt;目标 | stop&gt;        # 启动或关闭软性交付流（Round 1 DESIGN）
-/ea-next [--force]            # 按收敛规则推进下一阶段（TRIAGE 自动读盲评计数）
-/ea-audit &lt;p0&gt; &lt;p1&gt; [p2]      # 手动记录本轮盲评 P0/P1 计数
-/ea-spike &lt;假设&gt; [| 指标]     # 记录实验，Agent 另建 worktree，默认 6 步
+/ea-flow [--auto|--manual] &lt;目标&gt;  # 启动交付流并立即执行 DESIGN（mode|status|stop）
+/ea-flow attach                   # 接管同项目已有工作流，保留轮次与阶段
+/ea-next [--force] [补充指令]       # 推进下一阶段并立即执行（自动跨阶段剪枝）
+/ea-audit &lt;p0&gt; &lt;p1&gt; [p2]           # 手动记录本轮盲评 P0/P1 计数
+/ea-spike &lt;假设&gt; [| 指标]          # 启动 6 步隔离 worktree 实验并立即执行
 
-/ea-mode enforce|shadow|off   # 全量治理 / 仅观测 / 临时关闭 / reset（当前会话）</pre>
+/ea-mode enforce|shadow|off   # 全量治理 / 仅观测 / 临时关闭 / reset（当前会话）
+/ea-dashboard [stop | status] # 手动启动/停止本地效能遥测 Web 面板（默认 4174，支持导出 HTML 报告）</pre>
+            <p>面板按项目和会话展示用量、缓存与工具调用。默认监听所有网卡，局域网内可访问。日志默认达到 10 MiB 后定期压缩为汇总数据。用 <code>/ea-dashboard --port 4175</code> 指定端口，使用完执行 <code>/ea-dashboard stop</code>。</p>
           </section>
 
           <section id="prune-guide" class="doc-section">
@@ -149,7 +154,8 @@ curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh -s -- --unin
 
           <section id="flow-guide" class="doc-section">
             <h2>Flow 交付流与安全红线</h2>
-            <p>工作流为软性阶段提示词机制：阶段切换由用户通过 <code>/ea next</code> 显式推进，不对项目文件或测试脚本做硬阻断。</p>
+            <p>每个项目在 <code>.ea/flow.json</code> 保存一条工作流。只有绑定的主会话收到阶段指令。同项目的新会话不会自动接续；用 <code>/ea-flow attach</code> 接管，或用 <code>/ea-next</code> 接管并尝试推进。旧版无会话标识的工作流也需要接管。</p>
+            <p>工作流采用<strong>决策设闸、流转自动</strong>机制（默认 <code>gates</code> 策略）：<code>/ea-flow &lt;目标&gt;</code> 与 <code>/ea-next</code> 立即触发执行，并自动预约跨阶段无损剪枝；主控 Agent 可通过 <code>ea_flow_advance</code> 工具自动完成 <code>BUILD → BLIND_AUDIT → TRIAGE</code> 与 <code>SHIP</code> 收口，仅在 <code>DESIGN</code> / <code>TRIAGE</code> 等高杠杆单向门停下请人拍板（可用 <code>/ea-flow mode auto|manual</code> 切换）。</p>
             <div class="table-shell">
               <table class="data-table">
                 <thead>
@@ -177,12 +183,12 @@ curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh -s -- --unin
                   </tr>
                   <tr>
                     <td class="mono">TRIAGE</td>
-                    <td>执行 <code>/ea next</code> 自动读取盲评报告计数（或用 <code>/ea audit 0 0</code> 手动覆盖）并推进。两项均为零则进入 SHIP，否则回到下一轮 DESIGN。</td>
+                    <td>执行 <code>/ea-next</code> 自动读取盲评报告计数（或用 <code>/ea-audit 0 0</code> 手动覆盖）并推进。两项均为零则进入 SHIP，否则回到下一轮 DESIGN。</td>
                     <td class="mono">.ea/flow.json</td>
                   </tr>
                   <tr>
                     <td class="mono">SPIKE</td>
-                    <td>可选实验分支。<code>flow spike</code> 记录假设与指标，Agent 负责创建独立 worktree。默认预算 6 步，<code>flow next</code> 返回下一轮 DESIGN。</td>
+                    <td>可选实验分支。<code>/ea-spike</code> 记录假设与指标，Agent 负责创建独立 worktree。默认预算 6 步，<code>/ea-next</code> 返回下一轮 DESIGN。</td>
                     <td class="mono">.ea/spikes/s{n}.md</td>
                   </tr>
                   <tr>
@@ -197,7 +203,7 @@ curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh -s -- --unin
 
           <section id="cli" class="doc-section">
             <h2>终端 CLI 工具</h2>
-            <p>安装脚本只安装插件。若终端找不到 <code>effective-agents</code>，请用 <code>npx github:aigotowork/ea</code>，或在仓库根目录运行 <code>node bin/effective-agents.mjs status</code>。检查项目安装时追加 <code>--project</code>。</p>
+            <p>安装脚本只安装插件。若终端找不到 <code>effective-agents</code>，请用 <code>npx github:aigotowork/effective-agents</code>，或在仓库根目录运行 <code>node bin/effective-agents.mjs status</code>。检查项目安装时追加 <code>--project</code>。</p>
             <pre class="code-frame">effective-agents status           # 查看已安装版本与本地遥测摘要
 effective-agents doctor           # 检查 Node 20+、入口文件、模板与日志权限
 effective-agents observe          # 分析 ~/.local/share/opencode/effective-agents.jsonl

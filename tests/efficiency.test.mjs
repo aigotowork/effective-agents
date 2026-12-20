@@ -6,6 +6,7 @@ import test from "node:test";
 import {
   ANTI_PATTERNS,
   EfficiencyCoordinator,
+  FLOW_GATE_MODES,
   FLOW_PHASES,
   FlowState,
   INJECTION_TARGETS,
@@ -240,9 +241,10 @@ test("shadow mode records pattern telemetry without injecting baseline or interv
     assert.equal(ctx.messages.length, 0);
 
     const records = fs.readFileSync(logPath, "utf8").trim().split("\n").map((l) => JSON.parse(l));
-    assert.equal(records.length, 4);
-    assert.equal(records[3].kind, "intervention.shadow");
-    assert.equal(records[3].pattern, ANTI_PATTERNS.SERIAL_EXPLORATION);
+    const shadowRec = records.find((r) => r.kind === "intervention.shadow");
+    assert.equal(records.filter((r) => r.kind === "step.ended").length, 3);
+    assert.ok(shadowRec);
+    assert.equal(shadowRec.pattern, ANTI_PATTERNS.SERIAL_EXPLORATION);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
@@ -704,6 +706,15 @@ test("manages 4+1 soft delivery workflow (DESIGN->BUILD->BLIND_AUDIT->TRIAGE->re
     assert.equal(coordinator.flow.phase, FLOW_PHASES.DESIGN);
     assert.equal(coordinator.flow.round, 2);
 
+    // Legacy active flow.json without ownerSessionID must NEVER leak into unrelated sessions
+    const flowPath = path.join(tmpDir, ".ea", "flow.json");
+    const legacyPayload = JSON.parse(fs.readFileSync(flowPath, "utf8"));
+    delete legacyPayload.ownerSessionID;
+    fs.writeFileSync(flowPath, JSON.stringify(legacyPayload, null, 2), "utf8");
+    const legacyUnboundCtx = { sessionID: "ses_fresh_unrelated", system: [], messages: [] };
+    coordinator.handleContextHook(legacyUnboundCtx);
+    assert.equal(legacyUnboundCtx.messages.length, 0);
+
     // Reload from disk into a fresh FlowState / English coordinator
     const reloaded = new FlowState(tmpDir);
     assert.equal(reloaded.active, true);
@@ -726,6 +737,20 @@ test("manages 4+1 soft delivery workflow (DESIGN->BUILD->BLIND_AUDIT->TRIAGE->re
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test("dynamic profiles and flow never fall back to system even with system guard routing", () => {
+  const coordinator = new EfficiencyCoordinator({ injectionTarget: INJECTION_TARGETS.SYSTEM });
+  coordinator.executeCommand("owner", "sprint");
+  coordinator.executeCommand("owner", "flow private-goal");
+  const ctx = { sessionID: "owner", system: [], messages: [{ role: "user", content: "go" }] };
+  coordinator.handleContextHook(ctx);
+  assert.match(ctx.messages[0].content, /<ea-profile[\s\S]*<ea-flow[\s\S]*private-goal/);
+  assert.doesNotMatch(JSON.stringify(ctx.system), /ea-profile|ea-flow|private-goal/);
+  const missing = { sessionID: "owner", system: [] };
+  coordinator.handleContextHook(missing);
+  assert.equal(missing.system.length, 1);
+  assert.deepEqual(missing.system, ctx.system);
 });
 
 test("supports SPIKE paradigm experiment bypass with budget pacing", () => {
@@ -809,6 +834,8 @@ test("registers native /ea-* commands via ctx.command.transform, uses synthetic 
       const names = registeredCommands.map((c) => c.name);
       assert.deepEqual(names, [
         "ea",
+        "ea-agents",
+        "ea-send",
         "ea-prune",
         "ea-sprint",
         "ea-team",
@@ -818,6 +845,7 @@ test("registers native /ea-* commands via ctx.command.transform, uses synthetic 
         "ea-audit",
         "ea-spike",
         "ea-mode",
+        "ea-dashboard",
       ]);
       const cmdByName = (name) => registeredCommands.find((c) => c.name === name);
 
@@ -853,7 +881,10 @@ test("registers native /ea-* commands via ctx.command.transform, uses synthetic 
       assert.match(syntheticReceipts[syntheticReceipts.length - 1].text, /\/ea-sprint/);
 
       // Auto-parse Audit Summary from .ea/rounds/r1/audit.md on `/ea-next` in TRIAGE
+      // `/ea-flow <goal>` and `/ea-next` dispatch directly as prompts (no extra user turn needed)
       await cmdByName("ea-flow").execute({ sessionID: "ses_cmd", prompt: { text: "Ship v2" }, delivery: "steer" });
+      assert.equal(submittedPrompts.length, 2);
+      assert.equal(submittedPrompts[1].text, "Ship v2");
       await cmdByName("ea-next").execute({ sessionID: "ses_cmd", prompt: { text: "" }, delivery: "steer" });
       await cmdByName("ea-next").execute({ sessionID: "ses_cmd", prompt: { text: "" }, delivery: "steer" });
       await cmdByName("ea-next").execute({ sessionID: "ses_cmd", prompt: { text: "" }, delivery: "steer" });
@@ -863,9 +894,170 @@ test("registers native /ea-* commands via ctx.command.transform, uses synthetic 
         "utf8",
       );
       await cmdByName("ea-next").execute({ sessionID: "ses_cmd", prompt: { text: "" }, delivery: "steer" });
+      assert.equal(submittedPrompts.length, 6);
+      assert.match(submittedPrompts[5].text, /SHIP/);
+      assert.match(submittedPrompts[5].text, /已自动读取盲评报告计数/);
+      // Final `/ea-next` on SHIP completes the workflow via zero-model synthetic receipt
+      await cmdByName("ea-next").execute({ sessionID: "ses_cmd", prompt: { text: "" }, delivery: "steer" });
+      assert.equal(submittedPrompts.length, 6);
+      assert.match(syntheticReceipts[syntheticReceipts.length - 1].text, /SHIP 收口/);
+    } finally {
+      await cleanup();
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("registers ea_flow_advance tool with gates/auto/manual policies, subagent guard, and cross-phase auto-prune", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ea-flow-gates-"));
+  try {
+    const registeredTools = [];
+    const registeredCommands = [];
+    const submittedPrompts = [];
+    const syntheticReceipts = [];
+    const storageMap = new Map();
+    const hooks = {};
+    let eventPush = null;
+    const eventQueue = [];
+    const fakeCtx = {
+      location: { directory: tmpDir, workspaceID: "ws-gates" },
+      options: { projectDir: tmpDir, telemetryLogPath: null, flowMaxAutoRounds: 2 },
+      storage: {
+        scan: async () => ({ entries: [] }),
+        set: async (k, v) => storageMap.set(k, v),
+        remove: async (k) => storageMap.delete(k),
+      },
+      event: {
+        subscribe: () => ({
+          [Symbol.asyncIterator]() {
+            return {
+              next: () =>
+                eventQueue.length > 0
+                  ? Promise.resolve({ value: eventQueue.shift(), done: false })
+                  : new Promise((resolve) => {
+                      eventPush = resolve;
+                    }),
+            };
+          },
+        }),
+      },
+      session: {
+        hook: async (name, fn) => {
+          hooks[name] = fn;
+          return { dispose() {} };
+        },
+        prompt: async (input) => {
+          submittedPrompts.push(input);
+        },
+        synthetic: async (input) => {
+          syntheticReceipts.push(input);
+        },
+      },
+      command: {
+        transform: async (cb) => {
+          cb({ add: (def) => registeredCommands.push(def) });
+          return { dispose() {} };
+        },
+      },
+      tool: {
+        transform: async (cb) => {
+          cb({ add: (def) => registeredTools.push(def) });
+          return { dispose() {} };
+        },
+      },
+    };
+
+    const cleanup = await plugin.setup(fakeCtx);
+    try {
+      const advanceTool = registeredTools.find((t) => t.name === "ea_flow_advance");
+      assert.ok(advanceTool, "ea_flow_advance tool should be registered");
+      // Tool schema must stay neutral and never leak specific phase names into non-flow sessions
+      assert.doesNotMatch(advanceTool.description, /DESIGN|BUILD|BLIND_AUDIT|TRIAGE|SPIKE|SHIP/);
+      const cmdByName = (name) => registeredCommands.find((c) => c.name === name);
+
+      // Mark ses_sub as a child subagent via session.created
+      if (eventPush) {
+        eventPush({ value: { type: "session.created", location: fakeCtx.location, data: { sessionID: "ses_sub", parentID: "ses_lead" } }, done: false });
+        eventPush = null;
+      } else {
+        eventQueue.push({ type: "session.created", location: fakeCtx.location, data: { sessionID: "ses_sub", parentID: "ses_lead" } });
+      }
+      await new Promise((r) => setTimeout(r, 10));
+
+      // Start flow in default `gates` mode -> dispatches prompt directly
+      await cmdByName("ea-flow").execute({ sessionID: "ses_lead", prompt: { text: "Build billing" }, delivery: "steer" });
       assert.equal(submittedPrompts.length, 1);
-      assert.match(syntheticReceipts[syntheticReceipts.length - 1].text, /SHIP/);
-      assert.match(syntheticReceipts[syntheticReceipts.length - 1].text, /已自动读取盲评报告计数/);
+      assert.equal(submittedPrompts[0].text, "Build billing");
+
+      // Unrelated lead session in the same project must NOT receive <ea-flow> or advance the flow
+      const unrelatedCtx = { sessionID: "ses_other", system: [], messages: [] };
+      hooks.context(unrelatedCtx);
+      assert.equal(unrelatedCtx.system.length, 1);
+      assert.doesNotMatch(unrelatedCtx.system[0].text, /DESIGN|ea-flow/);
+      assert.equal(unrelatedCtx.messages.length, 0);
+      const otherDenied = await advanceTool.execute({ summary: "unrelated" }, { sessionID: "ses_other" });
+      assert.match(otherDenied.content, /当前会话未开启交付流/);
+
+      // Explicit `/ea-flow attach` transfers ownership cleanly to another session, then back
+      await cmdByName("ea-flow").execute({ sessionID: "ses_other", prompt: { text: "attach" }, delivery: "steer" });
+      const attachedCtx = { sessionID: "ses_other", system: [], messages: [] };
+      hooks.context(attachedCtx);
+      assert.equal(attachedCtx.messages.length, 1);
+      assert.match(attachedCtx.messages[0].content[0].text, /<ea-flow round="1" phase="design">/);
+      const oldOwnerCtx = { sessionID: "ses_lead", system: [], messages: [] };
+      hooks.context(oldOwnerCtx);
+      assert.equal(oldOwnerCtx.messages.length, 0);
+      await cmdByName("ea-flow").execute({ sessionID: "ses_lead", prompt: { text: "attach" }, delivery: "steer" });
+
+      // DESIGN is a human gate in `gates` mode -> ea_flow_advance must refuse
+      const blockedDesign = await advanceTool.execute({ summary: "Spec done" }, { sessionID: "ses_lead" });
+      assert.match(blockedDesign.content, /人工决策闸口/);
+      assert.match(blockedDesign.content, /DESIGN/);
+
+      // Human advances DESIGN -> BUILD with custom note, triggering cross-phase auto-prune
+      await cmdByName("ea-next").execute({ sessionID: "ses_lead", prompt: { text: "Use SQLite" }, delivery: "steer" });
+      assert.equal(submittedPrompts.length, 2);
+      assert.match(submittedPrompts[1].text, /BUILD/);
+      assert.match(submittedPrompts[1].text, /Use SQLite/);
+      assert.ok(storageMap.has("prune:ses_lead"));
+
+      // Subagent cannot call ea_flow_advance
+      const subDenied = await advanceTool.execute({ summary: "sub" }, { sessionID: "ses_sub" });
+      assert.match(subDenied.content, /子会话无权/);
+
+      // BUILD -> BLIND_AUDIT -> TRIAGE auto-advance cleanly in `gates` mode
+      const toAudit = await advanceTool.execute({ summary: "Build + tests green" }, { sessionID: "ses_lead" });
+      assert.match(toAudit.content, /BUILD → BLIND-AUDIT/);
+      assert.match(toAudit.content, /<ea-flow round="1" phase="blind-audit">/);
+
+      const toTriage = await advanceTool.execute({ summary: "Audit done", p0: 0, p1: 1, p2: 2 }, { sessionID: "ses_lead" });
+      assert.match(toTriage.content, /BLIND-AUDIT → TRIAGE/);
+      assert.match(toTriage.content, /Human Decision Gate/);
+
+      // TRIAGE is a human gate in `gates` mode -> ea_flow_advance must refuse
+      const blockedTriage = await advanceTool.execute({ summary: "Ready to reloop" }, { sessionID: "ses_lead" });
+      assert.match(blockedTriage.content, /人工决策闸口/);
+      assert.match(blockedTriage.content, /TRIAGE/);
+
+      // Switch to `auto` mode -> TRIAGE reloops to Round 2 DESIGN autonomously
+      await cmdByName("ea-flow").execute({ sessionID: "ses_lead", prompt: { text: "mode auto" }, delivery: "steer" });
+      assert.match(syntheticReceipts[syntheticReceipts.length - 1].text, /auto/);
+      const autoReloop = await advanceTool.execute({ summary: "Reloop for P1" }, { sessionID: "ses_lead" });
+      assert.match(autoReloop.content, /Round 2 · TRIAGE → DESIGN/);
+
+      // In Round 2 (== flowMaxAutoRounds), auto advances DESIGN -> BUILD -> BLIND_AUDIT -> TRIAGE
+      await advanceTool.execute({ summary: "R2 design" }, { sessionID: "ses_lead" });
+      await advanceTool.execute({ summary: "R2 build" }, { sessionID: "ses_lead" });
+      await advanceTool.execute({ summary: "R2 audit", p0: 1, p1: 0 }, { sessionID: "ses_lead" });
+      // Reaching maxAutoRounds with P0>0 must stop for human intervention
+      const capped = await advanceTool.execute({ summary: "Still failing" }, { sessionID: "ses_lead" });
+      assert.match(capped.content, /自动回流轮次上限/);
+
+      // Switch to `manual` mode -> blocks all agent advances
+      await cmdByName("ea-flow").execute({ sessionID: "ses_lead", prompt: { text: "mode manual" }, delivery: "steer" });
+      const manualBlocked = await advanceTool.execute({ summary: "Try" }, { sessionID: "ses_lead" });
+      assert.match(manualBlocked.content, /mode=manual/);
     } finally {
       await cleanup();
     }

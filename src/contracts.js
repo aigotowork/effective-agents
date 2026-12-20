@@ -43,6 +43,12 @@ export const FLOW_PHASE_ORDER = Object.freeze([
   FLOW_PHASES.SHIP,
 ]);
 
+export const FLOW_GATE_MODES = Object.freeze({
+  GATES: "gates",
+  AUTO: "auto",
+  MANUAL: "manual",
+});
+
 export const FLOW_STATE_REL_PATH = ".ea/flow.json";
 
 export const INJECTION_TARGETS = Object.freeze({
@@ -104,12 +110,16 @@ export const DEFAULT_CONFIG = Object.freeze({
   sprintBudgetSteps: 10,
   sprintTeamBudgetSteps: 8,
   spikeBudgetSteps: 6,
+  flowGateMode: FLOW_GATE_MODES.GATES,
+  flowAutoPrune: true,
+  flowMaxAutoRounds: 3,
   pruneReminderTokens: 80_000,
   pruneReminderMinTurns: 3,
   windowSize: 12,
   language: "en",
   commandPrefix: "/ea",
   telemetryLogPath: null,
+  telemetryMaxBytes: 10 * 1024 * 1024,
   projectDir: null,
 });
 
@@ -138,12 +148,16 @@ export const DEFAULT_CONFIG = Object.freeze({
  * @property {number} sprintBudgetSteps
  * @property {number} sprintTeamBudgetSteps
  * @property {number} spikeBudgetSteps
+ * @property {"gates"|"auto"|"manual"} flowGateMode
+ * @property {boolean} flowAutoPrune
+ * @property {number} flowMaxAutoRounds
  * @property {number} pruneReminderTokens
  * @property {number} pruneReminderMinTurns
  * @property {number} windowSize
  * @property {"zh-CN"|"en"} language
  * @property {string} commandPrefix
  * @property {string | null} telemetryLogPath
+ * @property {number} telemetryMaxBytes
  * @property {string | null} projectDir
  */
 
@@ -188,6 +202,11 @@ export function normalizeConfig(raw = {}) {
   const injectionTarget = validTargets.has(source.injectionTarget)
     ? source.injectionTarget
     : DEFAULT_CONFIG.injectionTarget;
+
+  const validFlowGateModes = new Set(Object.values(FLOW_GATE_MODES));
+  const flowGateMode = validFlowGateModes.has(source.flowGateMode)
+    ? source.flowGateMode
+    : DEFAULT_CONFIG.flowGateMode;
 
   const language = source.language === "zh-CN" ? "zh-CN" : "en";
   let telemetryLogPath = DEFAULT_CONFIG.telemetryLogPath;
@@ -248,6 +267,9 @@ export function normalizeConfig(raw = {}) {
       DEFAULT_CONFIG.sprintTeamBudgetSteps,
     ),
     spikeBudgetSteps: asPositiveInt(source.spikeBudgetSteps, DEFAULT_CONFIG.spikeBudgetSteps),
+    flowGateMode,
+    flowAutoPrune: source.flowAutoPrune !== false,
+    flowMaxAutoRounds: asPositiveInt(source.flowMaxAutoRounds, DEFAULT_CONFIG.flowMaxAutoRounds),
     pruneReminderTokens: asNonNegativeInt(
       source.pruneReminderTokens,
       DEFAULT_CONFIG.pruneReminderTokens,
@@ -267,6 +289,10 @@ export function normalizeConfig(raw = {}) {
         ? source.commandPrefix
         : DEFAULT_CONFIG.commandPrefix,
     telemetryLogPath,
+    telemetryMaxBytes: asNonNegativeInt(
+      source.telemetryMaxBytes,
+      DEFAULT_CONFIG.telemetryMaxBytes,
+    ),
     projectDir:
       typeof source.projectDir === "string" && source.projectDir.trim().length > 0
         ? source.projectDir.trim()

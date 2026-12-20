@@ -18,18 +18,18 @@ Effective Agents 采用**三层正交设计**，层与层之间零重叠、零�
 | **只观测不干预** | `/ea-mode shadow` | 不注入任何提示词，仅写本地 JSONL 遥测 |
 | **切回默认 / 临时关闭** | `/ea-standard` 或 `off` | 仅作用于当前会话，不影响其他并行会话 |
 
-> **最强组合**：做新产品时，先 `/ea-flow <产品目标>` 在 `DESIGN` 锁死契约；推进到 `BUILD` 后输入 `/ea-team` 并发施工；到 `BLIND_AUDIT` 由主 Agent 按提示派发不读源码的子 Agent 盲测；`TRIAGE` 记录 P0/P1 后，用 `flow next` 回流或进入 `SHIP`。可另用 `flow spike` 启动实验，实验结束后用 `flow next` 返回下一轮 `DESIGN`。
+> **最强组合**：做新产品时，直接输入 `/ea-flow <产品目标>` 立即进入 `DESIGN` 锁死契约；确认契约后输入 `/ea-next`（可叠加 `/ea-team`），默认 `gates` 模式下主控 Agent 会自动完成 `BUILD → BLIND_AUDIT → TRIAGE` 全链路并停在 `TRIAGE` 汇报 P0/P1 根因；你只需拍板 `/ea-next`（清零进 `SHIP` 或回流下一轮 `DESIGN`）或 `/ea-spike <假设> | <指标>`。如需全自动跑完一整轮，可用 `/ea-flow --auto <目标>`。
 
 ---
 
 ## 二、使用这些东西意味着什么
 
-1. **KV Prompt Cache 友好，不污染聊天历史**
-   - 静态基线、当前 Profile、当前 Flow 阶段模板都挂在出站 `event.system`；同阶段内前缀保持静态，对 KV Cache 友好。
-   - 运行时反模式纠偏（`<system-reminder>`）追加在出站 `event.messages` 尾部，**不写入持久化会话历史**。
+1. **KV Prompt Cache 友好，不污染系统提示与聊天历史**
+   - 仅静态基线挂在出站 `event.system`，方便复用静态系统前缀。
+   - 当前 Profile（`<ea-profile>`）、当前 Flow 阶段模板（`<ea-flow>`）与默认配置下的运行时反模式纠偏（`<system-reminder>`）均按需注入出站 `event.messages` 尾部，**不进入 `system prompt`，也不写入持久化会话历史**。
 2. **作用域清晰隔离**
    - **会话级控制**：`sprint` / `team` / `standard` / `shadow` / `off` 仅对当前会话生效，多会话并发互不串台。
-   - **项目级状态**：Flow 状态保存在项目目录 `.ea/flow.json`，产物统一放在 `.ea/`（`spec.md`、`decisions.md`、`backlog.md`、`rounds/r{n}/audit.md`、`spikes/s{n}.md`），重开会话自动续接；阶段切换由用户通过 `/ea-next` 显式推进。
+   - **Flow 会话绑定 + 项目级产物**：Flow 状态保存在项目目录 `.ea/flow.json`（含 `ownerSessionID`），产物统一放在 `.ea/`（`spec.md`、`decisions.md`、`backlog.md`、`rounds/r{n}/audit.md`、`spikes/s{n}.md`）。`<ea-flow>` 仅注入发起该工作流的主会话，**绝不泄露到同项目的其他无关会话**；如需在新会话接管已有工作流，执行 `/ea-flow attach`（或直接 `/ea-next`）。
    - **外部技能隔离硬红线**：在 `DESIGN` 按需引入外部技能（如 `npx skills`）时，**仅允许安装到当前项目本地目录（如 `.opencode/skills/`），严禁全局安装**。
 3. **子 Agent 提示词隔离**
    - `sprint-team` 下派发出的子 Agent 自动降级为 `standard`，专注写完分配的模块，防止递归拆任务。
@@ -44,19 +44,24 @@ Effective Agents 采用**三层正交设计**，层与层之间零重叠、零�
 ### 对话内命令（常用就这几条）
 
 ```text
+/ea-agents                    列出子 Agent 编号与状态
+/ea-send #1 <指导>             向指定子 Agent 发送指导
 /ea-sprint                    单 Agent 10 步冲刺
 /ea-team                      8 轮主从并发冲刺
 /ea-standard                  切回默认日常模式
 /ea-prune [all | N | off]     无损剪枝历史过程（默认留近1轮 / all全压 / off撤销）
 
-/ea-flow <目标>               启动软性交付流（Round 1 DESIGN）
-/ea-next                 按收敛规则推进下一阶段（或回流）
-/ea-audit <p0> <p1>      记录本轮盲评 P0/P1 计数
-/ea-spike <假设>|<指标>   记录实验，Agent 另建 worktree，默认 6 步
-/ea-flow stop                 关闭当前项目的工作流
+/ea-flow [--auto|--manual] <目标>  启动交付流并立即执行 DESIGN（默认 gates 策略）
+/ea-flow mode <gates|auto|manual>  切换门禁策略（决策设闸 / 全自动 / 全手动）
+/ea-flow attach                    在当前会话接管同项目已有交付流
+/ea-next [--force] [补充指令]       推进下一阶段并立即执行（自动跨阶段无损剪枝）
+/ea-audit <p0> <p1> [p2]           记录本轮盲评 P0/P1 计数
+/ea-spike <假设> | <指标>          启动 6 步隔离 worktree 实验并立即执行
+/ea-flow stop                      关闭当前项目的工作流
 
 /ea                    查看当前状态与活跃 Flow
 /ea-mode shadow | enforce | off    观测 / 拦截 / 关闭（仅当前会话）
+/ea-dashboard [stop | status]      手动启动/查看/停止本地效能遥测 Web 面板（默认端口 4174）
 ```
 
 ### 终端 CLI
@@ -84,7 +89,7 @@ effective-agents uninstall        # 卸载插件
 - **`sprint`**（`prompts/en/sprint.md`）：单 Agent 高密度冲刺，**10 步为硬上限而非目标**（依赖允许时 2~4 步直接收口），合并全写、禁重读与中途碎测。
 - **`sprint-team`**（`prompts/en/sprint-team.md`，仅主会话）：主从并发冲刺，**8 轮主控为硬上限**（探查+锁契约 → 互斥目录并发派 `subagent` → 合并集成与统一验证）。
 
-### 3. 软性交付流阶段提示词（Flow 激活时，仅主会话 `event.system`，按阶段切换）
+### 3. 软性交付流阶段提示词（Flow 激活时，仅绑定主会话 `messages-tail`，按阶段切换）
 
 | 阶段 | 模板 | 核心视角与硬红线 |
 | --- | --- | --- |

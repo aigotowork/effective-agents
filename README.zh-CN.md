@@ -17,7 +17,7 @@ curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh
 或通过 `npx` 直接安装（无需手动 `git clone`）：
 
 ```sh
-npx github:aigotowork/ea install
+npx github:aigotowork/effective-agents install
 ```
 
 仅安装到当前项目：
@@ -45,13 +45,17 @@ effective-agents uninstall
 
 在 OpenCode 对话中随时输入：
 
-- `/ea` — 查看当前模式、节奏、计数与工作流状态
-- `/ea-sprint` — 开启单 Agent 10 步高密度冲刺
+- `/ea [#目标 ...]` — 查看当前模式、节奏、计数与工作流状态（支持 `#1`、`#all` 查询子 Agent）
+- `/ea-agents` — 查看当前会话下的子 Agent 列表与 `#编号` / `#别名`
+- `/ea-send #1 [#2|#all|#running] <指导>` — 向运行中或空闲子 Agent 发送 `steer` 指导（不消耗主 Agent 推理轮次）
+- `/ea-sprint [#目标] [任务]` — 开启单 Agent 10 步高密度冲刺
 - `/ea-team` — 开启 8 轮主从并发冲刺（契约先行 + 互斥 `subagent`）
-- `/ea-standard` — 切回默认日常模式
-- `/ea-flow <目标>` — 启动软性交付工作流（`DESIGN → BUILD → BLIND_AUDIT → TRIAGE → SHIP`）
-- `/ea-next` / `flow audit p0=X p1=Y` / `flow spike <假设> | <胜出指标>` / `flow stop`
-- `/ea-mode shadow` / `enforce` / `off` / `on` / `reset` — 当前会话开关与观测
+- `/ea-standard [#目标]` — 切回默认日常模式
+- `/ea-flow [--auto|--manual] <目标>` — 启动交付工作流并立即执行 `DESIGN`（默认 `gates` 策略：在 `DESIGN`/`TRIAGE` 设人工闸，`BUILD → BLIND_AUDIT → TRIAGE` 自动流转）
+- `/ea-flow attach` — 接管当前项目的工作流，保留阶段。仅绑定会话收到阶段提示；直接执行 `/ea-next` 也会接管。
+- `/ea-dashboard [status|stop|--port 4174]` — 启动局域网面板，查看会话指标、导出 HTML 报告。
+- `/ea-next [补充指令]` / `/ea-flow mode <gates|auto|manual>` / `/ea-audit <p0> <p1>` / `/ea-spike <假设> | <胜出指标>` / `/ea-flow stop`
+- `/ea-mode [#目标] shadow` / `enforce` / `off` / `on` / `reset` — 当前或指定子会话开关与观测
 
 SPIKE 是可选实验分支。Agent 负责创建独立 worktree；实验后用 `flow next` 返回下一轮 DESIGN。
 

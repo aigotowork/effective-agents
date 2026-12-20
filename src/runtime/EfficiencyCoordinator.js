@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { FLOW_PHASES, INJECTION_TARGETS, PROFILES, RUNTIME_MODES, normalizeConfig } from "../contracts.js";
+import { FLOW_GATE_MODES, FLOW_PHASES, INJECTION_TARGETS, PROFILES, RUNTIME_MODES, normalizeConfig } from "../contracts.js";
 import {
   EXEC_TOOLS,
   EfficiencyPolicy,
@@ -17,12 +17,80 @@ import {
 } from "../domain/ContextPruner.js";
 import { InterventionComposer } from "../domain/InterventionComposer.js";
 import { SessionEfficiencyState } from "../domain/SessionEfficiencyState.js";
+import { SubagentRegistry } from "./SubagentRegistry.js";
 import { TelemetryRecorder } from "./TelemetryRecorder.js";
 
 const MAX_TRACKED_SESSIONS = 200;
 const EXPLICIT_NONZERO_EXIT_RE = /(?:^|\n)Exit code:\s*[1-9]\d*\b/;
 const IMPLICIT_CONTENT_FAILURE_RE =
   /\bERR_ASSERTION\b|\bCommand failed\b|\bSyntaxError:|\bTypeError:|\bReferenceError:|\bAssertionError\b|Traceback \(most recent call last\):|\berror TS\d{4}:|\berror\[E\d{4}\]:|(?:^|\n)--- FAIL:|(?:^|\n)npm ERR!/;
+
+function countLines(str) {
+  if (typeof str !== "string" || str.length === 0) return 0;
+  let n = 1;
+  for (let i = 0; i < str.length; i += 1) {
+    if (str.charCodeAt(i) === 10) n += 1;
+  }
+  return n;
+}
+
+/**
+ * Zero-I/O file & line-diff metrics extractor from tool call input arguments.
+ * @param {string | null} toolName
+ * @param {Record<string, unknown> | undefined} input
+ * @returns {{ fileRead: string | null, fileWritten: string | null, linesAdded: number, linesDeleted: number }}
+ */
+function extractToolFileMetrics(toolName, input) {
+  if (!toolName || !input || typeof input !== "object") {
+    return { fileRead: null, fileWritten: null, linesAdded: 0, linesDeleted: 0 };
+  }
+  const lower = String(toolName).toLowerCase();
+  const rawPath =
+    typeof input.path === "string" ? input.path.trim()
+    : typeof input.filePath === "string" ? input.filePath.trim()
+    : typeof input.file === "string" ? input.file.trim()
+    : null;
+
+  if (lower === "read" || lower === "view_file") {
+    return { fileRead: rawPath, fileWritten: null, linesAdded: 0, linesDeleted: 0 };
+  }
+  if (lower === "edit" || lower === "replace_file_content") {
+    const oldText = typeof input.oldString === "string" ? input.oldString : (typeof input.TargetContent === "string" ? input.TargetContent : "");
+    const newText = typeof input.newString === "string" ? input.newString : (typeof input.ReplacementContent === "string" ? input.ReplacementContent : "");
+    const oldLines = countLines(oldText);
+    const newLines = countLines(newText);
+    const linesAdded = newLines >= oldLines ? newLines - oldLines : 0;
+    const linesDeleted = oldLines > newLines ? oldLines - newLines : 0;
+    // For in-place edits of same line count, count changed lines conservatively as modified (added+deleted)
+    if (oldText !== newText && linesAdded === 0 && linesDeleted === 0 && newLines > 0) {
+      const a = oldText.split("\n");
+      const b = newText.split("\n");
+      let diff = 0;
+      for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
+        if (a[i] !== b[i]) diff += 1;
+      }
+      return { fileRead: null, fileWritten: rawPath, linesAdded: diff, linesDeleted: diff };
+    }
+    return { fileRead: null, fileWritten: rawPath, linesAdded, linesDeleted };
+  }
+  if (lower === "write" || lower === "write_to_file") {
+    const content = typeof input.content === "string" ? input.content : (typeof input.CodeContent === "string" ? input.CodeContent : "");
+    return { fileRead: null, fileWritten: rawPath, linesAdded: countLines(content), linesDeleted: 0 };
+  }
+  if (lower === "apply_patch" || lower === "multiedit") {
+    const patchText = typeof input.patch === "string" ? input.patch : (typeof input.patchText === "string" ? input.patchText : "");
+    let linesAdded = 0;
+    let linesDeleted = 0;
+    if (patchText) {
+      for (const line of patchText.split("\n")) {
+        if (line.startsWith("+") && !line.startsWith("+++")) linesAdded += 1;
+        else if (line.startsWith("-") && !line.startsWith("---")) linesDeleted += 1;
+      }
+    }
+    return { fileRead: null, fileWritten: rawPath, linesAdded, linesDeleted };
+  }
+  return { fileRead: null, fileWritten: null, linesAdded: 0, linesDeleted: 0 };
+}
 
 /**
  * Detect non-zero exits or test/build failures inside `session.tool.success` payloads
@@ -137,10 +205,15 @@ export class EfficiencyCoordinator {
     this.profile = this.config.profile;
     this.policy = new EfficiencyPolicy(this.config);
     this.composer = new InterventionComposer(this.config);
-    this.flow = new FlowState(this.config.projectDir);
-    this.telemetry = new TelemetryRecorder(this.config.telemetryLogPath);
+    this.flow = new FlowState(this.config.projectDir, {
+      defaultGateMode: this.config.flowGateMode,
+    });
+    this.telemetry = new TelemetryRecorder(this.config.telemetryLogPath, {
+      maxBytes: this.config.telemetryMaxBytes,
+    });
     /** @type {Map<string, SessionEfficiencyState>} */
     this.sessions = new Map();
+    this.registry = new SubagentRegistry();
   }
 
   /**
@@ -208,6 +281,18 @@ export class EfficiencyCoordinator {
     return state;
   }
 
+  #recordSessionMeta(state) {
+    if (!state || state.metaRecorded) return;
+    state.metaRecorded = true;
+    this.telemetry.record({
+      kind: "session.meta",
+      sessionID: state.sessionID,
+      ...(this.config.projectDir ? { projectDir: this.config.projectDir } : {}),
+      ...(state.parentID ? { parentID: state.parentID } : {}),
+      ...(state.isSubagent ? { isSubagent: true } : {}),
+    });
+  }
+
   /**
    * Ingest an OpenCode V2 event from `ctx.event.subscribe()`.
    * @param {any} event
@@ -220,18 +305,30 @@ export class EfficiencyCoordinator {
     switch (event.type) {
       case "session.created": {
         if (!sessionID) return null;
-        const isSubagent = Boolean(data.parentID);
-        this.getOrCreateSession(sessionID, { isSubagent });
+        const parentID = typeof data.parentID === "string" && data.parentID.length > 0 ? data.parentID : null;
+        const state = this.getOrCreateSession(sessionID, { isSubagent: Boolean(parentID), parentID });
+        this.registry.registerSession({
+          sessionID,
+          parentID,
+          agent: typeof data.agent === "string" ? data.agent : null,
+          title: typeof data.title === "string" ? data.title : "",
+          status: "idle",
+        });
+        this.#recordSessionMeta(state);
         return null;
       }
       case "session.deleted": {
-        if (sessionID) this.sessions.delete(sessionID);
+        if (sessionID) {
+          this.sessions.delete(sessionID);
+          this.registry.markDeleted(sessionID);
+        }
         return null;
       }
       case "session.step.started": {
         if (!sessionID || !data.assistantMessageID) return null;
         const state = this.getOrCreateSession(sessionID);
         state.beginStep(data.assistantMessageID, data.agent || "unknown");
+        this.registry.markStepStarted(sessionID, data.agent || null);
         return null;
       }
       case "session.tool.input.started": {
@@ -250,6 +347,7 @@ export class EfficiencyCoordinator {
         const command = typeof data.input?.command === "string" ? data.input.command : null;
         const isExec = Boolean(resolvedToolName && EXEC_TOOLS.has(resolvedToolName.toLowerCase()));
         const isScriptBatch = Boolean(isExec && command && isBatchShellCommand(command));
+        const fileMetrics = extractToolFileMetrics(resolvedToolName, data.input);
         state.recordToolEvent(data.assistantMessageID, {
           callID,
           toolName: resolvedToolName || undefined,
@@ -257,6 +355,7 @@ export class EfficiencyCoordinator {
           command,
           failed: false,
           isScriptBatch,
+          ...fileMetrics,
         });
         return null;
       }
@@ -280,6 +379,9 @@ export class EfficiencyCoordinator {
         return null;
       }
       case "session.step.ended": {
+        if (sessionID) {
+          this.registry.markStepEnded(sessionID, data.finish || null);
+        }
         if (!this.config.enableRuntimeGuard || !sessionID || !data.assistantMessageID) {
           return null;
         }
@@ -288,7 +390,7 @@ export class EfficiencyCoordinator {
         if (this.config.ignoreSubagents && state.isSubagent) return null;
         const sessionMode = this.getSessionMode(state);
         const sessionProfile = this.getSessionProfile(state);
-        const flowSnap = this.flow.active ? this.flow.getSnapshot() : null;
+        const flowSnap = this.flow.isOwnedBy(sessionID) ? this.flow.getSnapshot() : null;
         const outcome = state.completeStep(
           {
             messageID: data.assistantMessageID,
@@ -302,29 +404,40 @@ export class EfficiencyCoordinator {
             spikeBudgetSteps: flowSnap?.spike?.budgetSteps || null,
           },
         );
+        this.#recordSessionMeta(state);
+        const step = outcome.step;
         this.telemetry.record({
           kind: "step.ended",
           sessionID,
           mode: sessionMode,
-          messageID: outcome.step.messageID,
-          agent: outcome.step.agent,
-          finish: outcome.step.finish,
-          outputTokens: outcome.step.outputTokens,
-          inputDeltaTokens: outcome.step.inputDeltaTokens,
-          totalInputTokens: outcome.step.totalInputTokens,
-          toolCount: outcome.step.toolCount,
-          toolNames: outcome.step.toolNames,
-          failedToolCount: outcome.step.failedToolCount,
-          exempt: outcome.evaluation.exempt,
-          batched: outcome.evaluation.batched,
-          lowEfficiency: outcome.evaluation.lowEfficiency,
-          reasons: outcome.evaluation.reasons,
-          structuralSignals: outcome.structural.signals,
+          profile: sessionProfile,
+          ...(flowSnap?.phase ? { flowPhase: flowSnap.phase } : {}),
+          messageID: step.messageID,
+          agent: step.agent,
+          finish: step.finish,
+          outputTokens: step.outputTokens,
+          ...(step.reasoningTokens > 0 ? { reasoningTokens: step.reasoningTokens } : {}),
+          rawInputTokens: step.rawInputTokens,
+          cacheReadTokens: step.cacheReadTokens,
+          ...(step.cacheWriteTokens > 0 ? { cacheWriteTokens: step.cacheWriteTokens } : {}),
+          inputDeltaTokens: step.inputDeltaTokens,
+          totalInputTokens: step.totalInputTokens,
+          toolCount: step.toolCount,
+          ...(step.toolNames.length > 0 ? { toolNames: step.toolNames } : {}),
+          ...(step.failedToolCount > 0 ? { failedToolCount: step.failedToolCount } : {}),
+          ...(step.filesReadCount > 0 ? { filesReadCount: step.filesReadCount, filesRead: step.filesRead } : {}),
+          ...(step.filesWrittenCount > 0 ? { filesWrittenCount: step.filesWrittenCount, filesWritten: step.filesWritten } : {}),
+          ...(step.linesAdded > 0 ? { linesAdded: step.linesAdded } : {}),
+          ...(step.linesDeleted > 0 ? { linesDeleted: step.linesDeleted } : {}),
+          ...(outcome.evaluation.exempt ? { exempt: true } : {}),
+          ...(outcome.evaluation.batched ? { batched: true } : {}),
+          ...(outcome.evaluation.lowEfficiency ? { lowEfficiency: true } : {}),
+          ...(outcome.evaluation.reasons.length > 0 ? { reasons: outcome.evaluation.reasons } : {}),
+          ...(outcome.structural.signals.length > 0 ? { structuralSignals: outcome.structural.signals } : {}),
           consecutiveLowSteps: state.consecutiveLowSteps,
-          suppressedByCooldown: outcome.suppressedByCooldown,
-          preIntervention: outcome.preIntervention,
-          queuedLevel: outcome.intervention?.level ?? 0,
-          queuedPattern: outcome.intervention?.pattern ?? "none",
+          ...(outcome.suppressedByCooldown ? { suppressedByCooldown: true } : {}),
+          ...(outcome.preIntervention ? { preIntervention: true } : {}),
+          ...(outcome.intervention?.level ? { queuedLevel: outcome.intervention.level, queuedPattern: outcome.intervention.pattern } : {}),
         });
         return outcome;
       }
@@ -414,20 +527,20 @@ export class EfficiencyCoordinator {
       }
     }
 
-    if (!isShadow && this.config.enableBaseline) {
+    if (!isShadow && this.config.enableBaseline && Array.isArray(event.messages)) {
       const activeProfile = this.getSessionProfile(state);
       const profilePrompt = this.composer.getProfilePrompt(activeProfile);
       if (profilePrompt) {
         const wrappedProfile = `<ea-profile name="${activeProfile}">\n${profilePrompt}\n</ea-profile>`;
-        injectDirective(event, wrappedProfile, this.config.injectionTarget);
+        injectDirective(event, wrappedProfile, INJECTION_TARGETS.MESSAGES_TAIL);
       }
-      // Phase-aware soft workflow prompt (lead session only; subagents stay focused on assigned work)
-      if (!state?.isSubagent) {
-        const flowSnap = this.flow.sync().getSnapshot();
+      // Phase-aware soft workflow prompt (strictly bound to owner lead session; never leaks to unrelated sessions or subagents)
+      if (!state?.isSubagent && this.flow.sync().isOwnedBy(event.sessionID)) {
+        const flowSnap = this.flow.getSnapshot();
         const flowPrompt = this.composer.getFlowPhasePrompt(flowSnap);
         if (flowPrompt) {
           const wrappedFlow = `<ea-flow round="${flowSnap.round}" phase="${flowSnap.phase}">\n${flowPrompt}\n</ea-flow>`;
-          injectDirective(event, wrappedFlow, this.config.injectionTarget);
+          injectDirective(event, wrappedFlow, INJECTION_TARGETS.MESSAGES_TAIL);
         }
       }
     }
@@ -522,14 +635,35 @@ export class EfficiencyCoordinator {
     const lower = trimmed.toLowerCase();
     const state = sessionID ? this.getOrCreateSession(sessionID) : null;
 
-    const syntheticResult = (action, summary, extra = {}) => ({
-      handled: true,
-      dispatch: "synthetic",
-      action,
-      summary,
-      promptText: summary,
-      ...extra,
-    });
+    const TRACKED_ACTIONS = new Set([
+      "off",
+      "on",
+      "shadow",
+      "enforce",
+      "profile-standard",
+      "sprint-on",
+      "sprint-team-on",
+      "prune-off",
+      "flow-start",
+      "flow-next",
+      "flow-audit",
+      "flow-spike",
+      "flow-stop",
+      "reset",
+    ]);
+    const syntheticResult = (action, summary, extra = {}) => {
+      if (sessionID && TRACKED_ACTIONS.has(action)) {
+        this.recordCommandTelemetry(sessionID, action);
+      }
+      return {
+        handled: true,
+        dispatch: "synthetic",
+        action,
+        summary,
+        promptText: summary,
+        ...extra,
+      };
+    };
 
     if (lower === "help" || lower === "-h" || lower === "--help" || lower === "?") {
       return syntheticResult("help", this.formatHelp());
@@ -607,6 +741,7 @@ export class EfficiencyCoordinator {
         : trimmed.slice(6).trim();
       const summary = `[ea] 当前会话已开启 sprint 单 Agent 冲刺模式（预算 ${this.config.sprintBudgetSteps} 步，随出站尾指令生效）。`;
       if (task) {
+        if (sessionID) this.recordCommandTelemetry(sessionID, "sprint-on", { hasTask: true });
         return {
           handled: true,
           dispatch: "prompt",
@@ -631,6 +766,7 @@ export class EfficiencyCoordinator {
       const task = rest.toLowerCase() === "on" ? "" : rest;
       const summary = `[ea] 当前会话已开启 sprint-team 团队并发冲刺模式（预算 ${this.config.sprintTeamBudgetSteps} 轮主控，随出站尾指令生效）。`;
       if (task) {
+        if (sessionID) this.recordCommandTelemetry(sessionID, "sprint-team-on", { hasTask: true });
         return {
           handled: true,
           dispatch: "prompt",
@@ -640,6 +776,27 @@ export class EfficiencyCoordinator {
         };
       }
       return syntheticResult("sprint-team-on", summary);
+    }
+
+    // Subagent listing: `/ea-agents` (also `/ea agents`)
+    if (lower === "agents" || lower.startsWith("agents ")) {
+      return syntheticResult("agents", this.formatAgentsList(sessionID));
+    }
+
+    // Direct steer messaging fallback (handled natively in server.js with ctx.session.prompt)
+    if (lower === "send" || lower.startsWith("send ")) {
+      return syntheticResult(
+        "send-usage",
+        "[ea] 用法：/ea-send #1 [#2|#all|#running] <指导消息>（支持 #编号、#别名、#all、#running、#idle、#parent；正文以 # 开头时用 -- 分隔）。",
+      );
+    }
+
+    // Dashboard control: `/ea-dashboard [stop | status | --port <N>]` (also `/ea dashboard`)
+    if (lower === "dashboard" || lower.startsWith("dashboard ")) {
+      const dashArgs = trimmed.slice(9).trim();
+      return syntheticResult("dashboard", `[ea] 正在处理效能遥测面板请求…`, {
+        dashboardArgs: dashArgs,
+      });
     }
 
     // Context pruning: `/ea-prune [all | <N> | off | status]`
@@ -705,7 +862,18 @@ export class EfficiencyCoordinator {
     const matchedPrefix = prefixes.find((p) => trimmed === p || trimmed.startsWith(`${p} `));
     if (!matchedPrefix) {
       if (event.sessionID) {
-        this.sessions.get(event.sessionID)?.onNewUserTurn();
+        const st = this.getOrCreateSession(event.sessionID);
+        st.onNewUserTurn();
+        st.totalTurnsObserved += 1;
+        this.#recordSessionMeta(st);
+        this.telemetry.record({
+          kind: "turn.started",
+          sessionID: event.sessionID,
+          turnIndex: st.totalTurnsObserved,
+          stepIndex: st.totalStepsObserved,
+          profile: this.getSessionProfile(st),
+          ...(this.flow.isOwnedBy(event.sessionID) ? { flowPhase: this.flow.phase } : {}),
+        });
       }
       return { handled: false };
     }
@@ -716,11 +884,163 @@ export class EfficiencyCoordinator {
     return { handled: true, dispatch: res.dispatch, action: res.action, summary: res.summary };
   }
 
+  /**
+   * Record an EA user command action into JSONL telemetry (called on state-changing commands).
+   */
+  recordCommandTelemetry(sessionID, action, detail = {}) {
+    if (!sessionID || !action) return;
+    const state = this.sessions.get(sessionID);
+    if (state) this.#recordSessionMeta(state);
+    this.telemetry.record({
+      kind: "ea.action",
+      sessionID,
+      action,
+      stepIndex: state?.totalStepsObserved || 0,
+      turnIndex: state?.totalTurnsObserved || 0,
+      profile: this.getSessionProfile(state),
+      ...detail,
+    });
+  }
+
+  /**
+   * Check whether a session is tracked as a child subagent.
+   * @param {string | null | undefined} sessionID
+   * @returns {boolean}
+   */
+  isSubagentSession(sessionID) {
+    if (!sessionID) return false;
+    return this.sessions.get(sessionID)?.isSubagent === true;
+  }
+
+  /**
+   * Schedule lossless cross-phase context pruning (keeps the current active turn intact).
+   * @param {SessionEfficiencyState | null} state
+   */
+  #schedulePhaseAutoPrune(state) {
+    if (!state || !this.config.flowAutoPrune) return null;
+    const pendingWatermark = {
+      pruneUpToTurn: 0,
+      keepRecent: 1,
+      pendingKeepRecent: 1,
+      updatedAt: Date.now(),
+    };
+    state.pruneState = pendingWatermark;
+    state.lastPruneReminderTokens = 0;
+    return { op: "set", value: pendingWatermark };
+  }
+
+  /**
+   * Execute a controlled lead-agent phase transition via the `ea_flow_advance` tool.
+   * Enforces `gateMode` (`gates` / `auto` / `manual`), resets turn-scoped step counters,
+   * schedules cross-phase auto-prune, and returns the next phase's prompt instructions.
+   * @param {string | null | undefined} sessionID
+   * @param {{ summary?: string, p0?: number, p1?: number, p2?: number }} [input]
+   */
+  executeFlowAdvanceTool(sessionID, input = {}) {
+    const state = sessionID ? this.getOrCreateSession(sessionID) : null;
+    if (state?.isSubagent) {
+      return {
+        ok: false,
+        reason: "subagent_forbidden",
+        text: "[ea] 子会话无权推进项目交付流，请将结果汇报给主控 Agent。",
+      };
+    }
+    this.flow.sync();
+    if (!this.flow.active) {
+      return {
+        ok: false,
+        reason: "not_active",
+        text: "[ea] 当前没有激活的项目交付流，无法推进。",
+      };
+    }
+    if (!this.flow.isOwnedBy(sessionID)) {
+      return {
+        ok: false,
+        reason: "session_not_owner",
+        text: "[ea] 当前会话未开启交付流，无需调用此工具。如需接管其他会话的交付流，需用户执行 /ea-flow attach。",
+      };
+    }
+    const res = this.flow.advanceByAgent({
+      summary: input?.summary || "",
+      p0: input?.p0,
+      p1: input?.p1,
+      p2: input?.p2,
+      maxAutoRounds: this.config.flowMaxAutoRounds,
+    });
+    if (!res.ok) {
+      if (res.reason === "human_gate_required" || res.reason === "manual_mode_human_gate") {
+        const phaseUpper = (res.from || this.flow.phase).toUpperCase();
+        const nextHint =
+          res.from === FLOW_PHASES.TRIAGE
+            ? "提示用户执行 /ea-next（收敛进 SHIP 或回流 DESIGN）或 /ea-spike <假设> | <指标>"
+            : "提示用户执行 /ea-next（可附补充指令）推进下一阶段";
+        return {
+          ok: false,
+          reason: res.reason,
+          text: `[ea] 人工决策闸口（mode=${this.flow.gateMode}）：${phaseUpper} 阶段结束后需用户确认，禁止自动跳过。请简明汇报本阶段产物与关键取舍，并${nextHint}。`,
+        };
+      }
+      if (res.reason === "max_auto_rounds_reached") {
+        return {
+          ok: false,
+          reason: res.reason,
+          text: `[ea] 已达到自动回流轮次上限（Round ${res.snapshot.round}/${res.maxAutoRounds}），当前仍有阻断项（P0=${res.snapshot.audit.p0}, P1=${res.snapshot.audit.p1}）。请停下向用户汇报根因与建议，等待用户决定 /ea-next 或 /ea-spike。`,
+        };
+      }
+      if (res.reason === "audit_counts_required") {
+        return {
+          ok: false,
+          reason: res.reason,
+          text: "[ea] 推进前缺少盲评计数：请先在盲评报告首行写入 `Audit Summary: P0=<n>, P1=<n>, P2=<n>`，或在调用 `ea_flow_advance` 时传入 `p0` 和 `p1`。",
+        };
+      }
+      return {
+        ok: false,
+        reason: res.reason || "not_active",
+        text: "[ea] 当前没有激活的项目交付流，无法推进。",
+      };
+    }
+
+    const persistPrune = this.#schedulePhaseAutoPrune(state);
+    if (state) {
+      state.onNewUserTurn();
+      this.recordCommandTelemetry(state.sessionID, "flow-tool-advance", {
+        from: res.from,
+        to: res.completed ? "completed" : res.snapshot.phase,
+        round: res.snapshot.round,
+        gateMode: res.snapshot.gateMode,
+      });
+    }
+
+    if (res.completed) {
+      return {
+        ok: true,
+        completed: true,
+        persistPrune,
+        snapshot: res.snapshot,
+        text: `[ea] 交付工作流已完成（Round ${res.snapshot.round} · SHIP 收口）。请向用户输出简洁交付清单并结束本轮。`,
+      };
+    }
+
+    const nextPrompt = this.composer.getFlowPhasePrompt(res.snapshot) || "";
+    const pruneNote = this.config.flowAutoPrune ? "（已预约跨阶段无损剪枝）" : "";
+    return {
+      ok: true,
+      completed: false,
+      persistPrune,
+      snapshot: res.snapshot,
+      text: [
+        `[ea] 工作流已自动推进：Round ${res.snapshot.round} · ${String(res.from).toUpperCase()} → ${res.snapshot.phase.toUpperCase()}${pruneNote}。`,
+        nextPrompt ? `\n<ea-flow round="${res.snapshot.round}" phase="${res.snapshot.phase}">\n${nextPrompt}\n</ea-flow>` : "",
+      ].join("\n"),
+    };
+  }
+
   #handleFlowCommand(rawArgs, state = null) {
     this.flow.sync();
     const trimmed = rawArgs.trim();
     if (!trimmed || trimmed.toLowerCase() === "status") {
-      const status = this.flow.formatStatus();
+      const status = this.flow.formatStatus(state?.sessionID || null);
       return {
         handled: true,
         dispatch: "synthetic",
@@ -733,6 +1053,38 @@ export class EfficiencyCoordinator {
     const parts = trimmed.split(/\s+/);
     const sub = parts[0].toLowerCase();
     const rest = trimmed.slice(parts[0].length).trim();
+
+    if (sub === "attach" || sub === "resume") {
+      const res = this.flow.attachSession(state?.sessionID || null);
+      if (!res.ok) {
+        const summary =
+          res.reason === "not_active"
+            ? "[ea] 当前项目没有激活的交付流可接管，请先执行 /ea-flow <目标>。"
+            : "[ea] 无法识别当前会话 ID，无法接管交付流。";
+        return {
+          handled: true,
+          dispatch: "synthetic",
+          action: "flow-attach-failed",
+          summary,
+          promptText: summary,
+        };
+      }
+      const snap = res.snapshot;
+      const summary = `[ea] 当前会话已接管交付流：Round ${snap.round} · ${snap.phase.toUpperCase()}（mode=${snap.gateMode}${snap.goal ? `，目标：${snap.goal}` : ""}）。后续对话将自动注入本阶段指令。`;
+      if (state) {
+        this.recordCommandTelemetry(state.sessionID, "flow-attach", {
+          round: snap.round,
+          phase: snap.phase,
+        });
+      }
+      return {
+        handled: true,
+        dispatch: "synthetic",
+        action: "flow-attach",
+        summary,
+        promptText: summary,
+      };
+    }
 
     if (sub === "audit") {
       const p0Match = rest.match(/p0\s*[:=]\s*(\d+)/i);
@@ -774,6 +1126,14 @@ export class EfficiencyCoordinator {
           ? "已满足收敛条件（P0=0, P1=0），执行 /ea-next 将进入 SHIP。"
           : "存在阻断项，执行 /ea-next 将开启下一轮回流 DESIGN。";
       const summary = `[ea] 已记录 Round ${snap.round} 盲评计数（P0=${snap.audit.p0}, P1=${snap.audit.p1}, P2=${snap.audit.p2}）。${verdict}`;
+      if (state) {
+        this.recordCommandTelemetry(state.sessionID, "flow-audit", {
+          round: snap.round,
+          p0: snap.audit.p0,
+          p1: snap.audit.p1,
+          p2: snap.audit.p2,
+        });
+      }
       return {
         handled: true,
         dispatch: "synthetic",
@@ -783,14 +1143,60 @@ export class EfficiencyCoordinator {
       };
     }
 
+    if (sub === "mode") {
+      const targetMode = rest.toLowerCase();
+      if (!targetMode) {
+        const summary = `[ea] 当前交付流门禁策略：${this.flow.gateMode}（可选：gates | auto | manual）。`;
+        return {
+          handled: true,
+          dispatch: "synthetic",
+          action: "flow-mode-status",
+          summary,
+          promptText: summary,
+        };
+      }
+      const res = this.flow.setGateMode(targetMode);
+      if (!res.ok) {
+        const summary = "[ea] 用法：/ea-flow mode <gates | auto | manual>（gates=决策设闸流转自动，auto=全自动，manual=全手动）。";
+        return {
+          handled: true,
+          dispatch: "synthetic",
+          action: "flow-mode-invalid",
+          summary,
+          promptText: summary,
+        };
+      }
+      const modeDesc =
+        targetMode === FLOW_GATE_MODES.GATES
+          ? "决策设闸、流转自动（DESIGN/TRIAGE 人工确认，BUILD→BLIND_AUDIT→TRIAGE 自动流转）"
+          : targetMode === FLOW_GATE_MODES.AUTO
+            ? `全自动推进（最多自动回流 ${this.config.flowMaxAutoRounds} 轮）`
+            : "全手动推进（每阶段需 /ea-next）";
+      const summary = `[ea] 交付流门禁策略已切换为 ${targetMode}：${modeDesc}。`;
+      if (state) {
+        this.recordCommandTelemetry(state.sessionID, "flow-mode", { gateMode: targetMode });
+      }
+      return {
+        handled: true,
+        dispatch: "synthetic",
+        action: "flow-mode",
+        summary,
+        promptText: summary,
+      };
+    }
+
     if (sub === "next") {
-      const force = /--force\b/.test(rest);
+      const force = /(?:^|\s)--force\b/.test(rest);
+      const note = rest.replace(/(?:^|\s)--force\b/g, "").trim();
+      if (this.flow.active && state?.sessionID && !this.flow.isOwnedBy(state.sessionID)) {
+        this.flow.attachSession(state.sessionID);
+      }
       const res = this.flow.advance({ force });
       if (!res.ok) {
         const summary =
           res.reason === "audit_counts_required"
             ? "[ea] TRIAGE 推进前需盲评计数：请执行 /ea-audit 0 0（或在盲评报告写入 Audit Summary: P0=0, P1=0），或 /ea-next --force 强制进入 SHIP。"
-            : "[ea] 当前没有激活的工作流，请先执行 /ea-flow <目标>。";
+            : "[ea] 当前没有激活的工作流，请先执行 /ea-flow <目标>。（状态文件：.ea/flow.json）";
         return {
           handled: true,
           dispatch: "synthetic",
@@ -803,12 +1209,34 @@ export class EfficiencyCoordinator {
       const summary = res.completed
         ? `[ea] 交付工作流已完成（Round ${res.snapshot.round} SHIP 收口）。`
         : `[ea] 工作流已推进至 Round ${res.snapshot.round} · ${res.snapshot.phase.toUpperCase()}${autoNote}。`;
+      if (state) {
+        this.recordCommandTelemetry(state.sessionID, "flow-next", {
+          round: res.snapshot.round,
+          phase: res.snapshot.phase,
+        });
+      }
+      if (res.completed) {
+        return {
+          handled: true,
+          dispatch: "synthetic",
+          action: "flow-next",
+          summary,
+          promptText: summary,
+        };
+      }
+      const persistPrune = this.#schedulePhaseAutoPrune(state);
+      if (state) state.onNewUserTurn();
+      const phaseUpper = res.snapshot.phase.toUpperCase();
+      const kickoff = note
+        ? `推进至 Round ${res.snapshot.round} · ${phaseUpper}${autoNote}：${note}`
+        : `推进至 Round ${res.snapshot.round} · ${phaseUpper}${autoNote}，开始执行本阶段任务。`;
       return {
         handled: true,
-        dispatch: "synthetic",
+        dispatch: "prompt",
         action: "flow-next",
         summary,
-        promptText: summary,
+        promptText: kickoff,
+        ...(persistPrune ? { persistPrune } : {}),
       };
     }
 
@@ -820,9 +1248,25 @@ export class EfficiencyCoordinator {
         hypothesis,
         winMetric,
         budgetSteps: this.config.spikeBudgetSteps,
+        ownerSessionID: state?.sessionID || null,
       });
       if (state) state.onNewUserTurn();
       const summary = `[ea] 已启动隔离范式实验 SPIKE s${snap.spike.id}（预算 ${snap.spike.budgetSteps} 步，报告：${snap.spike.reportPath}${hypothesis ? `，假设：${hypothesis}` : ""}）。`;
+      if (state) {
+        this.recordCommandTelemetry(state.sessionID, "flow-spike", {
+          spikeId: snap.spike.id,
+        });
+      }
+      if (hypothesis) {
+        const kickoff = `启动 SPIKE s${snap.spike.id} 隔离实验：假设「${hypothesis}」${winMetric ? `，胜出指标「${winMetric}」` : ""}。请在独立 git worktree 中按预算执行。`;
+        return {
+          handled: true,
+          dispatch: "prompt",
+          action: "flow-spike",
+          summary,
+          promptText: kickoff,
+        };
+      }
       return {
         handled: true,
         dispatch: "synthetic",
@@ -835,6 +1279,9 @@ export class EfficiencyCoordinator {
     if (sub === "stop" || sub === "off") {
       this.flow.stop();
       const summary = "[ea] 已暂停/关闭当前项目的交付工作流。";
+      if (state) {
+        this.recordCommandTelemetry(state.sessionID, "flow-stop");
+      }
       return {
         handled: true,
         dispatch: "synthetic",
@@ -844,10 +1291,36 @@ export class EfficiencyCoordinator {
       };
     }
 
-    // Default: `/ea-flow <目标>` (also accepts `flow start <目标>`) starts Round 1 DESIGN
-    const goal = sub === "start" ? rest : trimmed;
-    const snap = this.flow.start(goal);
-    const summary = `[ea] 已启动交付工作流：Round ${snap.round} · DESIGN${snap.goal ? `（目标：${snap.goal}）` : ""}。状态文件：.ea/flow.json`;
+    // Default: `/ea-flow [--gates|--auto|--manual] <目标>` (also accepts `flow start <目标>`) starts Round 1 DESIGN
+    let rawGoal = sub === "start" ? rest : trimmed;
+    let requestedGateMode;
+    const flagMatch = rawGoal.match(/(?:^|\s)--(gates|auto|manual)(?=\s|$)/i);
+    if (flagMatch) {
+      requestedGateMode = flagMatch[1].toLowerCase();
+      rawGoal = rawGoal.replace(/(?:^|\s)--(gates|auto|manual)(?=\s|$)/gi, " ").trim();
+    }
+    const snap = this.flow.start(rawGoal, {
+      ...(requestedGateMode ? { gateMode: requestedGateMode } : {}),
+      ownerSessionID: state?.sessionID || null,
+    });
+    if (state) state.onNewUserTurn();
+    const summary = `[ea] 已启动交付工作流：Round ${snap.round} · DESIGN（mode=${snap.gateMode}${snap.goal ? `，目标：${snap.goal}` : ""}）。状态文件：.ea/flow.json`;
+    if (state) {
+      this.recordCommandTelemetry(state.sessionID, "flow-start", {
+        round: snap.round,
+        gateMode: snap.gateMode,
+        goal: snap.goal || "",
+      });
+    }
+    if (snap.goal) {
+      return {
+        handled: true,
+        dispatch: "prompt",
+        action: "flow-start",
+        summary,
+        promptText: snap.goal,
+      };
+    }
     return {
       handled: true,
       dispatch: "synthetic",
@@ -940,6 +1413,17 @@ export class EfficiencyCoordinator {
         state.lastPruneReminderTokens = 0;
       }
       const summary = `[ea] 已完成${modeLabel}：压缩 ${analysis.prunedTurns} 个历史回合，移除 ${analysis.removedToolCalls} 次工具调用，上下文约 ${formatTokenCount(analysis.beforeTokens)} → ${formatTokenCount(analysis.afterTokens)} tokens（↓${analysis.savedPct}%）。水位线已锁定（≤ Turn ${analysis.pruneUpToTurn}），撤销用 /ea-prune off。`;
+      if (state) {
+        this.recordCommandTelemetry(state.sessionID, "prune-set", {
+          keepRecent,
+          prunedTurns: analysis.prunedTurns,
+          removedToolCalls: analysis.removedToolCalls,
+          beforeTokens: analysis.beforeTokens,
+          afterTokens: analysis.afterTokens,
+          savedTokens: Math.max(0, analysis.beforeTokens - analysis.afterTokens),
+          savedPct: analysis.savedPct,
+        });
+      }
       return {
         handled: true,
         dispatch: "synthetic",
@@ -972,20 +1456,50 @@ export class EfficiencyCoordinator {
     };
   }
 
+  formatAgentsList(sessionID) {
+    const children = sessionID ? this.registry.listChildren(sessionID) : [];
+    if (children.length === 0) {
+      return "[ea] 当前会话暂无子 Agent。使用 /ea-team 或 subagent 启动子会话后，可用 /ea-agents 查看并用 #1 / #all 控制。";
+    }
+    const runningCount = children.filter((c) => c.status === "running").length;
+    const idleCount = children.length - runningCount;
+    const lines = [
+      `[ea] 当前团队 · ${children.length} 个子 Agent（运行中 ${runningCount} · 空闲 ${idleCount}）`,
+    ];
+    for (const child of children) {
+      const st = this.sessions.get(child.sessionID);
+      const profile = this.getSessionProfile(st);
+      const mode = this.isSessionEnabled(st) ? this.getSessionMode(st) : "off";
+      const steps = st?.totalStepsObserved || 0;
+      const icon = child.status === "running" ? "●" : "○";
+      const statusLabel = child.status === "running" ? "运行中" : "空闲";
+      const aliasCol = child.alias ? `#${child.alias}` : "-";
+      const titleCol = child.title ? `  ${child.title.slice(0, 48)}` : "";
+      lines.push(
+        `  #${child.index}  ${aliasCol}  ${icon} ${statusLabel}  [${profile}/${mode} · ${steps}步]${titleCol}`,
+      );
+    }
+    lines.push("提示：/ea-send #1 <指导> · /ea-mode #1 #2 enforce · /ea-sprint #all");
+    return lines.join("\n");
+  }
+
   formatHelp() {
     return [
       "Effective Agents (/ea-*) 命令速查",
       "────────────────────────────────",
-      "/ea                           查看当前状态与活跃 Flow（也兼容 /ea <子命令>）",
-      "/ea-prune [all | N | off]     无损剪枝历史过程（默认留近1轮 / all全压 / off撤销）",
-      "/ea-sprint [任务]             单 Agent 10 步冲刺（附任务则立即执行）",
-      "/ea-team [任务]               8 轮主从并发冲刺（附任务则立即执行）",
-      "/ea-standard                  切回默认日常模式",
-      "/ea-flow <目标 | stop>        启动或关闭项目交付流（Round 1 DESIGN）",
-      "/ea-next [--force]            推进 Flow 下一阶段（TRIAGE 自动读盲评计数）",
-      "/ea-audit <p0> <p1> [p2]      手动记录盲评计数（如 /ea-audit 0 1）",
-      "/ea-spike <假设> [| 指标]     启动 6 步隔离实验（worktree）",
-      "/ea-mode <enforce|shadow|off> 切换守卫模式（全量 / 仅观测 / 关闭 / reset）",
+      "/ea [#目标 ...]               查看当前或指定子 Agent 状态（兼容 /ea <子命令>）",
+      "/ea-agents                    查看当前会话下的子 Agent 列表与 #编号",
+      "/ea-send #1 [#2] <指导>       向运行中/空闲子 Agent 发送 steer 指导（支持 #all/#running/#idle）",
+      "/ea-prune [#目标] [all|N|off] 无损剪枝历史过程（默认留近1轮 / all全压 / off撤销）",
+      "/ea-sprint [#目标] [任务]     单 Agent 10 步冲刺（附任务则立即执行）",
+      "/ea-team [任务]               8 轮主从并发冲刺（主控会话）",
+      "/ea-standard [#目标]          切回默认日常模式",
+      "/ea-flow [--auto|--manual] <目标>  启动交付流并立即执行 DESIGN（mode|attach|status|stop）",
+      "/ea-next [--force] [补充指令]       推进 Flow 下一阶段并立即执行（自动跨阶段剪枝）",
+      "/ea-audit <p0> <p1> [p2]            手动记录盲评计数（如 /ea-audit 0 1）",
+      "/ea-spike <假设> [| 指标]           启动 6 步隔离实验并立即执行（worktree）",
+      "/ea-mode [#目标] <enforce|shadow|off|reset> 切换守卫模式",
+      "/ea-dashboard [stop | status] 启动/查看/停止本地效能遥测 Web 面板",
     ].join("\n");
   }
 
@@ -1023,7 +1537,7 @@ export class EfficiencyCoordinator {
       );
     }
     if (this.flow.sync().active) {
-      lines.push(this.flow.formatStatus());
+      lines.push(this.flow.formatStatus(sessionID));
     }
     return lines.join("\n");
   }

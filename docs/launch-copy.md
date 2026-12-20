@@ -16,7 +16,7 @@ curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh
 1. Coding agents rarely waste turns because they lack intelligence. They waste turns because they fall into two loops: reading one file at a time, and patching around the same failing error.
 2. We shipped **Effective Agents v1.0.0** for OpenCode V2 — zero dependencies, three strictly orthogonal layers:
    - **Execution Profiles**: `standard`, `sprint` (10-step single agent), `sprint-team` (8-turn concurrent with subagent downgrade to `standard`)
-   - **Soft Delivery Flow**: `DESIGN → BUILD → BLIND_AUDIT → TRIAGE → SHIP` persisted in `.ea/flow.json`, user-advanced via `/ea next`, external skills restricted to project-local install only
+   - **Soft Delivery Flow**: `DESIGN → BUILD → BLIND_AUDIT → TRIAGE → SHIP` persisted in `.ea/flow.json`, session-bound with human gates and automatic transitions, external skills restricted to project-local install only
    - **Runtime Guard**: 5 anti-patterns (`serial-exploration`, `micro-patching`, `retry-loop`, `stalled-drift`, `sprint-pacing`) appended as 80–150 token `<system-reminder>` to `event.messages` tail — never mutating static `event.system` or persisted history
 3. Measured numbers:
    - Live sessions: parallel batch density `1.50 → 6.25 tools/step` (**+316.7%**), `88.5%` KV cache hit rate

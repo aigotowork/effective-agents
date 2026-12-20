@@ -45,6 +45,7 @@
     "uninstall:opencode": "node installer/install.mjs --uninstall",
     "status": "node bin/effective-agents.mjs status",
     "doctor": "node bin/effective-agents.mjs doctor",
+    "dashboard": "node bin/effective-agents.mjs dashboard",
     "deploy:site": "wrangler deploy"
   },
   "keywords": [

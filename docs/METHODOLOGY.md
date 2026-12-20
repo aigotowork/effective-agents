@@ -27,15 +27,20 @@
   - **垂直切片与并发扇出（Thin Vertical Slice → Fan-out）**：复杂系统先打通 1 条端到端垂直切片验证地基，再并行扇出——常规多文件改动用原生并行 `edit`/`write`，独立且写入范围互斥的模块派 `subagent` 并发开发；机械批量变换与多步联调/验证用落盘脚本执行（出错原地修正重跑，用完清理），验收标准前置为可执行测试。
   - **单/双向门自主决策**：可逆或有客观标准的工程决策按「用户/场景锚点 → 契约 → 行业最佳实践」自主拍板推进；仅不可逆单向门停下并附 2 方案 + 推荐项请用户拍板。
   - **根因止损、最终态与零注水**：面向对象与面向领域建模，同一问题修 2 次未收敛即停手审查根因并必要时向用户汇报架构路径；契约变更在同一次改动中同步所有实现、调用方、测试与文档，严禁遗留兼容层、过渡代码、死代码、过时文档或 TODO。
-- **三档正交执行节奏 Profile（同在 `event.system` 保持 KV Cache 友好，默认 `standard` 零负担）**：
+- **三档正交执行节奏 Profile（动态指令仅在 `messages-tail` 注入，默认 `standard` 零负担）**：
   - `standard`：日常平衡态，小改动 1~2 步直达。
   - `sprint`（`/ea-sprint`）：单 Agent 10 步高密度冲刺（1~2 步全量上下文收集 → 3~4 步架构契约 → 5~8 步按层全量并行写入且禁重读/中途碎测 → 9~10 步落盘验证脚本统一收集全量结果并根因收口），配套运行时 `sprint-pacing` 动态步数追踪。
   - `sprint-team`（`/ea-team`）：8 轮主从并发冲刺（1~2 轮上下文 → 3~4 轮可编译契约 → 5~6 轮互斥目录并发派发 `subagent` → 7~8 轮集成与全量验证脚本收口），子会话自动降级为 `standard` 防递归拆任务。
-- **五阶段交付流与可选实验分支（Phase-Aware Flow + SPIKE，`/ea-flow ...`）**：
-  - 状态持久化在项目目录 `.ea/flow.json`，由用户通过 `/ea-flow ...` 推进阶段；按当前阶段在主会话 `event.system` 仅注入该阶段短指令（同阶段内静态前缀不变，对 KV Cache 友好；子会话不注入 Flow 指令，配合提示词约束减少盲评上下文污染，不做项目产物硬阻断）：
+- **五阶段交付流与决策设闸机制（Phase-Aware Flow + Gate Policy + SPIKE，`/ea-flow ...`）**：
+  - 状态持久化在项目目录 `.ea/flow.json`，阶段指令仅挂载于 `ownerSessionID` 绑定的主会话出站 `messages-tail`（不改写静态 `system` 前缀，对 KV Cache 友好；子会话不注入 Flow 指令以保持盲评隔离）。
+  - **命令直通**：`/ea-flow <目标>`、`/ea-next [补充指令]`、`/ea-spike <假设> | <指标>` 直接触发执行，不再空转回显；跨阶段切换默认预约无损上下文剪枝（`flowAutoPrune: true`）。
+  - **三档门禁策略（`gateMode`）**：主控 Agent 可通过受控工具 `ea_flow_advance` 推进确定性阶段，仅在高杠杆单向门留人拍板：
+    - `gates`（默认）：`DESIGN`（锁契约）、`TRIAGE`（决策去向）、`SPIKE` 人工设闸停下；`BUILD → BLIND_AUDIT → TRIAGE` 与 `SHIP` 收口由主控 Agent 自动流转。
+    - `auto`（`/ea-flow --auto <目标>`）：允许主控 Agent 自驱跑完闭环，直至收敛或触及自动回流上限（默认 `flowMaxAutoRounds: 3`）。
+    - `manual`（`/ea-flow --manual <目标>`）：全手动推进，每阶段均需 `/ea-next`。
   - 主线：`DESIGN → BUILD → BLIND_AUDIT → TRIAGE → SHIP`。设计期记录决策、冻结契约，外部技能仅可安装到当前项目。主 Agent 在构建后安排独立盲评，报告写入 `.ea/rounds/r{n}/audit.md`。
-  - 归因：`flow audit` 记录 P0/P1；在 `TRIAGE` 执行 `flow next` 时，两者清零进入 `SHIP`，否则回到下一轮 `DESIGN`。在 `SHIP` 完成清理和验证后，再执行一次 `flow next` 结束工作流。
-  - 可选分支：`flow spike` 记录假设与胜出指标。Agent 负责在独立 `git worktree` 中实验，默认预算 6 步。实验后 `flow next` 返回下一轮 `DESIGN`，不会直接进入 `SHIP`。
+  - 归因：`Audit Summary: P0=X, P1=Y` 自动读取（或 `/ea-audit` 覆盖）；在 `TRIAGE` 推进时，两者清零进入 `SHIP`，否则回到下一轮 `DESIGN`。
+  - 可选分支：`/ea-spike` 记录假设与胜出指标并立即在独立 `git worktree` 实验（默认预算 6 步），结束后 `/ea-next` 返回下一轮 `DESIGN`。
 
 ### 第二层：运行时反模式分类器（Runtime Classifier）
 - 由 `StepMetrics`（值对象）、`EfficiencyPolicy`（策略契约）、`SessionEfficiencyState`（单会话聚合根）构成，面向契约解耦。

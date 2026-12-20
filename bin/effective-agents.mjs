@@ -17,6 +17,12 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEFAULT_TELEMETRY_LOG_PATH, PLUGIN_ID } from "../src/contracts.js";
+import {
+  DEFAULT_DASHBOARD_HOST,
+  DEFAULT_DASHBOARD_PORT,
+  DashboardServer,
+  renderStaticReportHtml,
+} from "../src/dashboard/DashboardServer.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..");
@@ -192,6 +198,8 @@ Usage:
   effective-agents doctor [--project] [--config-dir DIR]
   effective-agents observe [--limit N] [--session ID] [--json]
   effective-agents replay [--limit N] [--compare]
+  effective-agents dashboard [--port 4174] [--host 0.0.0.0] [--log PATH]
+  effective-agents report [--out ea-report.html] [--log PATH]
 
 One-line global install:
   curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh
@@ -218,6 +226,39 @@ switch (cmd) {
   case "replay":
     runScript("evals/replay.mjs", rest);
     break;
+  case "dashboard": {
+    const portIdx = rest.indexOf("--port");
+    const hostIdx = rest.indexOf("--host");
+    const logIdx = rest.indexOf("--log");
+    const port = portIdx !== -1 && rest[portIdx + 1] ? Number(rest[portIdx + 1]) : DEFAULT_DASHBOARD_PORT;
+    const host = hostIdx !== -1 && rest[hostIdx + 1] ? rest[hostIdx + 1] : DEFAULT_DASHBOARD_HOST;
+    const logPath = logIdx !== -1 && rest[logIdx + 1] ? rest[logIdx + 1] : DEFAULT_TELEMETRY_LOG_PATH;
+    const srv = new DashboardServer({ logPath, host, port });
+    srv.start().then((info) => {
+      console.log(`${C.bold}EFFECTIVE AGENTS DASHBOARD${C.reset} ${C.dim}v${PKG.version}${C.reset}`);
+      console.log(`URL       : ${C.green}${info.url}${C.reset}`);
+      console.log(`Telemetry : ${logPath}`);
+      console.log(`${C.dim}Press Ctrl+C to stop.${C.reset}`);
+    }).catch((err) => {
+      console.error(`Failed to start dashboard: ${err?.message || err}`);
+      process.exit(1);
+    });
+    process.on("SIGINT", () => srv.stop().finally(() => process.exit(0)));
+    process.on("SIGTERM", () => srv.stop().finally(() => process.exit(0)));
+    break;
+  }
+  case "report": {
+    const outIdx = rest.indexOf("--out");
+    const logIdx = rest.indexOf("--log");
+    const logPath = logIdx !== -1 && rest[logIdx + 1] ? rest[logIdx + 1] : DEFAULT_TELEMETRY_LOG_PATH;
+    const outFile = outIdx !== -1 && rest[outIdx + 1]
+      ? path.resolve(rest[outIdx + 1])
+      : path.resolve(`ea-telemetry-report-${new Date().toISOString().slice(0, 10)}.html`);
+    const html = renderStaticReportHtml(logPath);
+    fs.writeFileSync(outFile, html, "utf8");
+    console.log(`${C.green}Report written:${C.reset} ${outFile}`);
+    break;
+  }
   case "-v":
   case "--version":
     console.log(PKG.version);

@@ -1,0 +1,666 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Effective Agents · Telemetry Observatory</title>
+  <!-- __EA_STATIC_INJECT__ -->
+  <style>
+    :root, [data-theme="light"] {
+      --bg: #f2ece0; --surface: #faf7f0; --surface-2: #e7dfd0;
+      --indigo: #162149; --indigo-deep: #101733; --indigo-panel: #161f3d;
+      --ink: #162149; --ink-muted: #464f69; --ink-subtle: #646d85;
+      --vermilion: #d94426; --vermilion-soft: rgba(217, 68, 38, 0.12);
+      --ochre: #d99b26; --ochre-soft: rgba(217, 155, 38, 0.14);
+      --forest: #1b6b49; --forest-soft: rgba(27, 107, 73, 0.12);
+      --emerald: #34d399;
+      --border: rgba(22, 33, 73, 0.14); --border-strong: rgba(22, 33, 73, 0.28);
+      --shadow: 0 4px 14px rgba(16, 23, 51, 0.08);
+    }
+    [data-theme="dark"] {
+      --bg: #0e1428; --surface: #151d38; --surface-2: #1c2647;
+      --indigo: #0a1021; --indigo-deep: #0b1124; --indigo-panel: #131b36;
+      --ink: #f2efe9; --ink-muted: #aeb7cc; --ink-subtle: #8b96b0;
+      --vermilion: #f26444; --vermilion-soft: rgba(242, 100, 68, 0.16);
+      --ochre: #e8b243; --ochre-soft: rgba(232, 178, 67, 0.16);
+      --forest: #34d399; --forest-soft: rgba(52, 211, 153, 0.14);
+      --emerald: #34d399;
+      --border: rgba(242, 239, 233, 0.12); --border-strong: rgba(242, 239, 233, 0.24);
+      --shadow: 0 6px 18px rgba(0, 0, 0, 0.32);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; background: var(--bg); color: var(--ink);
+      font-family: "IBM Plex Sans", "PingFang SC", "Hiragino Sans GB", -apple-system, sans-serif;
+      font-size: 14px; line-height: 1.45; -webkit-font-smoothing: antialiased;
+    }
+    .mono { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .num { font-family: "Barlow Condensed", "IBM Plex Sans", sans-serif; font-variant-numeric: tabular-nums; }
+    header {
+      position: sticky; top: 0; z-index: 20;
+      background: var(--indigo-deep); color: #f2ece0;
+      border-bottom: 1px solid rgba(242, 236, 224, 0.14);
+      padding: 10px 20px; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand-title { font-weight: 700; font-size: 16px; letter-spacing: -0.02em; }
+    .brand-sub { font-size: 11px; color: #aeb7cc; text-transform: uppercase; letter-spacing: 0.08em; }
+    .top-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 2px;
+      font-size: 12px; border: 1px solid rgba(242, 236, 224, 0.2); background: rgba(255, 255, 255, 0.06); color: #f2ece0;
+    }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--emerald); }
+    .dot.offline { background: var(--ochre); }
+    .btn {
+      cursor: pointer; border: 1px solid rgba(242, 236, 224, 0.24); background: rgba(255, 255, 255, 0.08);
+      color: #f2ece0; padding: 5px 11px; border-radius: 2px; font-size: 12px; font-weight: 500;
+    }
+    .btn:hover { background: rgba(255, 255, 255, 0.16); }
+    .btn-primary { background: var(--vermilion); border-color: var(--vermilion); color: #fff; }
+    .btn-ghost {
+      cursor: pointer; border: 1px solid var(--border-strong); background: transparent; color: var(--ink-muted);
+      padding: 2px 7px; border-radius: 2px; font-size: 11px;
+    }
+    .btn-ghost:hover { background: var(--surface-2); color: var(--ink); }
+    main { max-width: 1540px; margin: 0 auto; padding: 16px 20px 44px; }
+    .filters {
+      display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+      margin-bottom: 14px; padding: 10px 14px; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow);
+    }
+    .filter-group { display: flex; align-items: center; gap: 6px; }
+    .filter-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-subtle); font-weight: 600; }
+    select, input[type="search"] {
+      background: var(--bg); color: var(--ink); border: 1px solid var(--border-strong);
+      padding: 5px 9px; border-radius: 2px; font-size: 12px; outline: none;
+    }
+    input[type="search"] { width: 240px; }
+    .seg { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 2px; overflow: hidden; }
+    .seg button {
+      cursor: pointer; border: 0; border-right: 1px solid var(--border); background: transparent;
+      color: var(--ink-muted); padding: 4px 9px; font-size: 12px;
+    }
+    .seg button:last-child { border-right: 0; }
+    .seg button.active { background: var(--indigo); color: #f2ece0; font-weight: 600; }
+    [data-theme="dark"] .seg button.active { background: var(--vermilion); color: #fff; }
+    .scope-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+      margin-bottom: 10px; font-size: 12px; color: var(--ink-muted);
+    }
+    .kpi-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+    @media (max-width: 1160px) { .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    @media (max-width: 680px) { .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .kpi { background: var(--surface); border: 1px solid var(--border); padding: 12px 14px; position: relative; box-shadow: var(--shadow); }
+    .kpi::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 2px; background: var(--accent, var(--indigo)); }
+    .kpi-label { font-size: 11px; color: var(--ink-subtle); text-transform: uppercase; letter-spacing: 0.06em; font-weight: 600; }
+    .kpi-val { font-size: 28px; font-weight: 700; line-height: 1.1; margin: 5px 0 4px; }
+    .kpi-sub { font-size: 11.5px; color: var(--ink-muted); }
+    .overview-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(320px, 1fr); gap: 14px; margin-bottom: 14px; }
+    @media (max-width: 1080px) { .overview-grid { grid-template-columns: 1fr; } }
+    .card { background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow); padding: 12px 14px; }
+    .section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+    .section-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.07em; color: var(--ink-muted); }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+    th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-subtle); font-weight: 600; }
+    tr:last-child td { border-bottom: 0; }
+    tr.clickable { cursor: pointer; transition: background 0.12s; }
+    tr.clickable:hover { background: var(--surface-2); }
+    tr.clickable.active-row { background: var(--vermilion-soft); }
+    .workspace { display: grid; grid-template-columns: 380px minmax(0, 1fr); gap: 14px; align-items: start; }
+    @media (max-width: 1020px) { .workspace { grid-template-columns: 1fr; } }
+    .panel { background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow); }
+    .panel-head { padding: 10px 14px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .session-list { max-height: 780px; overflow-y: auto; }
+    .session-item { padding: 10px 14px; border-bottom: 1px solid var(--border); cursor: pointer; transition: background 0.12s; border-left: 3px solid transparent; }
+    .session-item:hover { background: var(--surface-2); }
+    .session-item.active { background: var(--surface-2); border-left-color: var(--vermilion); }
+    .session-item.subagent { padding-left: 24px; }
+    .session-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+    .session-title { font-size: 13px; font-weight: 600; line-height: 1.3; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+    .session-meta { display: flex; flex-wrap: wrap; gap: 7px; font-size: 11.5px; color: var(--ink-muted); align-items: center; }
+    .tag { display: inline-block; padding: 1px 6px; border-radius: 2px; font-size: 10.5px; font-weight: 600; background: var(--surface-2); color: var(--ink-muted); border: 1px solid var(--border); white-space: nowrap; }
+    .tag.sprint { background: var(--vermilion-soft); color: var(--vermilion); border-color: rgba(217,68,38,0.3); }
+    .tag.team { background: var(--ochre-soft); color: var(--ochre); border-color: rgba(217,155,38,0.35); }
+    .tag.ea { background: var(--forest-soft); color: var(--forest); border-color: rgba(27,107,73,0.3); }
+    .tag.archived { background: transparent; color: var(--ink-subtle); border-style: dashed; }
+    .pos { color: var(--forest); font-weight: 600; }
+    .neg { color: var(--vermilion); font-weight: 600; }
+    .trace-console { background: var(--indigo-deep); color: #f2ece0; padding: 14px 16px; border-bottom: 1px solid var(--border); }
+    .trace-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+    .trace-title { font-size: 16px; font-weight: 700; line-height: 1.3; }
+    .trace-sub { font-size: 11.5px; color: #8b96b0; margin-top: 2px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .trace-badges { display: flex; gap: 10px; flex-wrap: wrap; font-size: 11.5px; color: #aeb7cc; margin-top: 6px; }
+    .legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 11px; color: #aeb7cc; margin-bottom: 8px; }
+    .legend span { display: inline-flex; align-items: center; gap: 5px; }
+    .sw { width: 10px; height: 10px; display: inline-block; border-radius: 1px; }
+    .chart-wrap { width: 100%; overflow-x: auto; padding-bottom: 4px; }
+    svg.trace-svg { display: block; min-width: 100%; height: 296px; }
+    svg.trend-svg { display: block; width: 100%; height: 190px; }
+    .step-bar { cursor: pointer; transition: opacity 0.12s; }
+    .step-bar:hover { opacity: 0.82; }
+    .detail-body { padding: 14px 16px; display: grid; gap: 14px; }
+    .inspector { background: var(--bg); border: 1px solid var(--border); padding: 12px 14px; }
+    .inspector-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 8px 0 10px; }
+    @media (max-width: 720px) { .inspector-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .mini-stat { background: var(--surface); border: 1px solid var(--border); padding: 7px 9px; }
+    .mini-stat .k { font-size: 10.5px; color: var(--ink-subtle); text-transform: uppercase; }
+    .mini-stat .v { font-size: 15px; font-weight: 700; margin-top: 2px; }
+    .chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
+    .chip { font-size: 11px; padding: 2px 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 2px; }
+    .empty { padding: 32px 20px; text-align: center; color: var(--ink-muted); }
+    .archived-banner { padding: 10px 12px; background: rgba(232, 178, 67, 0.14); border: 1px solid rgba(232, 178, 67, 0.35); color: #f2ece0; font-size: 12px; margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="30" height="30" aria-hidden="true">
+        <path fill="#F2ECE0" d="M13 10H20L9 54H2Z"/>
+        <path fill="#F26444" d="M13 10H36L34 18H11Z"/>
+        <path fill="#E8B243" d="M8.5 28H29L27 36H6.5Z"/>
+        <path fill="#34D399" d="M4 46H26L24 54H2Z"/>
+        <path fill="#E8B243" d="M38 37H52L53.5 44H36.5Z"/>
+        <path fill="#F2ECE0" d="M42 10H51L61 54H52.5L45.5 22L36.5 54H28Z"/>
+      </svg>
+      <div>
+        <div class="brand-title">Effective Agents · Telemetry</div>
+        <div class="brand-sub">Loom × Trace · Global → Project → Session Observatory</div>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span class="pill"><span class="dot" id="liveDot"></span><span id="liveLabel">Live SSE</span></span>
+      <span class="pill mono" id="diskBadge" title="热日志(明细) + 冷归档(永久汇总)">热 -- · 冷 --</span>
+      <button class="btn" id="themeBtn" type="button">暗色主题</button>
+      <button class="btn btn-primary" id="exportBtn" type="button">导出 HTML 报告</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="filters">
+      <div class="filter-group">
+        <span class="filter-label">项目</span>
+        <select id="projectSelect"><option value="">全部项目</option></select>
+      </div>
+      <div class="filter-group">
+        <span class="filter-label">模式</span>
+        <div class="seg" id="profileSeg">
+          <button data-val="" class="active">全部</button>
+          <button data-val="standard">standard</button>
+          <button data-val="sprint">sprint</button>
+          <button data-val="sprint-team">sprint-team</button>
+        </div>
+      </div>
+      <div class="filter-group">
+        <span class="filter-label">时间</span>
+        <div class="seg" id="rangeSeg">
+          <button data-val="0" class="active">全部</button>
+          <button data-val="24">24h</button>
+          <button data-val="168">7d</button>
+          <button data-val="720">30d</button>
+        </div>
+      </div>
+      <div class="filter-group" style="margin-left:auto;">
+        <input type="search" id="searchInput" placeholder="搜索会话标题 / 项目 / 模型 / ID…">
+      </div>
+    </section>
+
+    <div class="scope-bar">
+      <span id="scopeText">全局汇总（含热明细 + 永久冷归档）</span>
+      <span class="mono" style="font-size:11px;" id="updatedAt"></span>
+    </div>
+
+    <section class="kpi-grid" id="kpiGrid"></section>
+
+    <section class="overview-grid">
+      <div class="card">
+        <div class="section-head">
+          <div class="seg" id="breakdownTab">
+            <button data-tab="projects" class="active">项目级汇总</button>
+            <button data-tab="profiles">模式对照</button>
+          </div>
+          <span style="font-size:11px;color:var(--ink-subtle);" id="breakdownHint">点击项目行可下钻筛选</span>
+        </div>
+        <div style="overflow-x:auto;max-height:240px;overflow-y:auto;" id="breakdownWrap"></div>
+      </div>
+      <div class="card">
+        <div class="section-head">
+          <span class="section-title">每日效能趋势（步数 / Tools·Step / Cache%）</span>
+          <span style="font-size:11px;color:var(--ink-subtle);" id="trendMeta"></span>
+        </div>
+        <div id="trendWrap"></div>
+      </div>
+    </section>
+
+    <section class="workspace">
+      <aside class="panel">
+        <div class="panel-head">
+          <span class="section-title">会话列表 (<span id="sessionCount">0</span>)</span>
+          <span style="font-size:11px;color:var(--ink-subtle);">按最近活跃排序</span>
+        </div>
+        <div class="session-list" id="sessionList"></div>
+      </aside>
+
+      <section class="panel" id="detailPanel">
+        <div class="empty">请选择左侧任意会话查看织轨时间轴与效能明细。</div>
+      </section>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      const STATIC = window.__EA_STATIC_SNAPSHOT__ || null;
+      const state = {
+        project: "", profile: "", range: 0, query: "", breakdownTab: "projects",
+        overview: null, selectedSessionID: null, sessionDetail: null, selectedStepIndex: null,
+      };
+
+      const fmtInt = (n) => Number(n || 0).toLocaleString("en-US");
+      const fmtTok = (n) => {
+        const v = Number(n || 0);
+        if (v >= 1_000_000) return (v / 1_000_000).toFixed(2) + "M";
+        if (v >= 1_000) return (v / 1_000).toFixed(1) + "k";
+        return String(Math.round(v));
+      };
+      const fmtBytes = (b) => {
+        const v = Number(b || 0);
+        if (v >= 1048576) return (v / 1048576).toFixed(2) + " MB";
+        if (v >= 1024) return (v / 1024).toFixed(1) + " KB";
+        return v + " B";
+      };
+      const fmtTime = (ts) => ts ? new Date(ts).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }) : "-";
+      const fmtDur = (sec) => {
+        const s = Number(sec || 0);
+        if (s < 60) return s + "s";
+        const m = Math.floor(s / 60);
+        if (m < 60) return m + "m " + (s % 60) + "s";
+        return Math.floor(m / 60) + "h " + (m % 60) + "m";
+      };
+      const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+      const displayTitle = (s) => (s && s.title) ? s.title : (s ? "未命名会话 (" + s.sessionID.slice(0, 12) + ")" : "");
+
+      async function fetchOverview() {
+        if (STATIC) {
+          const all = STATIC.overview;
+          const now = all.generatedAt || Date.now();
+          const minTs = state.range > 0 ? now - state.range * 3600_000 : 0;
+          const q = state.query.trim().toLowerCase();
+          const sessions = all.sessions.filter((s) => {
+            if (minTs > 0 && s.lastTs < minTs) return false;
+            if (state.project && s.projectName !== state.project) return false;
+            if (state.profile && s.profile !== state.profile) return false;
+            if (q && !(displayTitle(s) + " " + s.sessionID + " " + s.projectName + " " + s.profile + " " + (s.model || "")).toLowerCase().includes(q)) return false;
+            return true;
+          });
+          state.overview = { ...all, sessions, isFiltered: Boolean(state.project || state.profile || state.range || q) };
+          renderAll();
+          return;
+        }
+        const params = new URLSearchParams();
+        if (state.project) params.set("project", state.project);
+        if (state.profile) params.set("profile", state.profile);
+        if (state.range) params.set("range", String(state.range));
+        if (state.query) params.set("q", state.query);
+        const res = await fetch("/api/overview?" + params.toString());
+        state.overview = await res.json();
+        renderAll();
+      }
+
+      async function selectSession(sessionID) {
+        state.selectedSessionID = sessionID;
+        state.selectedStepIndex = null;
+        renderSessionList();
+        if (!sessionID) { state.sessionDetail = null; renderDetail(); return; }
+        if (STATIC) {
+          state.sessionDetail = STATIC.details[sessionID] || null;
+          if (state.sessionDetail && state.sessionDetail.steps.length > 0) {
+            state.selectedStepIndex = state.sessionDetail.steps.length;
+          }
+          renderDetail();
+          return;
+        }
+        const res = await fetch("/api/session/" + encodeURIComponent(sessionID));
+        if (res.ok) {
+          state.sessionDetail = await res.json();
+          if (state.sessionDetail.steps.length > 0) {
+            state.selectedStepIndex = state.sessionDetail.steps.length;
+          }
+        } else {
+          state.sessionDetail = null;
+        }
+        renderDetail();
+      }
+
+      function renderAll() {
+        const ov = state.overview;
+        if (!ov) return;
+        const st = ov.storage || { hotBytes: ov.logBytes || 0, rollupBytes: 0, archivedSessionsCount: 0 };
+        document.getElementById("diskBadge").textContent = "热 " + fmtBytes(st.hotBytes) + " · 冷 " + fmtBytes(st.rollupBytes);
+        document.getElementById("updatedAt").textContent = "更新于 " + fmtTime(ov.generatedAt);
+        const g = ov.globalKpis || ov.kpis;
+        const scopeEl = document.getElementById("scopeText");
+        if (ov.isFiltered) {
+          scopeEl.innerHTML = '当前筛选视图 · <button class="btn-ghost" id="resetFilterBtn" type="button">返回全局汇总 (' + fmtInt(g.projects) + " 项目 / " + fmtInt(g.sessions) + " 会话)</button>";
+          document.getElementById("resetFilterBtn").addEventListener("click", () => {
+            state.project = ""; state.profile = ""; state.range = 0; state.query = "";
+            document.getElementById("searchInput").value = "";
+            document.querySelectorAll("#profileSeg button, #rangeSeg button").forEach((b) => b.classList.toggle("active", b.getAttribute("data-val") === "" || b.getAttribute("data-val") === "0"));
+            fetchOverview();
+          });
+        } else {
+          scopeEl.textContent = "全局汇总：" + fmtInt(g.projects) + " 个项目 · " + fmtInt(g.sessions) + " 个会话" + (st.archivedSessionsCount > 0 ? "（含 " + st.archivedSessionsCount + " 个冷归档汇总）" : "");
+        }
+        const sel = document.getElementById("projectSelect");
+        const prev = state.project;
+        sel.innerHTML = '<option value="">全部项目</option>' + (ov.projects || []).map((p) => '<option value="' + esc(p) + '"' + (p === prev ? " selected" : "") + ">" + esc(p) + "</option>").join("");
+        renderKpis(ov.kpis);
+        renderBreakdown();
+        renderTrend(ov.dailyTrend || []);
+        renderSessionList();
+        if (!state.selectedSessionID && ov.sessions.length > 0) {
+          selectSession(ov.sessions[0].sessionID);
+        } else if (state.selectedSessionID) {
+          const exists = ov.sessions.some((s) => s.sessionID === state.selectedSessionID);
+          if (exists) selectSession(state.selectedSessionID);
+          else if (ov.sessions.length > 0) selectSession(ov.sessions[0].sessionID);
+          else { state.selectedSessionID = null; state.sessionDetail = null; renderDetail(); }
+        }
+      }
+
+      function renderKpis(k) {
+        const cards = [
+          { label: "项目 / 会话 / 步数", val: fmtInt(k.sessions), sub: fmtInt(k.projects || 0) + " 项目 · " + fmtInt(k.totalTurns) + " 轮 · " + fmtInt(k.totalSteps) + " 步", accent: "var(--indigo)" },
+          { label: "批处理密度", val: k.avgToolsPerStep + " /step", sub: fmtInt(k.totalTools) + " tools · 批处理率 " + k.batchRatePct + "%", accent: "var(--forest)" },
+          { label: "KV-Cache 命中率", val: k.cacheHitRatePct + "%", sub: "Cache " + fmtTok(k.cacheReadTokens) + " · 失败率 " + k.toolFailRatePct + "%", accent: "var(--ochre)" },
+          { label: "Token 吞吐", val: fmtTok(k.outputTokens), sub: "Output · Input " + fmtTok(k.totalInputTokens), accent: "var(--indigo)" },
+          { label: "文件与代码变更", val: "+" + fmtInt(k.linesAdded) + " / -" + fmtInt(k.linesDeleted), sub: "读 " + fmtInt(k.filesReadCount) + " · 写 " + fmtInt(k.filesWrittenCount) + " 次", accent: "var(--forest)" },
+          { label: "EA 干预与剪枝收益", val: k.pruneSavedTokens > 0 ? "-" + fmtTok(k.pruneSavedTokens) : fmtInt(k.eaActionsCount + k.interventionsCount), sub: "EA " + fmtInt(k.eaActionsCount) + " · 守卫 " + fmtInt(k.interventionsCount) + " · 剪枝 " + fmtInt(k.pruneCount), accent: "var(--vermilion)" },
+        ];
+        document.getElementById("kpiGrid").innerHTML = cards.map((c) => '<div class="kpi" style="--accent:' + c.accent + '"><div class="kpi-label">' + c.label + '</div><div class="kpi-val num">' + c.val + '</div><div class="kpi-sub">' + c.sub + "</div></div>").join("");
+      }
+
+      function renderBreakdown() {
+        const ov = state.overview;
+        const wrap = document.getElementById("breakdownWrap");
+        const hint = document.getElementById("breakdownHint");
+        if (!ov) return;
+        if (state.breakdownTab === "projects") {
+          hint.textContent = "点击任意项目行下钻筛选，再次点击取消";
+          const rows = ov.projectBreakdown || [];
+          if (rows.length === 0) { wrap.innerHTML = '<div class="empty">暂无项目数据</div>'; return; }
+          wrap.innerHTML = '<table><thead><tr><th>项目</th><th>会话</th><th>轮/步</th><th>Tools/Step</th><th>批处理率</th><th>Cache%</th><th>代码行</th><th>EA/守卫</th></tr></thead><tbody>' +
+            rows.map((r) => '<tr class="clickable' + (state.project === r.projectName ? " active-row" : "") + '" data-proj="' + esc(r.projectName) + '">' +
+              '<td><strong>' + esc(r.projectName) + '</strong></td>' +
+              '<td class="mono">' + fmtInt(r.sessions) + '</td>' +
+              '<td class="mono">' + fmtInt(r.turns) + '/' + fmtInt(r.steps) + '</td>' +
+              '<td class="mono"><strong>' + r.avgToolsPerStep + '</strong></td>' +
+              '<td class="mono">' + r.batchRatePct + '%</td>' +
+              '<td class="mono">' + r.cacheHitRatePct + '%</td>' +
+              '<td class="mono"><span class="pos">+' + fmtInt(r.linesAdded) + '</span>/<span class="neg">-' + fmtInt(r.linesDeleted) + '</span></td>' +
+              '<td class="mono">' + fmtInt(r.eaActionsCount) + '/' + fmtInt(r.interventionsCount) + '</td>' +
+              '</tr>').join("") + "</tbody></table>";
+          wrap.querySelectorAll("tr[data-proj]").forEach((tr) => {
+            tr.addEventListener("click", () => {
+              const p = tr.getAttribute("data-proj");
+              state.project = state.project === p ? "" : p;
+              fetchOverview();
+            });
+          });
+        } else {
+          hint.textContent = "standard vs sprint vs sprint-team 横向对比";
+          const rows = ov.profileComparison || [];
+          wrap.innerHTML = '<table><thead><tr><th>Profile</th><th>会话</th><th>均步数</th><th>Tools/Step</th><th>批处理率</th><th>Cache%</th><th>均输出/步</th><th>代码变更</th></tr></thead><tbody>' +
+            rows.map((r) => '<tr><td><span class="tag ' + (r.profile === "sprint" ? "sprint" : r.profile === "sprint-team" ? "team" : "") + '">' + esc(r.profile) + '</span></td>' +
+              '<td class="mono">' + fmtInt(r.sessions) + '</td><td class="mono">' + r.avgStepsPerSession + '</td>' +
+              '<td class="mono"><strong>' + r.avgToolsPerStep + '</strong></td><td class="mono">' + r.batchRatePct + '%</td>' +
+              '<td class="mono">' + r.cacheHitRatePct + '%</td><td class="mono">' + fmtTok(r.avgOutputPerStep) + '</td>' +
+              '<td class="mono">' + fmtInt(r.linesChanged) + '</td></tr>').join("") + "</tbody></table>";
+        }
+      }
+
+      function renderTrend(days) {
+        const wrap = document.getElementById("trendWrap");
+        const meta = document.getElementById("trendMeta");
+        if (!days || days.length === 0) {
+          meta.textContent = "";
+          wrap.innerHTML = '<div class="empty">暂无每日趋势数据</div>';
+          return;
+        }
+        meta.textContent = "最近 " + days.length + " 天";
+        const W = 520, H = 190, padL = 36, padR = 36, padT = 18, padB = 26;
+        const plotW = W - padL - padR, plotH = H - padT - padB;
+        const maxSteps = Math.max(10, ...days.map((d) => d.steps));
+        const maxTps = Math.max(4, ...days.map((d) => d.avgToolsPerStep));
+        const bw = Math.max(8, Math.min(24, (plotW / days.length) * 0.58));
+        const xOf = (i) => padL + ((i + 0.5) / days.length) * plotW;
+        const bars = days.map((d, i) => {
+          const bh = Math.max(2, (d.steps / maxSteps) * plotH);
+          const x = xOf(i) - bw / 2, y = padT + plotH - bh;
+          return '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + bh.toFixed(1) + '" fill="rgba(22,33,73,0.22)">' +
+            '<title>' + d.day + ' · ' + d.steps + ' 步 · ' + d.avgToolsPerStep + ' tools/step · Cache ' + d.cacheHitRatePct + '%</title></rect>';
+        }).join("");
+        const tpsPts = days.map((d, i) => xOf(i).toFixed(1) + "," + (padT + plotH - (d.avgToolsPerStep / maxTps) * plotH).toFixed(1)).join(" ");
+        const cachePts = days.map((d, i) => xOf(i).toFixed(1) + "," + (padT + plotH - (d.cacheHitRatePct / 100) * plotH).toFixed(1)).join(" ");
+        const labels = days.map((d, i) => {
+          if (days.length > 8 && i % Math.ceil(days.length / 6) !== 0 && i !== days.length - 1) return "";
+          return '<text x="' + xOf(i).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="middle" fill="var(--ink-subtle)" font-size="10" class="mono">' + d.day.slice(5) + "</text>";
+        }).join("");
+        wrap.innerHTML = '<svg class="trend-svg" viewBox="0 0 ' + W + " " + H + '">' +
+          '<line x1="' + padL + '" y1="' + (padT + plotH) + '" x2="' + (W - padR) + '" y2="' + (padT + plotH) + '" stroke="var(--border-strong)"/>' +
+          '<text x="' + (padL - 4) + '" y="' + (padT + 8) + '" text-anchor="end" fill="var(--ink-subtle)" font-size="10" class="mono">' + maxSteps + 's</text>' +
+          '<text x="' + (W - padR + 4) + '" y="' + (padT + 8) + '" text-anchor="start" fill="var(--forest)" font-size="10" class="mono">' + maxTps.toFixed(1) + 't</text>' +
+          bars +
+          '<polyline points="' + tpsPts + '" fill="none" stroke="var(--forest)" stroke-width="2"/>' +
+          '<polyline points="' + cachePts + '" fill="none" stroke="var(--ochre)" stroke-width="1.6" stroke-dasharray="3,2"/>' +
+          labels + '</svg><div style="display:flex;gap:12px;font-size:11px;color:var(--ink-subtle);margin-top:4px;"><span>■ 柱=步数</span><span style="color:var(--forest);">— 绿线=Tools/Step</span><span style="color:var(--ochre);">-- 黄虚线=Cache%</span></div>';
+      }
+
+      function renderSessionList() {
+        const list = state.overview?.sessions || [];
+        document.getElementById("sessionCount").textContent = String(list.length);
+        const el = document.getElementById("sessionList");
+        if (list.length === 0) { el.innerHTML = '<div class="empty">暂无符合条件的会话。</div>'; return; }
+        el.innerHTML = list.map((s) => {
+          const active = s.sessionID === state.selectedSessionID ? " active" : "";
+          const sub = s.isSubagent ? " subagent" : "";
+          const pClass = s.profile === "sprint" ? "sprint" : s.profile === "sprint-team" ? "team" : "";
+          return '<div class="session-item' + active + sub + '" data-sid="' + esc(s.sessionID) + '">' +
+            '<div class="session-top">' +
+              '<span class="session-title" title="' + esc(displayTitle(s)) + '">' + (s.isSubagent ? "↳ " : "") + esc(displayTitle(s)) + '</span>' +
+              '<span class="tag ' + pClass + '">' + esc(s.profile) + '</span>' +
+            '</div>' +
+            '<div class="session-meta">' +
+              '<span class="tag">' + esc(s.projectName) + '</span>' +
+              '<span>' + s.turns + '轮 · ' + s.steps + '步</span>' +
+              '<span><strong>' + s.avgToolsPerStep + '</strong> t/s</span>' +
+              (s.linesAdded || s.linesDeleted ? '<span><span class="pos">+' + s.linesAdded + '</span>/<span class="neg">-' + s.linesDeleted + '</span></span>' : "") +
+              (s.eaActionsCount > 0 ? '<span class="tag ea">EA ' + s.eaActionsCount + '</span>' : "") +
+              (s.archived && !s.hasStepDetail ? '<span class="tag archived">已归档</span>' : "") +
+            '</div>' +
+            '<div class="session-meta" style="margin-top:3px;font-size:11px;">' +
+              '<span>Ctx ' + fmtTok(s.peakContextTokens) + ' · Cache ' + s.cacheHitRatePct + '%</span>' +
+              '<span style="margin-left:auto;">' + fmtTime(s.lastTs) + '</span>' +
+            '</div></div>';
+        }).join("");
+        el.querySelectorAll(".session-item").forEach((node) => {
+          node.addEventListener("click", () => selectSession(node.getAttribute("data-sid")));
+        });
+      }
+      function buildTraceSvg(detail) {
+        const steps = detail.steps || [];
+        const markers = (detail.markers || []).filter((m) => m.type === "ea" || m.type === "intervention");
+        if (steps.length === 0) return '<div class="empty" style="color:#aeb7cc;">该会话单步轨迹已压缩归档，仅保留上方汇总指标。</div>';
+
+        const W = Math.max(760, Math.min(steps.length, 400) * 18 + 90);
+        const padL = 52, padR = 24, topY = 26, topH = 128, botY = 186, botH = 84, H = 296;
+        const plotW = W - padL - padR;
+        const stepW = plotW / Math.max(1, steps.length);
+        const maxCtx = Math.max(1000, ...steps.map((s) => s.totalInputTokens || 0));
+        const maxTools = Math.max(4, ...steps.map((s) => s.toolCount || 0));
+        const xOf = (i) => padL + (i + 0.5) * stepW;
+        const yCtx = (v) => topY + topH - (Math.max(0, v) / maxCtx) * topH;
+        const yTool = (v) => botY + botH - (Math.max(0, v) / maxTools) * botH;
+
+        const totalPts = steps.map((s, i) => xOf(i).toFixed(1) + "," + yCtx(s.totalInputTokens).toFixed(1)).join(" ");
+        const totalArea = padL + "," + (topY + topH) + " " + totalPts + " " + xOf(steps.length - 1).toFixed(1) + "," + (topY + topH);
+        const cachePts = steps.map((s, i) => xOf(i).toFixed(1) + "," + yCtx(s.cacheReadTokens).toFixed(1)).join(" ");
+        const cacheArea = padL + "," + (topY + topH) + " " + cachePts + " " + xOf(steps.length - 1).toFixed(1) + "," + (topY + topH);
+
+        let gridLines = "";
+        for (const frac of [0, 0.5, 1]) {
+          const y = topY + topH * (1 - frac);
+          gridLines += '<line x1="' + padL + '" y1="' + y + '" x2="' + (W - padR) + '" y2="' + y + '" stroke="rgba(242,236,224,0.12)" stroke-dasharray="2,3"/>' +
+            '<text x="' + (padL - 6) + '" y="' + (y + 3) + '" text-anchor="end" fill="#8b96b0" font-size="10" class="mono">' + fmtTok(maxCtx * frac) + "</text>";
+        }
+        const bars = steps.map((s, i) => {
+          const bw = Math.max(6, Math.min(18, stepW * 0.68));
+          const bx = xOf(i) - bw / 2, by = yTool(s.toolCount), bh = Math.max(2, botY + botH - by);
+          const fill = s.failedToolCount > 0 || s.lowEfficiency ? "#f26444" : s.batched ? "#34d399" : "#e8b243";
+          const selStroke = state.selectedStepIndex === s.index ? ' stroke="#ffffff" stroke-width="2"' : "";
+          return '<rect class="step-bar" data-step="' + s.index + '" x="' + bx.toFixed(1) + '" y="' + by.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + bh.toFixed(1) + '" fill="' + fill + '"' + selStroke + '><title>Step #' + s.index + ' · Tools ' + s.toolCount + ' · Ctx ' + fmtTok(s.totalInputTokens) + '</title></rect>';
+        }).join("");
+        const markerSvg = markers.map((m, idx) => {
+          const stepPos = Math.min(steps.length - 1, Math.max(0, m.stepIndex));
+          const mx = padL + stepPos * stepW;
+          const col = m.type === "ea" ? "#f26444" : "#e8b243";
+          const ly = 14 + (idx % 2) * 12;
+          return '<line x1="' + mx.toFixed(1) + '" y1="' + topY + '" x2="' + mx.toFixed(1) + '" y2="' + (botY + botH) + '" stroke="' + col + '" stroke-width="1.4" stroke-dasharray="4,3"/>' +
+            '<circle cx="' + mx.toFixed(1) + '" cy="' + topY + '" r="3.2" fill="' + col + '"/>' +
+            '<text x="' + (mx + 4).toFixed(1) + '" y="' + ly + '" fill="' + col + '" font-size="10" class="mono">' + esc(m.label) + "</text>";
+        }).join("");
+        const xLabels = steps.map((s, i) => {
+          if (steps.length > 24 && i % Math.ceil(steps.length / 16) !== 0 && i !== steps.length - 1) return "";
+          return '<text x="' + xOf(i).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="middle" fill="#8b96b0" font-size="10" class="mono">#' + s.index + "</text>";
+        }).join("");
+
+        return '<svg class="trace-svg" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + " " + H + '">' +
+          gridLines +
+          '<polygon points="' + totalArea + '" fill="rgba(232,178,67,0.16)"/>' +
+          '<polyline points="' + totalPts + '" fill="none" stroke="#e8b243" stroke-width="2"/>' +
+          '<polygon points="' + cacheArea + '" fill="rgba(52,211,153,0.22)"/>' +
+          '<polyline points="' + cachePts + '" fill="none" stroke="#34d399" stroke-width="1.5"/>' +
+          '<line x1="' + padL + '" y1="' + (botY + botH) + '" x2="' + (W - padR) + '" y2="' + (botY + botH) + '" stroke="rgba(242,236,224,0.22)"/>' +
+          '<text x="' + (padL - 6) + '" y="' + (botY + 8) + '" text-anchor="end" fill="#8b96b0" font-size="10" class="mono">' + maxTools + 't</text>' +
+          bars + markerSvg + xLabels + "</svg>";
+      }
+
+      function renderDetail() {
+        const panel = document.getElementById("detailPanel");
+        const d = state.sessionDetail;
+        if (!d) { panel.innerHTML = '<div class="empty">请选择左侧任意会话查看织轨时间轴与效能明细。</div>'; return; }
+        const s = d.summary;
+        const selStep = d.steps.find((st) => st.index === state.selectedStepIndex) || d.steps[d.steps.length - 1] || null;
+        const archivedNote = (s.archived && !s.hasStepDetail)
+          ? '<div class="archived-banner">该会话已由冷热分层轮转归档：永久保留全局/项目/会话级汇总指标，单步工具轨迹已释放磁盘空间。</div>'
+          : (s.partialDetail ? '<div class="archived-banner">该会话早期步骤已归档至冷层，汇总指标为全量累计，下方时间轴展示最近热层轨迹。</div>' : "");
+
+        const impactsHtml = (d.eaImpacts || []).length > 0
+          ? '<div><div class="section-title" style="margin-bottom:6px;">EA 操作与守卫前后 3 步对照</div><table><thead><tr><th>节点</th><th>动作</th><th>前 3 步 Tools/Step</th><th>后 3 步 Tools/Step</th><th>前 3 步均上下文</th><th>后 3 步均上下文</th></tr></thead><tbody>' +
+            d.eaImpacts.map((im) => '<tr><td class="mono">Step #' + im.stepIndex + '</td><td><span class="tag ' + (im.type === "ea" ? "ea" : "sprint") + '">' + esc(im.label) + '</span></td><td class="mono">' + im.beforeToolsPerStep + '</td><td class="mono"><strong>' + im.afterToolsPerStep + '</strong></td><td class="mono">' + fmtTok(im.beforeAvgContext) + '</td><td class="mono"><strong>' + fmtTok(im.afterAvgContext) + "</strong></td></tr>").join("") + "</tbody></table></div>"
+          : "";
+
+        const inspectorHtml = selStep
+          ? '<div class="inspector"><div class="section-head"><span class="section-title">Step #' + selStep.index + ' 明细（点击上方泳道柱切换）</span><span class="mono" style="font-size:11px;color:var(--ink-subtle);">' + fmtTime(selStep.ts) + ' · ' + esc(selStep.finish) + '</span></div>' +
+            '<div class="inspector-grid">' +
+              '<div class="mini-stat"><div class="k">工具调用</div><div class="v num">' + selStep.toolCount + (selStep.failedToolCount ? ' <span class="neg">(' + selStep.failedToolCount + ' fail)</span>' : "") + '</div></div>' +
+              '<div class="mini-stat"><div class="k">上下文 / 缓存读</div><div class="v num">' + fmtTok(selStep.totalInputTokens) + ' / ' + fmtTok(selStep.cacheReadTokens) + '</div></div>' +
+              '<div class="mini-stat"><div class="k">输出 / 推理</div><div class="v num">' + fmtTok(selStep.outputTokens) + (selStep.reasoningTokens ? " / " + fmtTok(selStep.reasoningTokens) : "") + '</div></div>' +
+              '<div class="mini-stat"><div class="k">代码行变化</div><div class="v num"><span class="pos">+' + selStep.linesAdded + '</span> / <span class="neg">-' + selStep.linesDeleted + '</span></div></div>' +
+            '</div>' +
+            (selStep.toolNames.length ? '<div style="font-size:11.5px;color:var(--ink-muted);">工具清单：<div class="chips">' + selStep.toolNames.map((t) => '<span class="chip mono">' + esc(t) + "</span>").join("") + "</div></div>" : "") +
+            (selStep.filesWritten.length ? '<div style="font-size:11.5px;color:var(--ink-muted);margin-top:6px;">写入文件：<div class="chips">' + selStep.filesWritten.map((f) => '<span class="chip mono">' + esc(f) + "</span>").join("") + "</div></div>" : "") +
+            (selStep.filesRead.length ? '<div style="font-size:11.5px;color:var(--ink-muted);margin-top:6px;">读取文件：<div class="chips">' + selStep.filesRead.map((f) => '<span class="chip mono">' + esc(f) + "</span>").join("") + "</div></div>" : "") +
+            (selStep.reasons.length ? '<div style="font-size:11.5px;color:var(--ink-muted);margin-top:6px;">守卫判定：<span class="mono">' + esc(selStep.reasons.join(", ")) + "</span></div>" : "") +
+            "</div>"
+          : "";
+
+        const topTools = Object.entries(d.toolCounts || {}).sort((a, b) => b[1] - a[1]).slice(0, 12);
+        const summaryFooter = '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">' +
+          '<div class="inspector"><div class="section-title">高频工具分布</div><div class="chips">' +
+            (topTools.length ? topTools.map(([k, v]) => '<span class="chip mono">' + esc(k) + " ×" + v + "</span>").join("") : '<span class="chip">无</span>') +
+          '</div></div>' +
+          '<div class="inspector"><div class="section-title">修改过的文件 (' + d.filesWritten.length + ')</div><div class="chips">' +
+            (d.filesWritten.length ? d.filesWritten.slice(0, 16).map((f) => '<span class="chip mono">' + esc(f) + "</span>").join("") : '<span class="chip">无</span>') +
+          '</div></div></div>';
+
+        panel.innerHTML =
+          '<div class="trace-console"><div class="trace-head"><div>' +
+            '<div class="trace-title">' + esc(displayTitle(s)) + '</div>' +
+            '<div class="trace-sub"><span class="mono">' + esc(s.sessionID) + '</span><button class="btn" id="copySidBtn" style="padding:1px 7px;font-size:11px;" type="button">复制 ID</button>' + (s.model ? '<span>Model: ' + esc(s.model) + '</span>' : "") + '</div>' +
+            '<div class="trace-badges"><span>项目: ' + esc(s.projectName) + '</span><span>Profile: ' + esc(s.profile) + '</span><span>' + s.turns + ' 轮 · ' + s.steps + ' 步 · ' + s.toolCalls + ' 工具</span><span>Cache ' + s.cacheHitRatePct + '%</span><span>耗时 ' + fmtDur(s.durationSec) + '</span><span>读 ' + s.filesReadCount + ' / 写 ' + s.filesWrittenCount + '</span><span>代码 +' + s.linesAdded + ' / -' + s.linesDeleted + '</span>' + (s.pruneSavedTokens > 0 ? '<span style="color:#34d399;">剪枝省 ' + fmtTok(s.pruneSavedTokens) + ' tok</span>' : "") + '</div>' +
+          '</div></div>' +
+          archivedNote +
+          '<div class="legend" style="margin-top:8px;"><span><i class="sw" style="background:#e8b243;"></i>上下文总 Token</span><span><i class="sw" style="background:#34d399;"></i>KV-Cache 命中 / 批处理步</span><span><i class="sw" style="background:#f26444;"></i>低效/失败步 / EA 命令时间点</span></div>' +
+          '<div class="chart-wrap">' + buildTraceSvg(d) + '</div></div>' +
+          '<div class="detail-body">' + inspectorHtml + impactsHtml + summaryFooter + '</div>';
+
+        const copyBtn = document.getElementById("copySidBtn");
+        if (copyBtn) {
+          copyBtn.addEventListener("click", () => {
+            navigator.clipboard?.writeText(s.sessionID);
+            copyBtn.textContent = "已复制";
+            setTimeout(() => { copyBtn.textContent = "复制 ID"; }, 1200);
+          });
+        }
+        const chartWrap = panel.querySelector(".chart-wrap");
+        if (chartWrap) chartWrap.scrollLeft = chartWrap.scrollWidth;
+        panel.querySelectorAll(".step-bar").forEach((bar) => {
+          bar.addEventListener("click", () => {
+            state.selectedStepIndex = Number(bar.getAttribute("data-step"));
+            renderDetail();
+          });
+        });
+      }
+      document.getElementById("projectSelect").addEventListener("change", (e) => { state.project = e.target.value; fetchOverview(); });
+      document.getElementById("profileSeg").querySelectorAll("button").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.getElementById("profileSeg").querySelectorAll("button").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          state.profile = btn.getAttribute("data-val") || "";
+          fetchOverview();
+        });
+      });
+      document.getElementById("rangeSeg").querySelectorAll("button").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.getElementById("rangeSeg").querySelectorAll("button").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          state.range = Number(btn.getAttribute("data-val")) || 0;
+          fetchOverview();
+        });
+      });
+      document.getElementById("breakdownTab").querySelectorAll("button").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.getElementById("breakdownTab").querySelectorAll("button").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          state.breakdownTab = btn.getAttribute("data-tab") || "projects";
+          renderBreakdown();
+        });
+      });
+      let searchTimer = null;
+      document.getElementById("searchInput").addEventListener("input", (e) => {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(() => { state.query = e.target.value; fetchOverview(); }, 180);
+      });
+      document.getElementById("themeBtn").addEventListener("click", () => {
+        const root = document.documentElement;
+        const next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+        root.setAttribute("data-theme", next);
+        document.getElementById("themeBtn").textContent = next === "dark" ? "浅色主题" : "暗色主题";
+      });
+      document.getElementById("exportBtn").addEventListener("click", () => { if (!STATIC) window.location.href = "/api/report"; });
+
+      if (STATIC) {
+        document.getElementById("liveDot").classList.add("offline");
+        document.getElementById("liveLabel").textContent = "Static Snapshot";
+        document.getElementById("exportBtn").style.display = "none";
+      } else if (typeof EventSource !== "undefined") {
+        const es = new EventSource("/api/stream");
+        es.onmessage = (ev) => { try { const msg = JSON.parse(ev.data); if (msg.type === "update") fetchOverview(); } catch {} };
+        es.onerror = () => { document.getElementById("liveDot").classList.add("offline"); document.getElementById("liveLabel").textContent = "Reconnecting…"; };
+        es.onopen = () => { document.getElementById("liveDot").classList.remove("offline"); document.getElementById("liveLabel").textContent = "Live SSE"; };
+      }
+      fetchOverview();
+    })();
+  </script>
+</body>
+</html>
