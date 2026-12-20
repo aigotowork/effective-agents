@@ -1,6 +1,6 @@
 import { WRITE_TOOLS } from "./EfficiencyPolicy.js";
 
-const CHECKPOINT_RE = /<conversation-checkpoint>/i;
+const CHECKPOINT_RE = /^\s*<conversation-checkpoint>[\s\S]*<\/conversation-checkpoint>\s*$/i;
 const EA_CONTROL_PREFIXES = [
   "请直接向用户确认：[ea]",
   "请直接向用户确认：[effective-agents]",
@@ -110,9 +110,16 @@ export function isControlMessage(msg) {
 export function isCheckpointMessage(msg) {
   if (!msg || typeof msg !== "object") return false;
   if (msg.type === "compaction") return true;
-  if (msg.role === "system") return true;
-  const text = extractMessageText(msg);
-  return CHECKPOINT_RE.test(text);
+  return (msg.role === "user" || msg.role === "system") && CHECKPOINT_RE.test(extractMessageText(msg));
+}
+
+// Instruction updates can arrive mid-conversation, including under the user role.
+// Preserve them without starting a turn or changing the compaction boundary.
+function isInstructionUpdate(msg) {
+  return msg.role === "system" || (msg.role === "user" && (
+    msg.metadata?.notice === "instructions" ||
+    /^\s*<system-update>[\s\S]*<\/system-update>\s*$/.test(extractMessageText(msg))
+  ));
 }
 
 /**
@@ -274,7 +281,7 @@ export function segmentHookMessages(messages) {
     const msg = messages[i];
     if (!msg || typeof msg !== "object") continue;
 
-    const isNewUserTurn = msg.role === "user" && !isToolResultUserMessage(msg);
+    const isNewUserTurn = msg.role === "user" && !isToolResultUserMessage(msg) && !isInstructionUpdate(msg);
     if (isNewUserTurn) {
       const isControl = isControlMessage(msg);
       if (!isControl) {
@@ -351,6 +358,7 @@ export function pruneHookMessages(messages, watermark, { language = "en" } = {})
       // Drop historical EA control chatter within the pruned region, but never drop the active final turn
       if (!isLatestTurn && highestSeenRealTurn <= watermark.pruneUpToTurn) {
         removedControlTurns += 1;
+        output.push(...turn.messages.filter(isInstructionUpdate));
         continue;
       }
       output.push(...turn.messages);
@@ -369,6 +377,7 @@ export function pruneHookMessages(messages, watermark, { language = "en" } = {})
     output.push(turn.userMessage);
 
     const summary = summarizeHookTurn(turn.messages);
+    output.push(...turn.messages.filter(isInstructionUpdate));
     removedToolCalls += summary.toolCallCount;
     for (const file of summary.modifiedFiles) allModified.add(file);
 

@@ -491,11 +491,12 @@ export class EfficiencyCoordinator {
       const checkpointReset =
         (typeof state.pruneState.checkpointCount === "number" &&
           seg.checkpointCount > state.pruneState.checkpointCount) ||
-        (state.pruneState.pruneUpToTurn > 0 && seg.realTurnCount < state.pruneState.pruneUpToTurn);
+        (seg.checkpointCount > 0 && seg.realTurnCount < state.pruneState.pruneUpToTurn);
       if (checkpointReset) {
+        this.telemetry.record({ kind: "prune.reset", sessionID: event.sessionID, reason: "compaction" });
         state.pruneState = null;
         state.lastPruneStats = null;
-      } else if (state.pruneState.pruneUpToTurn > 0) {
+      } else if (state.pruneState.pruneUpToTurn > 0 && seg.realTurnCount >= state.pruneState.pruneUpToTurn) {
         if (typeof state.pruneState.checkpointCount !== "number") {
           state.pruneState.checkpointCount = seg.checkpointCount;
         }
@@ -503,6 +504,17 @@ export class EfficiencyCoordinator {
           language: this.config.language,
         });
         event.messages.splice(0, event.messages.length, ...pruned.messages);
+        if (!state.lastPruneStats && state.pruneState.trackApplication) {
+          this.recordCommandTelemetry(event.sessionID, "prune-set", {
+            keepRecent: state.pruneState.keepRecent,
+            prunedTurns: pruned.stats.prunedTurns,
+            removedToolCalls: pruned.stats.removedToolCalls,
+            beforeTokens: pruned.stats.beforeTokens,
+            afterTokens: pruned.stats.afterTokens,
+            savedTokens: Math.max(0, pruned.stats.beforeTokens - pruned.stats.afterTokens),
+            savedPct: pruned.stats.savedPct,
+          });
+        }
         state.lastPruneStats = pruned.stats;
       }
     }
@@ -1354,7 +1366,7 @@ export class EfficiencyCoordinator {
       const stats = state?.lastPruneStats;
       const summary = !ps
         ? "[ea] 当前会话未开启上下文剪枝。"
-        : `[ea] 当前剪枝已开启：固定水位线 ≤ Turn ${ps.pruneUpToTurn}（保留最近 ${ps.keepRecent} 轮）${stats ? `，约 ${formatTokenCount(stats.beforeTokens)} → ${formatTokenCount(stats.afterTokens)} tokens（↓${stats.savedPct}%）` : ""}。撤销用 /ea-prune off。`;
+        : `[ea] 固定水位线 ≤ Turn ${ps.pruneUpToTurn}（保留最近 ${ps.keepRecent} 轮）。${stats ? `上次出站移除 ${stats.removedToolCalls} 次工具调用，消息体估算 ${formatTokenCount(stats.beforeTokens)} → ${formatTokenCount(stats.afterTokens)} tokens。` : "等待出站验证。"}撤销用 /ea-prune off。`;
       return {
         handled: true,
         dispatch: "synthetic",
@@ -1408,22 +1420,11 @@ export class EfficiencyCoordinator {
         updatedAt: Date.now(),
       };
       if (state) {
-        state.pruneState = watermark;
-        state.lastPruneStats = analysis;
+        state.pruneState = { ...watermark, trackApplication: true };
+        state.lastPruneStats = null;
         state.lastPruneReminderTokens = 0;
       }
-      const summary = `[ea] 已完成${modeLabel}：压缩 ${analysis.prunedTurns} 个历史回合，移除 ${analysis.removedToolCalls} 次工具调用，上下文约 ${formatTokenCount(analysis.beforeTokens)} → ${formatTokenCount(analysis.afterTokens)} tokens（↓${analysis.savedPct}%）。水位线已锁定（≤ Turn ${analysis.pruneUpToTurn}），撤销用 /ea-prune off。`;
-      if (state) {
-        this.recordCommandTelemetry(state.sessionID, "prune-set", {
-          keepRecent,
-          prunedTurns: analysis.prunedTurns,
-          removedToolCalls: analysis.removedToolCalls,
-          beforeTokens: analysis.beforeTokens,
-          afterTokens: analysis.afterTokens,
-          savedTokens: Math.max(0, analysis.beforeTokens - analysis.afterTokens),
-          savedPct: analysis.savedPct,
-        });
-      }
+      const summary = `[ea] 已设置${modeLabel}：预计压缩 ${analysis.prunedTurns} 个历史回合，移除 ${analysis.removedToolCalls} 次工具调用。水位线已锁定（≤ Turn ${analysis.pruneUpToTurn}）。下次请求后用 /ea-prune status 查看出站结果，撤销用 /ea-prune off。`;
       return {
         handled: true,
         dispatch: "synthetic",

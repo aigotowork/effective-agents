@@ -129,6 +129,27 @@ test("pruneHookMessages compresses turns <= watermark with 1-line footprint and 
   assert.equal(res.messages[9].content[0].text, "Turn 4 done.");
 });
 
+test("a date update must not restore previously pruned tool history when extending the watermark", () => {
+  const c = new EfficiencyCoordinator({ enableBaseline: false });
+  const sessionID = "midnight";
+  const history = Array.from({ length: 9 }, (_, i) => makeHookTurn(i + 1)).flat();
+  c.setSessionPruneState(sessionID, { pruneUpToTurn: 4 });
+  const before = { sessionID, messages: [...history] };
+  c.handleContextHook(before);
+  assert.equal(before.messages.filter(m => m.role === "tool").length, 5);
+  for (const role of ["system", "user"]) {
+    const notice = { role, metadata: { notice: "instructions", instructionSources: ["core/date"] }, content: "Today's date is now: Mon Dec 21 2026" };
+    const messages = [...history, notice, { role: "user", metadata: { source: "effective-agents" }, content: "[ea] receipt" }, ...makeHookTurn(10)];
+    c.setSessionPruneState(sessionID, { pruneUpToTurn: 8, keepRecent: 1 });
+    c.handleContextHook({ sessionID, messages });
+    assert.equal(messages.filter(m => m.role === "tool").length, 2);
+    assert.equal(segmentHookMessages(messages).realTurnCount, 10);
+    assert.ok(messages.includes(notice));
+    assert.deepEqual(messages.slice(-4), makeHookTurn(10));
+    assert.equal(c.sessions.get(sessionID).pruneState.pruneUpToTurn, 8);
+  }
+});
+
 test("fixed watermark keeps pruned prefix byte-identical as new turns arrive (KV-cache friendly)", () => {
   const base = [
     ...makeHookTurn(1, { editedFiles: ["src/a.js"] }),
@@ -247,7 +268,7 @@ test("native /ea prune, /ea prune all, /ea prune off, and ctx.storage persistenc
     assert.equal(prompts1.length, 0);
     assert.equal(synthetics1.length, 1);
     assert.equal(synthetics1[0].resume, false);
-    assert.match(synthetics1[0].text, /已完成常规剪枝（保留最近 1 轮）：压缩 3 个历史回合/);
+    assert.match(synthetics1[0].text, /已设置常规剪枝（保留最近 1 轮）：预计压缩 3 个历史回合/);
     assert.match(synthetics1[0].text, /水位线已锁定（≤ Turn 3）/);
     assert.equal(store.get("prune:ses_p1")?.pruneUpToTurn, 3);
 
@@ -268,7 +289,7 @@ test("native /ea prune, /ea prune all, /ea prune off, and ctx.storage persistenc
     // 3. Super `/ea-prune all` -> locks watermark <= Turn 4
     await pruneCmd.execute({ sessionID: "ses_p1", prompt: { text: "all" }, delivery: "steer" });
     assert.equal(prompts1.length, 0);
-    assert.match(synthetics1[1].text, /已完成超级剪枝（含最近 1 轮）：压缩 4 个历史回合/);
+    assert.match(synthetics1[1].text, /已设置超级剪枝（含最近 1 轮）：预计压缩 4 个历史回合/);
     assert.equal(store.get("prune:ses_p1")?.pruneUpToTurn, 4);
   } finally {
     await cleanup1();
