@@ -225,14 +225,14 @@
                   控制单阶段内如何发力：日常默认 <code>standard</code>（1~2 文件微调直达）；中小型 0→1 用 <code>sprint</code>（单 Agent 10 步冲刺）；多模块工程用 <code>sprint-team</code>（8 轮主从并发，契约先行 + 互斥目录 <code>subagent</code>）。
                 </p>
                 <div class="layer-specs">
-                  <span class="spec-pill">/ea standard</span>
-                  <span class="spec-pill">/ea sprint</span>
-                  <span class="spec-pill">/ea team</span>
+                  <span class="spec-pill">/ea-standard</span>
+                  <span class="spec-pill">/ea-sprint</span>
+                  <span class="spec-pill">/ea-team</span>
                 </div>
               </div>
               <div class="layer-boundary">
                 <strong>作用域与隔离</strong>
-                仅对当前会话生效；<code>sprint-team</code> 派发出的子 Agent 自动降级为 <code>standard</code>，防止递归拆任务。
+                仅对当前会话生效，以出站 <code>messages[tail]</code> 注入，不污染静态 System Prompt；<code>sprint-team</code> 派发出的子 Agent 自动降级为 <code>standard</code>。
               </div>
             </article>
 
@@ -246,10 +246,10 @@
                   状态持久化在 <code>.ea/flow.json</code>，由用户通过斜杠命令推进阶段。主会话按阶段挂载短指令，覆盖 3 层溯源决策、禁读源码视角盲评、P0/P1 归因回流与独立 <code>git worktree</code> 范式实验。
                 </p>
                 <div class="layer-specs">
-                  <span class="spec-pill">/ea flow &lt;目标&gt;</span>
-                  <span class="spec-pill">flow next</span>
-                  <span class="spec-pill">flow audit p0=0 p1=0</span>
-                  <span class="spec-pill">flow spike &lt;假设&gt;|&lt;指标&gt;</span>
+                  <span class="spec-pill">/ea-flow &lt;目标&gt;</span>
+                  <span class="spec-pill">/ea-next</span>
+                  <span class="spec-pill">/ea-audit 0 0</span>
+                  <span class="spec-pill">/ea-spike &lt;假设&gt;|&lt;指标&gt;</span>
                 </div>
               </div>
               <div class="layer-boundary">
@@ -265,17 +265,17 @@
               </div>
               <div class="layer-body">
                 <p>
-                  基于工具拓扑实时识别 5 类异常（串行探查、碎片化小改、死循环/交替失败、空转漂移、冲刺偏航），自动豁免 <code>&gt;=3</code> 并行工具、复合批处理、落盘脚本及健康 <code>edit → 通过测试</code> 闭环。
+                  基于工具拓扑实时识别 5 类异常（串行探查、碎片化小改、死循环/交替失败、空转漂移、冲刺偏航），自动豁免 <code>&gt;=3</code> 并行工具、复合批处理、落盘脚本及健康 <code>edit → 通过测试</code> 闭环；长会话支持 <code>/ea-prune</code> 视图级无损剪枝历史过程。
                 </p>
                 <div class="layer-specs">
+                  <span class="spec-pill">/ea-prune [all|off]</span>
                   <span class="spec-pill">event.messages[tail]</span>
-                  <span class="spec-pill">80–150 token</span>
                   <span class="spec-pill">cooldown + L1→L2</span>
                 </div>
               </div>
               <div class="layer-boundary">
                 <strong>缓存与历史安全</strong>
-                不修改静态 <code>event.system</code> 前缀，保持 KV Cache 友好；尾部 <code>&lt;system-reminder&gt;</code> 仅随出站请求发送，不写入持久化历史。
+                不修改静态 <code>event.system</code> 前缀，保持 KV Cache 友好；尾部指令与 <code>/ea-prune</code> 固定水位线均仅作用于出站请求，不改写持久化历史。
               </div>
             </article>
           </div>

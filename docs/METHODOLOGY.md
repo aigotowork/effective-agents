@@ -29,10 +29,10 @@
   - **根因止损、最终态与零注水**：面向对象与面向领域建模，同一问题修 2 次未收敛即停手审查根因并必要时向用户汇报架构路径；契约变更在同一次改动中同步所有实现、调用方、测试与文档，严禁遗留兼容层、过渡代码、死代码、过时文档或 TODO。
 - **三档正交执行节奏 Profile（同在 `event.system` 保持 KV Cache 友好，默认 `standard` 零负担）**：
   - `standard`：日常平衡态，小改动 1~2 步直达。
-  - `sprint`（`/ea sprint`）：单 Agent 10 步高密度冲刺（1~2 步全量上下文收集 → 3~4 步架构契约 → 5~8 步按层全量并行写入且禁重读/中途碎测 → 9~10 步落盘验证脚本统一收集全量结果并根因收口），配套运行时 `sprint-pacing` 动态步数追踪。
-  - `sprint-team`（`/ea team`）：8 轮主从并发冲刺（1~2 轮上下文 → 3~4 轮可编译契约 → 5~6 轮互斥目录并发派发 `subagent` → 7~8 轮集成与全量验证脚本收口），子会话自动降级为 `standard` 防递归拆任务。
-- **五阶段交付流与可选实验分支（Phase-Aware Flow + SPIKE，`/ea flow ...`）**：
-  - 状态持久化在项目目录 `.ea/flow.json`，由用户通过 `/ea flow ...` 推进阶段；按当前阶段在主会话 `event.system` 仅注入该阶段短指令（同阶段内静态前缀不变，对 KV Cache 友好；子会话不注入 Flow 指令，配合提示词约束减少盲评上下文污染，不做项目产物硬阻断）：
+  - `sprint`（`/ea-sprint`）：单 Agent 10 步高密度冲刺（1~2 步全量上下文收集 → 3~4 步架构契约 → 5~8 步按层全量并行写入且禁重读/中途碎测 → 9~10 步落盘验证脚本统一收集全量结果并根因收口），配套运行时 `sprint-pacing` 动态步数追踪。
+  - `sprint-team`（`/ea-team`）：8 轮主从并发冲刺（1~2 轮上下文 → 3~4 轮可编译契约 → 5~6 轮互斥目录并发派发 `subagent` → 7~8 轮集成与全量验证脚本收口），子会话自动降级为 `standard` 防递归拆任务。
+- **五阶段交付流与可选实验分支（Phase-Aware Flow + SPIKE，`/ea-flow ...`）**：
+  - 状态持久化在项目目录 `.ea/flow.json`，由用户通过 `/ea-flow ...` 推进阶段；按当前阶段在主会话 `event.system` 仅注入该阶段短指令（同阶段内静态前缀不变，对 KV Cache 友好；子会话不注入 Flow 指令，配合提示词约束减少盲评上下文污染，不做项目产物硬阻断）：
   - 主线：`DESIGN → BUILD → BLIND_AUDIT → TRIAGE → SHIP`。设计期记录决策、冻结契约，外部技能仅可安装到当前项目。主 Agent 在构建后安排独立盲评，报告写入 `.ea/rounds/r{n}/audit.md`。
   - 归因：`flow audit` 记录 P0/P1；在 `TRIAGE` 执行 `flow next` 时，两者清零进入 `SHIP`，否则回到下一轮 `DESIGN`。在 `SHIP` 完成清理和验证后，再执行一次 `flow next` 结束工作流。
   - 可选分支：`flow spike` 记录假设与胜出指标。Agent 负责在独立 `git worktree` 中实验，默认预算 6 步。实验后 `flow next` 返回下一轮 `DESIGN`，不会直接进入 `SHIP`。
@@ -43,7 +43,7 @@
   - 默认 `tokenMatchMode: "both"`：要求具备上一轮 `input` 基线（冷启动首步不误伤小任务），满足 `output < 2000` 且（`input_delta < 2000` 或为单工具纯只读串行探查 `serial_single_read`，防止读大文件漏检）。
   - **健康 `edit -> 通过测试` 闭环豁免**：紧接在写操作之后的单步无报错执行验证（`healthy_edit_verify`）视为中性步，既不误伤单文件修复，也不重置前序连击。
   - **并行、复合与脚本批量豁免**：单步并行发起 `>= 3` 个工具调用（`batchToolThreshold`），或无报错调用复合批处理工具（`browser_batch` / `execute` / `multiedit` / `apply_patch` / `subagent`），或无报错执行落盘批处理脚本/多步串联命令（`script_batch`），直接判定为高密度批量步并重置连续低效计数。
-  - **回合边界与会话级隔离**：普通用户新 prompt 自动清理上一轮遗留的 `pendingIntervention` 与连击计数；`/ea off|on|shadow|enforce` 仅作用于当前会话，不串台。
+  - **回合边界与会话级隔离**：普通用户新 prompt 自动清理上一轮遗留的 `pendingIntervention` 与连击计数；`/ea-mode off|on|shadow|enforce` 仅作用于当前会话，不串台。
   - **异步事件总线竞态保护**：当 `context` 钩子早于上一步 `session.step.ended` 到达时，若在途步已完成批处理则直接取消过时干预；否则标记该在途步为 `preIntervention`，避免误扣冷却步数或污染干预前后效果配对。
   - **正常收尾豁免**：无工具调用的 `finish === "stop"` 直接豁免并清零计数。
   - **冷却与严格升级**：触发后进入 `cooldownSteps: 2` 冷却；同级别干预必须遵守冷却，只有从 L1 严格升级至 L2 时才允许穿透冷却。

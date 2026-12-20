@@ -101,7 +101,7 @@
     standard: {
       toolsMetric: "1.5 → <em>6.25</em>",
       stepsMetric: "18 → <em>9 步</em>",
-      meta: "CMD: /ea standard<br/>SYSTEM: baseline.md (static)<br/>SUBAGENT: standard",
+      meta: "CMD: /ea-standard<br/>SYSTEM: baseline.md (static)<br/>SUBAGENT: standard",
       kvLabel: "Friendly (Static Prefix)",
       reminderTitle: "Ephemeral messages-tail · 未持久化",
       reminderBody: "仅在连续低效或报错循环时追加 80–150 token &lt;system-reminder&gt;，健康闭环自动豁免。",
@@ -135,7 +135,7 @@
     sprint: {
       toolsMetric: "Budget <em>10 步</em>",
       stepsMetric: "Pacing <em>ON</em>",
-      meta: "CMD: /ea sprint<br/>SYSTEM: baseline + sprint.md<br/>GUARD: sprint-pacing L1/L2",
+      meta: "CMD: /ea-sprint<br/>SYSTEM: baseline.md (static)<br/>TAIL: &lt;ea-profile name='sprint'&gt;<br/>GUARD: sprint-pacing L1/L2",
       kvLabel: "Friendly (Sprint Static)",
       reminderTitle: "sprint-pacing · 步数预算追踪",
       reminderBody: "过半（5/10 步）仍零写入触发 L1；触达 10/10 步未收口触发 L2 提醒收束。",
@@ -166,7 +166,7 @@
     team: {
       toolsMetric: "Lead <em>8 轮</em>",
       stepsMetric: "Child <em>auto-std</em>",
-      meta: "CMD: /ea team<br/>SYSTEM: baseline + sprint-team.md<br/>SUBAGENT: auto-downgraded",
+      meta: "CMD: /ea-team<br/>SYSTEM: baseline.md (static)<br/>TAIL: &lt;ea-profile name='sprint-team'&gt;<br/>SUBAGENT: auto-downgraded",
       kvLabel: "Friendly (Lead / Child Split)",
       reminderTitle: "防递归拆分保护 · Subagent 自动降级",
       reminderBody: "主会话锁契约并按互斥目录并发派发 subagent；子会话自动降级为 standard 专注施工。",
@@ -198,7 +198,7 @@
     flow: {
       toolsMetric: "5 阶段 <em>+ SPIKE</em>",
       stepsMetric: "<em>上下文隔离</em>",
-      meta: "CMD: /ea flow &lt;目标&gt;<br/>STATE: .ea/flow.json (persisted)<br/>SKILLS: project-local only",
+      meta: "CMD: /ea-flow &lt;目标&gt;<br/>STATE: .ea/flow.json (persisted)<br/>SKILLS: project-local only",
       kvLabel: "Friendly (Phase-Scoped)",
       reminderTitle: "红线约束 · 本地技能 & 盲评隔离",
       reminderBody: "外部技能仅限装当前项目本地（严禁全局）；Flow 指令不注入子会话以减少盲评上下文污染。",
@@ -220,9 +220,9 @@
           collapsed: false,
           items: [
             "clean subagent (no Flow prompt) → .ea/rounds/r1/audit.md",
-            "/ea next → TRIAGE",
-            "/ea audit 0 0",
-            "/ea next → SHIP",
+            "/ea-next → TRIAGE",
+            "/ea-audit 0 0",
+            "/ea-next → SHIP",
           ],
         },
       ],
@@ -447,27 +447,27 @@
         "冻结 .ea/spec.md、可编译契约与互斥写目录拆分，为 BUILD 并发施工铺路。",
       ],
       code: `# 启动交付流（持久化至 .ea/flow.json）
-/ea flow 构建发票对账工作台
+/ea-flow 构建发票对账工作台
 
 # 产物约定
 .ea/decisions.md   # 决策与取舍记录
 .ea/spec.md        # 验收标准与互斥模块表
 # 设计完成由用户显式推进：
-/ea next`,
+/ea-next`,
     },
     build: {
       title: "BUILD · 按互斥边界并发施工",
-      desc: "可与 /ea sprint 或 /ea team 叠加，按契约并行实现并统一验证。",
+      desc: "可与 /ea-sprint 或 /ea-team 叠加，按契约并行实现并统一验证。",
       rules: [
         "严格遵守 DESIGN 冻结的契约与互斥目录边界，不中途反复碎测。",
-        "多模块场景叠加 /ea team 并发派发 subagent（子会话自动降级为 standard）。",
+        "多模块场景叠加 /ea-team 并发派发 subagent（子会话自动降级为 standard）。",
         "复杂项目用落盘验证脚本统一收集类型、单测与集成结果，一次性根因修复。",
       ],
       code: `# 可选叠加并发冲刺 Profile
-/ea team
+/ea-team
 
 # 施工与全量验证完成后推进至盲评
-/ea next`,
+/ea-next`,
     },
     "blind-audit": {
       title: "BLIND_AUDIT · 禁源码视角独立盲评",
@@ -478,8 +478,8 @@
         "盲评结论写入 .ea/rounds/r{n}/audit.md，给出可复现步骤与 P0/P1/P2 计数。",
       ],
       code: `# 盲评完成后先进入 TRIAGE，再记录计数
-/ea next
-/ea audit 1 0 2`,
+/ea-next
+/ea-audit 1 0 2`,
     },
     triage: {
       title: "TRIAGE · 根因归类与三路收敛",
@@ -490,11 +490,11 @@
         "遇到结构性天花板 → 启动独立 git worktree 的 SPIKE 范式实验。",
       ],
       code: `# 记录盲评计数后由规则决定去向
-/ea audit 0 0
-/ea next   # → SHIP
+/ea-audit 0 0
+/ea-next   # → SHIP
 
 # 或遇到架构瓶颈时启动实验旁路
-/ea spike 用 SSE 替代轮询 | 延迟 < 100ms`,
+/ea-spike 用 SSE 替代轮询 | 延迟 < 100ms`,
     },
     spike: {
       title: "SPIKE · 独立 Worktree 范式实验旁路",
@@ -504,10 +504,10 @@
         "预设量化胜出指标与默认 6 步预算（配套 sprint-pacing 追踪）。",
         "结论写入 .ea/spikes/s{n}.md，结束后执行 flow next 回到下一轮 DESIGN。",
       ],
-      code: `/ea spike 替换为增量索引 | 查询 < 20ms
+      code: `/ea-spike 替换为增量索引 | 查询 < 20ms
 # 报告路径：.ea/spikes/s1.md
 # 预算：6 步（第 3 步无写入提醒，第 6 步提醒收口）
-/ea next`,
+/ea-next`,
     },
     ship: {
       title: "SHIP · 清理收口与最终交付",
@@ -518,7 +518,7 @@
         "执行最后一次 flow next 标记本轮工作流完成并关闭。",
       ],
       code: `# 完成清理与最终验证后结束工作流
-/ea next
+/ea-next
 # → [effective-agents] 交付工作流已完成（SHIP 收口）`,
     },
   };

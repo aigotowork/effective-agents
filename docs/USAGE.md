@@ -12,13 +12,13 @@ Effective Agents 采用**三层正交设计**，层与层之间零重叠、零�
 | 你的场景 | 用什么命令 | 说明 |
 | --- | --- | --- |
 | **日常开发 / Bug 修复 / 1~2 文件微调** | 无需操作（默认 `standard`） | 小改动 1~2 步直达；中大型任务自动批量读写、防死循环 |
-| **中小型 0→1 原型 / 单模块集中开发**（4~12 文件） | `/ea sprint` | 单 Agent 10 步高密度冲刺，自动追踪节奏预算 |
-| **中大型 0→1 / 多模块并发开发**（10+ 文件） | `/ea team` | 8 轮主从并发：先锁契约，再按互斥目录并发派 `subagent` |
-| **严肃产品交付 / 需独立盲评与迭代演进** | `/ea flow <目标>` | 启动软性交付流：设计 → 实现 → 禁源码盲评 → 归因收敛/范式实验 → 收口 |
-| **只观测不干预** | `/ea shadow` | 不注入任何提示词，仅写本地 JSONL 遥测 |
-| **切回默认 / 临时关闭** | `/ea standard` 或 `off` | 仅作用于当前会话，不影响其他并行会话 |
+| **中小型 0→1 原型 / 单模块集中开发**（4~12 文件） | `/ea-sprint` | 单 Agent 10 步高密度冲刺，自动追踪节奏预算 |
+| **中大型 0→1 / 多模块并发开发**（10+ 文件） | `/ea-team` | 8 轮主从并发：先锁契约，再按互斥目录并发派 `subagent` |
+| **严肃产品交付 / 需独立盲评与迭代演进** | `/ea-flow <目标>` | 启动软性交付流：设计 → 实现 → 禁源码盲评 → 归因收敛/范式实验 → 收口 |
+| **只观测不干预** | `/ea-mode shadow` | 不注入任何提示词，仅写本地 JSONL 遥测 |
+| **切回默认 / 临时关闭** | `/ea-standard` 或 `off` | 仅作用于当前会话，不影响其他并行会话 |
 
-> **最强组合**：做新产品时，先 `/ea flow <产品目标>` 在 `DESIGN` 锁死契约；推进到 `BUILD` 后输入 `/ea team` 并发施工；到 `BLIND_AUDIT` 由主 Agent 按提示派发不读源码的子 Agent 盲测；`TRIAGE` 记录 P0/P1 后，用 `flow next` 回流或进入 `SHIP`。可另用 `flow spike` 启动实验，实验结束后用 `flow next` 返回下一轮 `DESIGN`。
+> **最强组合**：做新产品时，先 `/ea-flow <产品目标>` 在 `DESIGN` 锁死契约；推进到 `BUILD` 后输入 `/ea-team` 并发施工；到 `BLIND_AUDIT` 由主 Agent 按提示派发不读源码的子 Agent 盲测；`TRIAGE` 记录 P0/P1 后，用 `flow next` 回流或进入 `SHIP`。可另用 `flow spike` 启动实验，实验结束后用 `flow next` 返回下一轮 `DESIGN`。
 
 ---
 
@@ -29,7 +29,7 @@ Effective Agents 采用**三层正交设计**，层与层之间零重叠、零�
    - 运行时反模式纠偏（`<system-reminder>`）追加在出站 `event.messages` 尾部，**不写入持久化会话历史**。
 2. **作用域清晰隔离**
    - **会话级控制**：`sprint` / `team` / `standard` / `shadow` / `off` 仅对当前会话生效，多会话并发互不串台。
-   - **项目级状态**：Flow 状态保存在项目目录 `.ea/flow.json`，产物统一放在 `.ea/`（`spec.md`、`decisions.md`、`backlog.md`、`rounds/r{n}/audit.md`、`spikes/s{n}.md`），重开会话自动续接；阶段切换由用户通过 `/ea next` 显式推进。
+   - **项目级状态**：Flow 状态保存在项目目录 `.ea/flow.json`，产物统一放在 `.ea/`（`spec.md`、`decisions.md`、`backlog.md`、`rounds/r{n}/audit.md`、`spikes/s{n}.md`），重开会话自动续接；阶段切换由用户通过 `/ea-next` 显式推进。
    - **外部技能隔离硬红线**：在 `DESIGN` 按需引入外部技能（如 `npx skills`）时，**仅允许安装到当前项目本地目录（如 `.opencode/skills/`），严禁全局安装**。
 3. **子 Agent 提示词隔离**
    - `sprint-team` 下派发出的子 Agent 自动降级为 `standard`，专注写完分配的模块，防止递归拆任务。
@@ -44,19 +44,19 @@ Effective Agents 采用**三层正交设计**，层与层之间零重叠、零�
 ### 对话内命令（常用就这几条）
 
 ```text
-/ea sprint                    单 Agent 10 步冲刺
-/ea team                      8 轮主从并发冲刺
-/ea standard                  切回默认日常模式
-/ea prune [all | N | off]     无损剪枝历史过程（默认留近1轮 / all全压 / off撤销）
+/ea-sprint                    单 Agent 10 步冲刺
+/ea-team                      8 轮主从并发冲刺
+/ea-standard                  切回默认日常模式
+/ea-prune [all | N | off]     无损剪枝历史过程（默认留近1轮 / all全压 / off撤销）
 
-/ea flow <目标>               启动软性交付流（Round 1 DESIGN）
-/ea next                 按收敛规则推进下一阶段（或回流）
-/ea audit <p0> <p1>      记录本轮盲评 P0/P1 计数
-/ea spike <假设>|<指标>   记录实验，Agent 另建 worktree，默认 6 步
-/ea flow stop                 关闭当前项目的工作流
+/ea-flow <目标>               启动软性交付流（Round 1 DESIGN）
+/ea-next                 按收敛规则推进下一阶段（或回流）
+/ea-audit <p0> <p1>      记录本轮盲评 P0/P1 计数
+/ea-spike <假设>|<指标>   记录实验，Agent 另建 worktree，默认 6 步
+/ea-flow stop                 关闭当前项目的工作流
 
 /ea                    查看当前状态与活跃 Flow
-/ea shadow | enforce | off    观测 / 拦截 / 关闭（仅当前会话）
+/ea-mode shadow | enforce | off    观测 / 拦截 / 关闭（仅当前会话）
 ```
 
 ### 终端 CLI

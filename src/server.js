@@ -132,47 +132,128 @@ export default {
       if (promptReg) registrations.push(promptReg);
 
       if (ctx.command && typeof ctx.command.transform === "function") {
-        const commandName = coordinator.config.commandPrefix.replace(/^\/+/, "") || "ea";
-        const cmdReg = await ctx.command.transform((editor) => {
-          editor.add({
-            name: commandName,
-            description:
-              "Effective Agents: status | prune | help | sprint | team | standard | flow | next | audit | spike | shadow | off",
-            execute: async ({ sessionID, prompt, delivery }) => {
-              const rawArgs = typeof prompt?.text === "string" ? prompt.text.trim() : "";
-              let sessionContext = null;
-              if (/^prune(?:\s|$)/i.test(rawArgs) && sessionID && ctx.session?.context) {
-                try {
-                  const ctxRes = await ctx.session.context({ sessionID });
-                  sessionContext = Array.isArray(ctxRes)
-                    ? ctxRes
-                    : Array.isArray(ctxRes?.data)
-                      ? ctxRes.data
-                      : null;
-                } catch {
-                  sessionContext = null;
-                }
+        const baseName = coordinator.config.commandPrefix.replace(/^\/+/, "") || "ea";
+        const runNativeCommand = async (fixedSubcommand, { sessionID, prompt, delivery }) => {
+          const userArgs = typeof prompt?.text === "string" ? prompt.text.trim() : "";
+          const rawArgs = fixedSubcommand
+            ? (userArgs ? `${fixedSubcommand} ${userArgs}` : fixedSubcommand)
+            : userArgs;
+          let sessionContext = null;
+          if (/^prune(?:\s|$)/i.test(rawArgs) && sessionID && ctx.session?.context) {
+            try {
+              const ctxRes = await ctx.session.context({ sessionID });
+              sessionContext = Array.isArray(ctxRes)
+                ? ctxRes
+                : Array.isArray(ctxRes?.data)
+                  ? ctxRes.data
+                  : null;
+            } catch {
+              sessionContext = null;
+            }
+          }
+          const res = coordinator.executeCommand(sessionID, rawArgs, { sessionContext });
+          if (sessionID && res.persistPrune && ctx?.storage) {
+            try {
+              if (res.persistPrune.op === "set" && typeof ctx.storage.set === "function") {
+                await ctx.storage.set(`prune:${sessionID}`, res.persistPrune.value);
+              } else if (res.persistPrune.op === "remove" && typeof ctx.storage.remove === "function") {
+                await ctx.storage.remove(`prune:${sessionID}`);
               }
-              const res = coordinator.executeCommand(sessionID, rawArgs, { sessionContext });
-              if (sessionID && res.persistPrune && ctx?.storage) {
-                try {
-                  if (res.persistPrune.op === "set" && typeof ctx.storage.set === "function") {
-                    await ctx.storage.set(`prune:${sessionID}`, res.persistPrune.value);
-                  } else if (res.persistPrune.op === "remove" && typeof ctx.storage.remove === "function") {
-                    await ctx.storage.remove(`prune:${sessionID}`);
-                  }
-                } catch {
-                  // Best-effort persistence
-                }
-              }
-              await ctx.session.prompt({
-                ...prompt,
-                sessionID,
-                text: res.promptText,
-                delivery,
-              });
-            },
+            } catch {
+              // Best-effort persistence
+            }
+          }
+          if (res.dispatch === "prompt") {
+            await ctx.session.prompt({
+              ...prompt,
+              sessionID,
+              text: res.promptText,
+              delivery,
+            });
+            return;
+          }
+          // Pure control / status commands: zero-model synthetic receipt (never triggers an LLM turn)
+          if (ctx.session && typeof ctx.session.synthetic === "function") {
+            const firstLine = res.summary.split(/\r?\n/)[0] || res.summary;
+            await ctx.session.synthetic({
+              sessionID,
+              text: res.summary,
+              description: firstLine.slice(0, 140),
+              resume: false,
+              delivery,
+              metadata: { source: PLUGIN_ID, action: res.action },
+            });
+            return;
+          }
+          await ctx.session.prompt({
+            ...prompt,
+            sessionID,
+            text: res.summary,
+            delivery,
           });
+        };
+
+        const commandDefs = [
+          {
+            name: baseName,
+            sub: "",
+            description: "查看 Effective Agents 状态与命令速查（支持 /ea help）",
+          },
+          {
+            name: `${baseName}-prune`,
+            sub: "prune",
+            description: "无损剪枝历史过程 [all | N | off | status]（默认保留最近1轮）",
+          },
+          {
+            name: `${baseName}-sprint`,
+            sub: "sprint",
+            description: "开启单 Agent 10 步冲刺模式 [可选任务，附任务立即执行]",
+          },
+          {
+            name: `${baseName}-team`,
+            sub: "team",
+            description: "开启 8 轮主从并发冲刺模式 [可选任务，附任务立即执行]",
+          },
+          {
+            name: `${baseName}-standard`,
+            sub: "standard",
+            description: "切回默认日常平衡模式",
+          },
+          {
+            name: `${baseName}-flow`,
+            sub: "flow",
+            description: "启动/查看/关闭项目交付流 [<目标> | status | stop]",
+          },
+          {
+            name: `${baseName}-next`,
+            sub: "next",
+            description: "推进 Flow 下一阶段 [--force]（TRIAGE 自动读盲评计数）",
+          },
+          {
+            name: `${baseName}-audit`,
+            sub: "audit",
+            description: "记录本轮盲评计数 <p0> <p1> [p2]",
+          },
+          {
+            name: `${baseName}-spike`,
+            sub: "spike",
+            description: "启动 6 步隔离范式实验 <假设> [| 指标]",
+          },
+          {
+            name: `${baseName}-mode`,
+            sub: "mode",
+            description: "切换运行时守卫模式 <enforce | shadow | off | on | reset>",
+          },
+        ];
+
+        const cmdReg = await ctx.command.transform((editor) => {
+          for (const def of commandDefs) {
+            editor.add({
+              name: def.name,
+              description: def.description,
+              execute: (invocation) => runNativeCommand(def.sub, invocation),
+            });
+          }
         });
         if (cmdReg) registrations.push(cmdReg);
       }

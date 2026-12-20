@@ -400,7 +400,10 @@ export class EfficiencyCoordinator {
     const sessionMode = this.getSessionMode(state);
     const isShadow = sessionMode === RUNTIME_MODES.SHADOW;
 
-    // Layer 1: static KV-cache-friendly baseline (+ optional profile) in system prompt
+    // Layer 1: ONLY static KV-cache-friendly baseline goes into `event.system`.
+    // Dynamic Profile (sprint / sprint-team) and Flow phase instructions are injected
+    // into `messages-tail` so switching modes never invalidates the static system KV-Cache
+    // or pollutes the default agent system prompt.
     if (!isShadow && this.config.enableBaseline && Array.isArray(event.system)) {
       const baseline = this.composer.getBaseline();
       const hasBaseline = event.system.some(
@@ -409,25 +412,22 @@ export class EfficiencyCoordinator {
       if (!hasBaseline) {
         event.system.push({ type: "text", text: baseline });
       }
-      const profilePrompt = this.composer.getProfilePrompt(this.getSessionProfile(state));
+    }
+
+    if (!isShadow && this.config.enableBaseline) {
+      const activeProfile = this.getSessionProfile(state);
+      const profilePrompt = this.composer.getProfilePrompt(activeProfile);
       if (profilePrompt) {
-        const hasProfile = event.system.some(
-          (part) => part && typeof part.text === "string" && part.text === profilePrompt,
-        );
-        if (!hasProfile) {
-          event.system.push({ type: "text", text: profilePrompt });
-        }
+        const wrappedProfile = `<ea-profile name="${activeProfile}">\n${profilePrompt}\n</ea-profile>`;
+        injectDirective(event, wrappedProfile, this.config.injectionTarget);
       }
       // Phase-aware soft workflow prompt (lead session only; subagents stay focused on assigned work)
       if (!state?.isSubagent) {
-        const flowPrompt = this.composer.getFlowPhasePrompt(this.flow.sync().getSnapshot());
+        const flowSnap = this.flow.sync().getSnapshot();
+        const flowPrompt = this.composer.getFlowPhasePrompt(flowSnap);
         if (flowPrompt) {
-          const hasFlow = event.system.some(
-            (part) => part && typeof part.text === "string" && part.text === flowPrompt,
-          );
-          if (!hasFlow) {
-            event.system.push({ type: "text", text: flowPrompt });
-          }
+          const wrappedFlow = `<ea-flow round="${flowSnap.round}" phase="${flowSnap.phase}">\n${flowPrompt}\n</ea-flow>`;
+          injectDirective(event, wrappedFlow, this.config.injectionTarget);
         }
       }
     }
@@ -457,8 +457,8 @@ export class EfficiencyCoordinator {
           state.lastPruneReminderTokens = state.previousTotalInputTokens;
           const hint =
             this.config.language === "en"
-              ? `<ea-prune-hint>Context is ~${formatTokenCount(state.previousTotalInputTokens)} tokens with ${unprunedOlderTurns} prunable historical turns. Mention briefly at the end of your reply that /ea prune (or /ea prune all) can trim old tool outputs.</ea-prune-hint>`
-              : `<ea-prune-hint>当前上下文约 ${formatTokenCount(state.previousTotalInputTokens)} tokens，有 ${unprunedOlderTurns} 个历史回合可无损剪枝。可在回复末尾简短提醒用户执行 /ea prune（或 /ea prune all）清理旧过程输出。</ea-prune-hint>`;
+              ? `<ea-prune-hint>Context is ~${formatTokenCount(state.previousTotalInputTokens)} tokens with ${unprunedOlderTurns} prunable historical turns. Mention briefly at the end of your reply that /ea-prune (or /ea-prune all) can trim old tool outputs.</ea-prune-hint>`
+              : `<ea-prune-hint>当前上下文约 ${formatTokenCount(state.previousTotalInputTokens)} tokens，有 ${unprunedOlderTurns} 个历史回合可无损剪枝。可在回复末尾简短提醒用户执行 /ea-prune（或 /ea-prune all）清理旧过程输出。</ea-prune-hint>`;
           injectDirective(event, hint, INJECTION_TARGETS.MESSAGES_TAIL);
           this.telemetry.record({
             kind: "prune.reminder",
@@ -501,27 +501,38 @@ export class EfficiencyCoordinator {
   }
 
   /**
-   * Parse and execute an `/ea` (or legacy `/effective-agents`) command.
-   * Used by both the native OpenCode V2 command registration (`ctx.command.transform`)
-   * and the fallback `prompt` hook.
+   * Parse and execute an `/ea` (or `/ea-*` / legacy `/effective-agents`) command.
+   * Pure control/query commands return `dispatch: "synthetic"` (zero model turn via
+   * `ctx.session.synthetic({ resume: false })`); task passthrough commands
+   * (`/ea-sprint <task>`, `/ea-team <task>`) return `dispatch: "prompt"` with the clean user task.
    * @param {string | null | undefined} sessionID
    * @param {string} rawArgs
    * @param {{ sessionContext?: any[] | null }} [options]
-   * @returns {{ handled: true, action: string, summary: string, promptText: string, persistPrune?: { op: "set" | "remove", value?: any } }}
+   * @returns {{
+   *   handled: true,
+   *   dispatch: "synthetic" | "prompt",
+   *   action: string,
+   *   summary: string,
+   *   promptText: string,
+   *   persistPrune?: { op: "set" | "remove", value?: any }
+   * }}
    */
   executeCommand(sessionID, rawArgs = "", options = {}) {
     const trimmed = typeof rawArgs === "string" ? rawArgs.trim() : "";
     const lower = trimmed.toLowerCase();
     const state = sessionID ? this.getOrCreateSession(sessionID) : null;
 
+    const syntheticResult = (action, summary, extra = {}) => ({
+      handled: true,
+      dispatch: "synthetic",
+      action,
+      summary,
+      promptText: summary,
+      ...extra,
+    });
+
     if (lower === "help" || lower === "-h" || lower === "--help" || lower === "?") {
-      const help = this.formatHelp();
-      return {
-        handled: true,
-        action: "help",
-        summary: help,
-        promptText: `请原样向用户展示以下速查（不要多余解释）：\n\n${help}`,
-      };
+      return syntheticResult("help", this.formatHelp());
     }
 
     if (lower === "off" || lower === "disable") {
@@ -531,8 +542,7 @@ export class EfficiencyCoordinator {
       } else {
         this.enabled = false;
       }
-      const summary = "[ea] 已关闭当前会话的效率守卫。";
-      return { handled: true, action: "off", summary, promptText: `请直接向用户确认：${summary}` };
+      return syntheticResult("off", "[ea] 已关闭当前会话的效率守卫。");
     }
 
     if (lower === "on" || lower === "enable") {
@@ -542,8 +552,7 @@ export class EfficiencyCoordinator {
         this.enabled = true;
       }
       const mode = this.getSessionMode(state);
-      const summary = `[ea] 已开启当前会话的效率守卫（mode=${mode}）。`;
-      return { handled: true, action: "on", summary, promptText: `请直接向用户确认：${summary}` };
+      return syntheticResult("on", `[ea] 已开启当前会话的效率守卫（mode=${mode}）。`);
     }
 
     if (lower === "shadow") {
@@ -554,8 +563,7 @@ export class EfficiencyCoordinator {
         this.enabled = true;
         this.mode = RUNTIME_MODES.SHADOW;
       }
-      const summary = "[ea] 当前会话已切换为 shadow 观测模式（仅记录遥测，不注入提示）。";
-      return { handled: true, action: "shadow", summary, promptText: `请直接向用户确认：${summary}` };
+      return syntheticResult("shadow", "[ea] 当前会话已切换为 shadow 观测模式（仅记录遥测，不注入提示）。");
     }
 
     if (lower === "enforce") {
@@ -566,8 +574,7 @@ export class EfficiencyCoordinator {
         this.enabled = true;
         this.mode = RUNTIME_MODES.ENFORCE;
       }
-      const summary = "[ea] 当前会话已切换为 enforce 拦截模式。";
-      return { handled: true, action: "enforce", summary, promptText: `请直接向用户确认：${summary}` };
+      return syntheticResult("enforce", "[ea] 当前会话已切换为 enforce 拦截模式。");
     }
 
     // Standard profile switch (aliases: standard | std | sprint off | team off)
@@ -584,11 +591,10 @@ export class EfficiencyCoordinator {
       } else {
         this.profile = PROFILES.STANDARD;
       }
-      const summary = "[ea] 当前会话已切回 standard 日常模式。";
-      return { handled: true, action: "profile-standard", summary, promptText: `请直接向用户确认：${summary}` };
+      return syntheticResult("profile-standard", "[ea] 当前会话已切回 standard 日常模式。");
     }
 
-    // Sprint profile: `/ea sprint` or `/ea sprint <task>` (switch + run immediately)
+    // Sprint profile: `/ea-sprint` or `/ea-sprint <task>` (switch + optional immediate clean task run)
     if (lower === "sprint" || lower === "sprint on" || lower === "profile sprint" || lower.startsWith("sprint ")) {
       if (state) {
         state.profileOverride = PROFILES.SPRINT;
@@ -599,16 +605,20 @@ export class EfficiencyCoordinator {
       const task = lower === "sprint" || lower === "sprint on" || lower === "profile sprint"
         ? ""
         : trimmed.slice(6).trim();
-      const summary = `[ea] 当前会话已开启 sprint 单 Agent 冲刺模式（预算 ${this.config.sprintBudgetSteps} 步）。`;
-      return {
-        handled: true,
-        action: "sprint-on",
-        summary,
-        promptText: task ? `${summary}\n\n请按 sprint 模式直接执行以下任务：\n${task}` : `请直接向用户确认：${summary}`,
-      };
+      const summary = `[ea] 当前会话已开启 sprint 单 Agent 冲刺模式（预算 ${this.config.sprintBudgetSteps} 步，随出站尾指令生效）。`;
+      if (task) {
+        return {
+          handled: true,
+          dispatch: "prompt",
+          action: "sprint-on",
+          summary,
+          promptText: task,
+        };
+      }
+      return syntheticResult("sprint-on", summary);
     }
 
-    // Team profile: `/ea team` or `/ea team <task>` (switch + run immediately)
+    // Team profile: `/ea-team` or `/ea-team <task>` (switch + optional immediate clean task run)
     const teamMatch = trimmed.match(/^(?:profile\s+)?(?:sprint-team|team)(?:\s+(.*))?$/i);
     if (teamMatch) {
       if (state) {
@@ -619,21 +629,34 @@ export class EfficiencyCoordinator {
       }
       const rest = (teamMatch[1] || "").trim();
       const task = rest.toLowerCase() === "on" ? "" : rest;
-      const summary = `[ea] 当前会话已开启 sprint-team 团队并发冲刺模式（预算 ${this.config.sprintTeamBudgetSteps} 轮主控，契约先行 + 互斥 subagent 并发施工）。`;
-      return {
-        handled: true,
-        action: "sprint-team-on",
-        summary,
-        promptText: task ? `${summary}\n\n请按 sprint-team 模式直接执行以下任务：\n${task}` : `请直接向用户确认：${summary}`,
-      };
+      const summary = `[ea] 当前会话已开启 sprint-team 团队并发冲刺模式（预算 ${this.config.sprintTeamBudgetSteps} 轮主控，随出站尾指令生效）。`;
+      if (task) {
+        return {
+          handled: true,
+          dispatch: "prompt",
+          action: "sprint-team-on",
+          summary,
+          promptText: task,
+        };
+      }
+      return syntheticResult("sprint-team-on", summary);
     }
 
-    // Context pruning: `/ea prune [all | <N> | off | status]`
+    // Context pruning: `/ea-prune [all | <N> | off | status]`
     if (lower === "prune" || lower.startsWith("prune ")) {
       return this.#handlePruneCommand(trimmed.slice(5).trim(), state, options.sessionContext || null);
     }
 
-    // Flow shortcuts: `/ea next`, `/ea audit ...`, `/ea spike ...`, and `/ea flow ...`
+    // Mode control alias: `/ea-mode [enforce | shadow | off | on | reset]`
+    if (lower === "mode" || lower.startsWith("mode ")) {
+      const modeArg = trimmed.slice(4).trim();
+      if (!modeArg) {
+        return syntheticResult("status", this.formatStatus(sessionID));
+      }
+      return this.executeCommand(sessionID, modeArg, options);
+    }
+
+    // Flow shortcuts: `/ea-next`, `/ea-audit ...`, `/ea-spike ...`, and `/ea-flow ...`
     if (lower === "next" || lower.startsWith("next ")) {
       return this.#handleFlowCommand(trimmed, state);
     }
@@ -649,17 +672,10 @@ export class EfficiencyCoordinator {
 
     if (lower === "reset") {
       state?.resetStreak();
-      const summary = "[ea] 已重置当前会话的低效计数与冷却状态。";
-      return { handled: true, action: "reset", summary, promptText: `请直接向用户确认：${summary}` };
+      return syntheticResult("reset", "[ea] 已重置当前会话的低效计数与冷却状态。");
     }
 
-    const status = this.formatStatus(sessionID);
-    return {
-      handled: true,
-      action: "status",
-      summary: status,
-      promptText: `请原样向用户展示以下插件状态（不要多余解释）：\n\n${status}`,
-    };
+    return syntheticResult("status", this.formatStatus(sessionID));
   }
 
   /**
@@ -674,6 +690,15 @@ export class EfficiencyCoordinator {
     if (typeof text !== "string") return { handled: false };
 
     const trimmed = text.trim();
+    // Support `/ea-<subcommand> [args]` inline fallback as well as `/ea [args]` and `/effective-agents [args]`
+    const dashMatch = trimmed.match(/^\/ea-([a-z-]+)(?:\s+(.*))?$/i);
+    if (dashMatch) {
+      const rawArgs = `${dashMatch[1]} ${(dashMatch[2] || "").trim()}`.trim();
+      const res = this.executeCommand(event.sessionID, rawArgs);
+      event.prompt.text = res.promptText;
+      return { handled: true, dispatch: res.dispatch, action: res.action, summary: res.summary };
+    }
+
     const prefixes = [this.config.commandPrefix, "/ea", "/effective-agents"].filter(
       (v, idx, arr) => typeof v === "string" && v.startsWith("/") && arr.indexOf(v) === idx,
     );
@@ -688,7 +713,7 @@ export class EfficiencyCoordinator {
     const rawArgs = trimmed.slice(matchedPrefix.length).trim();
     const res = this.executeCommand(event.sessionID, rawArgs);
     event.prompt.text = res.promptText;
-    return { handled: true, action: res.action, summary: res.summary };
+    return { handled: true, dispatch: res.dispatch, action: res.action, summary: res.summary };
   }
 
   #handleFlowCommand(rawArgs, state = null) {
@@ -698,9 +723,10 @@ export class EfficiencyCoordinator {
       const status = this.flow.formatStatus();
       return {
         handled: true,
+        dispatch: "synthetic",
         action: "flow-status",
         summary: status,
-        promptText: `请原样向用户展示以下工作流状态（不要多余解释）：\n\n${status}`,
+        promptText: status,
       };
     }
 
@@ -715,7 +741,7 @@ export class EfficiencyCoordinator {
       let p0 = p0Match ? Number(p0Match[1]) : null;
       let p1 = p1Match ? Number(p1Match[1]) : null;
       let p2 = p2Match ? Number(p2Match[1]) : 0;
-      // Also accept positional shorthand: `/ea audit 0 1 [2]`
+      // Also accept positional shorthand: `/ea-audit 0 1 [2]`
       if (p0 === null || p1 === null) {
         const nums = rest.match(/^(\d+)\s+(\d+)(?:\s+(\d+))?$/);
         if (nums) {
@@ -733,25 +759,27 @@ export class EfficiencyCoordinator {
         }
       }
       if (p0 === null || p1 === null) {
-        const summary = "[ea] 用法：/ea audit <p0> <p1> [p2]（或 p0=0 p1=0），也支持从盲评报告自动读取。";
+        const summary = "[ea] 用法：/ea-audit <p0> <p1> [p2]（或 p0=0 p1=0），也支持从盲评报告自动读取。";
         return {
           handled: true,
+          dispatch: "synthetic",
           action: "flow-audit-invalid",
           summary,
-          promptText: `请直接向用户确认：${summary}`,
+          promptText: summary,
         };
       }
       const snap = this.flow.recordAudit({ p0, p1, p2 });
       const verdict =
         snap.audit.p0 === 0 && snap.audit.p1 === 0
-          ? "已满足收敛条件（P0=0, P1=0），执行 /ea next 将进入 SHIP。"
-          : "存在阻断项，执行 /ea next 将开启下一轮回流 DESIGN。";
+          ? "已满足收敛条件（P0=0, P1=0），执行 /ea-next 将进入 SHIP。"
+          : "存在阻断项，执行 /ea-next 将开启下一轮回流 DESIGN。";
       const summary = `[ea] 已记录 Round ${snap.round} 盲评计数（P0=${snap.audit.p0}, P1=${snap.audit.p1}, P2=${snap.audit.p2}）。${verdict}`;
       return {
         handled: true,
+        dispatch: "synthetic",
         action: "flow-audit",
         summary,
-        promptText: `请直接向用户确认：${summary}`,
+        promptText: summary,
       };
     }
 
@@ -761,13 +789,14 @@ export class EfficiencyCoordinator {
       if (!res.ok) {
         const summary =
           res.reason === "audit_counts_required"
-            ? "[ea] TRIAGE 推进前需盲评计数：请执行 /ea audit 0 0（或在盲评报告写入 Audit Summary: P0=0, P1=0），或 /ea next --force 强制进入 SHIP。"
-            : "[ea] 当前没有激活的工作流，请先执行 /ea flow <目标>。";
+            ? "[ea] TRIAGE 推进前需盲评计数：请执行 /ea-audit 0 0（或在盲评报告写入 Audit Summary: P0=0, P1=0），或 /ea-next --force 强制进入 SHIP。"
+            : "[ea] 当前没有激活的工作流，请先执行 /ea-flow <目标>。";
         return {
           handled: true,
+          dispatch: "synthetic",
           action: "flow-next-blocked",
           summary,
-          promptText: `请直接向用户确认：${summary}`,
+          promptText: summary,
         };
       }
       const autoNote = res.autoParsed ? "（已自动读取盲评报告计数）" : "";
@@ -776,9 +805,10 @@ export class EfficiencyCoordinator {
         : `[ea] 工作流已推进至 Round ${res.snapshot.round} · ${res.snapshot.phase.toUpperCase()}${autoNote}。`;
       return {
         handled: true,
+        dispatch: "synthetic",
         action: "flow-next",
         summary,
-        promptText: `请直接向用户确认：${summary}`,
+        promptText: summary,
       };
     }
 
@@ -795,9 +825,10 @@ export class EfficiencyCoordinator {
       const summary = `[ea] 已启动隔离范式实验 SPIKE s${snap.spike.id}（预算 ${snap.spike.budgetSteps} 步，报告：${snap.spike.reportPath}${hypothesis ? `，假设：${hypothesis}` : ""}）。`;
       return {
         handled: true,
+        dispatch: "synthetic",
         action: "flow-spike",
         summary,
-        promptText: `请直接向用户确认：${summary}`,
+        promptText: summary,
       };
     }
 
@@ -806,21 +837,23 @@ export class EfficiencyCoordinator {
       const summary = "[ea] 已暂停/关闭当前项目的交付工作流。";
       return {
         handled: true,
+        dispatch: "synthetic",
         action: "flow-stop",
         summary,
-        promptText: `请直接向用户确认：${summary}`,
+        promptText: summary,
       };
     }
 
-    // Default: `/ea flow <目标>` (also accepts `flow start <目标>`) starts Round 1 DESIGN
+    // Default: `/ea-flow <目标>` (also accepts `flow start <目标>`) starts Round 1 DESIGN
     const goal = sub === "start" ? rest : trimmed;
     const snap = this.flow.start(goal);
     const summary = `[ea] 已启动交付工作流：Round ${snap.round} · DESIGN${snap.goal ? `（目标：${snap.goal}）` : ""}。状态文件：.ea/flow.json`;
     return {
       handled: true,
+      dispatch: "synthetic",
       action: "flow-start",
       summary,
-      promptText: `请直接向用户确认：${summary}`,
+      promptText: summary,
     };
   }
 
@@ -838,9 +871,10 @@ export class EfficiencyCoordinator {
         : "[ea] 已撤销上下文剪枝，下一次请求将恢复全量原始上下文。";
       return {
         handled: true,
+        dispatch: "synthetic",
         action: "prune-off",
         summary,
-        promptText: `请直接向用户确认：${summary}`,
+        promptText: summary,
         persistPrune: { op: "remove" },
       };
     }
@@ -854,12 +888,13 @@ export class EfficiencyCoordinator {
           : "[ea] 当前会话未开启上下文剪枝。"
         : isEn
           ? `[ea] Context pruning active: watermark <= Turn ${ps.pruneUpToTurn} (keep=${ps.keepRecent})${stats ? `, last saved ${formatTokenCount(stats.beforeTokens)} -> ${formatTokenCount(stats.afterTokens)} tokens (-${stats.savedPct}%)` : ""}.`
-          : `[ea] 当前剪枝已开启：固定水位线 ≤ Turn ${ps.pruneUpToTurn}（保留最近 ${ps.keepRecent} 轮）${stats ? `，约 ${formatTokenCount(stats.beforeTokens)} → ${formatTokenCount(stats.afterTokens)} tokens（↓${stats.savedPct}%）` : ""}。撤销用 /ea prune off。`;
+          : `[ea] 当前剪枝已开启：固定水位线 ≤ Turn ${ps.pruneUpToTurn}（保留最近 ${ps.keepRecent} 轮）${stats ? `，约 ${formatTokenCount(stats.beforeTokens)} → ${formatTokenCount(stats.afterTokens)} tokens（↓${stats.savedPct}%）` : ""}。撤销用 /ea-prune off。`;
       return {
         handled: true,
+        dispatch: "synthetic",
         action: "prune-status",
         summary,
-        promptText: `请直接向用户确认：${summary}`,
+        promptText: summary,
       };
     }
 
@@ -877,13 +912,14 @@ export class EfficiencyCoordinator {
         : `自定义剪枝（保留最近 ${keepRecent} 轮）`;
     } else {
       const summary = isEn
-        ? "[ea] Usage: /ea prune [all | <keep-turns> | off | status]"
-        : "[ea] 用法：/ea prune [all | <保留轮数> | off | status]";
+        ? "[ea] Usage: /ea-prune [all | <keep-turns> | off | status]"
+        : "[ea] 用法：/ea-prune [all | <保留轮数> | off | status]";
       return {
         handled: true,
+        dispatch: "synthetic",
         action: "prune-invalid",
         summary,
-        promptText: `请直接向用户确认：${summary}`,
+        promptText: summary,
       };
     }
 
@@ -894,13 +930,14 @@ export class EfficiencyCoordinator {
       });
       if (analysis.pruneUpToTurn <= 0) {
         const summary = isEn
-          ? `[ea] Only ${analysis.totalRealTurns} user ${analysis.totalRealTurns === 1 ? "turn" : "turns"} so far (keep=${keepRecent}); nothing to prune yet. Use /ea prune all to compress the latest turn too.`
-          : `[ea] 当前仅有 ${analysis.totalRealTurns} 个有效回合（保留最近 ${keepRecent} 轮），暂无可剪枝的历史过程。如需连最近 1 轮也压缩，可执行 /ea prune all。`;
+          ? `[ea] Only ${analysis.totalRealTurns} user ${analysis.totalRealTurns === 1 ? "turn" : "turns"} so far (keep=${keepRecent}); nothing to prune yet. Use /ea-prune all to compress the latest turn too.`
+          : `[ea] 当前仅有 ${analysis.totalRealTurns} 个有效回合（保留最近 ${keepRecent} 轮），暂无可剪枝的历史过程。如需连最近 1 轮也压缩，可执行 /ea-prune all。`;
         return {
           handled: true,
+          dispatch: "synthetic",
           action: "prune-noop",
           summary,
-          promptText: `请直接向用户确认：${summary}`,
+          promptText: summary,
         };
       }
 
@@ -916,13 +953,14 @@ export class EfficiencyCoordinator {
         state.lastPruneReminderTokens = 0;
       }
       const summary = isEn
-        ? `[ea] Applied ${modeLabel}: compressed ${analysis.prunedTurns} turns, removed ${analysis.removedToolCalls} tool calls, ~${formatTokenCount(analysis.beforeTokens)} -> ${formatTokenCount(analysis.afterTokens)} tokens (-${analysis.savedPct}%). Watermark locked (<= Turn ${analysis.pruneUpToTurn}); undo with /ea prune off.`
-        : `[ea] 已完成${modeLabel}：压缩 ${analysis.prunedTurns} 个历史回合，移除 ${analysis.removedToolCalls} 次工具调用，上下文约 ${formatTokenCount(analysis.beforeTokens)} → ${formatTokenCount(analysis.afterTokens)} tokens（↓${analysis.savedPct}%）。水位线已锁定（≤ Turn ${analysis.pruneUpToTurn}），撤销用 /ea prune off。`;
+        ? `[ea] Applied ${modeLabel}: compressed ${analysis.prunedTurns} turns, removed ${analysis.removedToolCalls} tool calls, ~${formatTokenCount(analysis.beforeTokens)} -> ${formatTokenCount(analysis.afterTokens)} tokens (-${analysis.savedPct}%). Watermark locked (<= Turn ${analysis.pruneUpToTurn}); undo with /ea-prune off.`
+        : `[ea] 已完成${modeLabel}：压缩 ${analysis.prunedTurns} 个历史回合，移除 ${analysis.removedToolCalls} 次工具调用，上下文约 ${formatTokenCount(analysis.beforeTokens)} → ${formatTokenCount(analysis.afterTokens)} tokens（↓${analysis.savedPct}%）。水位线已锁定（≤ Turn ${analysis.pruneUpToTurn}），撤销用 /ea-prune off。`;
       return {
         handled: true,
+        dispatch: "synthetic",
         action: "prune-set",
         summary,
-        promptText: `请直接向用户确认：${summary}`,
+        promptText: summary,
         persistPrune: { op: "set", value: watermark },
       };
     }
@@ -939,33 +977,32 @@ export class EfficiencyCoordinator {
       state.lastPruneReminderTokens = 0;
     }
     const summary = isEn
-      ? `[ea] Scheduled ${modeLabel}; watermark will lock on the next model call. Undo with /ea prune off.`
-      : `[ea] 已开启${modeLabel}，将在下一次请求时锁定固定水位线。撤销用 /ea prune off。`;
+      ? `[ea] Scheduled ${modeLabel}; watermark will lock on the next model call. Undo with /ea-prune off.`
+      : `[ea] 已开启${modeLabel}，将在下一次请求时锁定固定水位线。撤销用 /ea-prune off。`;
     return {
       handled: true,
+      dispatch: "synthetic",
       action: "prune-set",
       summary,
-      promptText: `请直接向用户确认：${summary}`,
+      promptText: summary,
       persistPrune: { op: "set", value: pendingWatermark },
     };
   }
 
   formatHelp() {
     return [
-      "Effective Agents (/ea) 命令速查",
-      "──────────────────────────────",
-      "/ea                         查看当前模式、会话计数与活跃 Flow",
-      "/ea prune [all | N | off]   无损剪枝历史过程（默认留近1轮 / all全压 / off撤销）",
-      "/ea sprint [任务]           单 Agent 10 步冲刺（附任务则立即执行）",
-      "/ea team [任务]             8 轮主从并发冲刺（附任务则立即执行）",
-      "/ea standard                切回默认日常模式",
-      "/ea flow <目标>             启动项目交付流（Round 1 DESIGN）",
-      "/ea next [--force]          推进 Flow 下一阶段（TRIAGE 自动读盲评计数）",
-      "/ea audit <p0> <p1> [p2]    手动记录盲评计数（如 /ea audit 0 1）",
-      "/ea spike <假设> [| 指标]   启动 6 步隔离实验（worktree）",
-      "/ea flow stop               关闭当前项目交付流",
-      "/ea shadow | enforce | off  仅观测 / 全量守卫 / 当前会话关闭",
-      "/ea reset                   重置低效计数与冷却",
+      "Effective Agents (/ea-*) 命令速查",
+      "────────────────────────────────",
+      "/ea                           查看当前状态与活跃 Flow（也兼容 /ea <子命令>）",
+      "/ea-prune [all | N | off]     无损剪枝历史过程（默认留近1轮 / all全压 / off撤销）",
+      "/ea-sprint [任务]             单 Agent 10 步冲刺（附任务则立即执行）",
+      "/ea-team [任务]               8 轮主从并发冲刺（附任务则立即执行）",
+      "/ea-standard                  切回默认日常模式",
+      "/ea-flow <目标 | stop>        启动或关闭项目交付流（Round 1 DESIGN）",
+      "/ea-next [--force]            推进 Flow 下一阶段（TRIAGE 自动读盲评计数）",
+      "/ea-audit <p0> <p1> [p2]      手动记录盲评计数（如 /ea-audit 0 1）",
+      "/ea-spike <假设> [| 指标]     启动 6 步隔离实验（worktree）",
+      "/ea-mode <enforce|shadow|off> 切换守卫模式（全量 / 仅观测 / 关闭 / reset）",
     ].join("\n");
   }
 

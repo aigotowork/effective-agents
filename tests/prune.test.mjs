@@ -202,7 +202,7 @@ test("native /ea prune, /ea prune all, /ea prune off, and ctx.storage persistenc
     ...makeSessionContextTurn(4, { editedFiles: ["src/d.js"] }),
   ];
 
-  const makeFakeCtx = (hooks, registeredCommands, submittedPrompts) => ({
+  const makeFakeCtx = (hooks, registeredCommands, submittedPrompts, syntheticCalls = []) => ({
     location: { directory: "/tmp/ea-prune-test", workspaceID: "ws-prune" },
     options: { telemetryLogPath: null },
     storage: {
@@ -223,6 +223,7 @@ test("native /ea prune, /ea prune all, /ea prune off, and ctx.storage persistenc
         return { dispose() {} };
       },
       prompt: async (input) => { submittedPrompts.push(input); },
+      synthetic: async (input) => { syntheticCalls.push(input); },
     },
     command: {
       transform: async (cb) => {
@@ -235,12 +236,19 @@ test("native /ea prune, /ea prune all, /ea prune off, and ctx.storage persistenc
   const hooks1 = {};
   const cmds1 = [];
   const prompts1 = [];
-  const cleanup1 = await plugin.setup(makeFakeCtx(hooks1, cmds1, prompts1));
+  const synthetics1 = [];
+  const cleanup1 = await plugin.setup(makeFakeCtx(hooks1, cmds1, prompts1, synthetics1));
   try {
-    // 1. Normal `/ea prune` -> locks watermark <= Turn 3, persists to ctx.storage, reports stats
-    await cmds1[0].execute({ sessionID: "ses_p1", prompt: { text: "prune" }, delivery: "steer" });
-    assert.match(prompts1[0].text, /已完成常规剪枝（保留最近 1 轮）：压缩 3 个历史回合/);
-    assert.match(prompts1[0].text, /水位线已锁定（≤ Turn 3）/);
+    const pruneCmd = cmds1.find((c) => c.name === "ea-prune");
+    assert.ok(pruneCmd);
+
+    // 1. Normal `/ea-prune` -> locks watermark <= Turn 3, persists to ctx.storage, zero-model synthetic receipt
+    await pruneCmd.execute({ sessionID: "ses_p1", prompt: { text: "" }, delivery: "steer" });
+    assert.equal(prompts1.length, 0);
+    assert.equal(synthetics1.length, 1);
+    assert.equal(synthetics1[0].resume, false);
+    assert.match(synthetics1[0].text, /已完成常规剪枝（保留最近 1 轮）：压缩 3 个历史回合/);
+    assert.match(synthetics1[0].text, /水位线已锁定（≤ Turn 3）/);
     assert.equal(store.get("prune:ses_p1")?.pruneUpToTurn, 3);
 
     // 2. Context hook prunes messages in-place
@@ -257,9 +265,10 @@ test("native /ea prune, /ea prune all, /ea prune off, and ctx.storage persistenc
     hooks1.context(ctxEvent);
     assert.equal(ctxEvent.messages.length, 3 * 2 + 4);
 
-    // 3. Super `/ea prune all` -> locks watermark <= Turn 4
-    await cmds1[0].execute({ sessionID: "ses_p1", prompt: { text: "prune all" }, delivery: "steer" });
-    assert.match(prompts1[1].text, /已完成超级剪枝（含最近 1 轮）：压缩 4 个历史回合/);
+    // 3. Super `/ea-prune all` -> locks watermark <= Turn 4
+    await pruneCmd.execute({ sessionID: "ses_p1", prompt: { text: "all" }, delivery: "steer" });
+    assert.equal(prompts1.length, 0);
+    assert.match(synthetics1[1].text, /已完成超级剪枝（含最近 1 轮）：压缩 4 个历史回合/);
     assert.equal(store.get("prune:ses_p1")?.pruneUpToTurn, 4);
   } finally {
     await cleanup1();
@@ -269,8 +278,10 @@ test("native /ea prune, /ea prune all, /ea prune off, and ctx.storage persistenc
   const hooks2 = {};
   const cmds2 = [];
   const prompts2 = [];
-  const cleanup2 = await plugin.setup(makeFakeCtx(hooks2, cmds2, prompts2));
+  const synthetics2 = [];
+  const cleanup2 = await plugin.setup(makeFakeCtx(hooks2, cmds2, prompts2, synthetics2));
   try {
+    const pruneCmd2 = cmds2.find((c) => c.name === "ea-prune");
     const ctxAfterReload = {
       sessionID: "ses_p1",
       system: [],
@@ -284,8 +295,10 @@ test("native /ea prune, /ea prune all, /ea prune off, and ctx.storage persistenc
     hooks2.context(ctxAfterReload);
     assert.equal(ctxAfterReload.messages.length, 4 * 2);
 
-    // 5. Undo `/ea prune off` -> removes from storage and restores full original messages
-    await cmds2[0].execute({ sessionID: "ses_p1", prompt: { text: "prune off" }, delivery: "steer" });
+    // 5. Undo `/ea-prune off` -> removes from storage and restores full original messages
+    await pruneCmd2.execute({ sessionID: "ses_p1", prompt: { text: "off" }, delivery: "steer" });
+    assert.equal(prompts2.length, 0);
+    assert.equal(synthetics2[0].resume, false);
     assert.equal(store.has("prune:ses_p1"), false);
     const ctxRestored = {
       sessionID: "ses_p1",
@@ -318,7 +331,7 @@ test("emits a single gentle prune reminder when context >= 80k tokens and >= 3 p
   const first = coordinator.handleContextHook({ sessionID: "ses_big", system: [], messages });
   assert.ok(first);
   assert.match(first, /<ea-prune-hint>/);
-  assert.match(first, /\/ea prune/);
+  assert.match(first, /\/ea-prune/);
 
   // Does not spam on the next step at similar token count
   const second = coordinator.handleContextHook({ sessionID: "ses_big", system: [], messages: [...messages] });

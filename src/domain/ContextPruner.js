@@ -79,12 +79,27 @@ export function isControlPromptText(text) {
   if (typeof text !== "string") return false;
   const trimmed = text.trim();
   if (!trimmed) return false;
+  if (/^\/ea-[a-z-]+(?:\s|$)/i.test(trimmed)) return true;
   return EA_CONTROL_PREFIXES.some((prefix) => {
     if (prefix === "/ea" || prefix === "/effective-agents") {
       return trimmed === prefix || trimmed.startsWith(`${prefix} `);
     }
     return trimmed.startsWith(prefix);
   });
+}
+
+/**
+ * Check whether a message is an EA synthetic/control receipt.
+ * @param {any} msg
+ * @returns {boolean}
+ */
+export function isControlMessage(msg) {
+  if (!msg || typeof msg !== "object") return false;
+  if (msg.metadata?.source === "effective-agents") return true;
+  if (msg.type === "synthetic" && typeof msg.text === "string" && msg.text.trim().startsWith("[ea]")) {
+    return true;
+  }
+  return isControlPromptText(extractMessageText(msg));
 }
 
 /**
@@ -261,8 +276,7 @@ export function segmentHookMessages(messages) {
 
     const isNewUserTurn = msg.role === "user" && !isToolResultUserMessage(msg);
     if (isNewUserTurn) {
-      const text = extractMessageText(msg);
-      const isControl = isControlPromptText(text);
+      const isControl = isControlMessage(msg);
       if (!isControl) {
         realTurnCount += 1;
       }
@@ -423,8 +437,12 @@ export function analyzeSessionContext(sessionMessages, { keepRecent = 1, languag
 
   for (const msg of activeSlice) {
     if (!msg || typeof msg !== "object") continue;
+    if (msg.type === "synthetic") {
+      // Ignore EA synthetic receipts in real turn counting
+      continue;
+    }
     if (msg.type === "user") {
-      const isControl = isControlPromptText(msg.text || "");
+      const isControl = isControlMessage(msg);
       if (!isControl) {
         realTurnCount += 1;
       }

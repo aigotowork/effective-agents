@@ -9,4 +9,4 @@ Current workflow phase: **DESIGN**{{goalSuffix}}. Establish a concise, high-leve
    - `.ea/spec.md` (SSOT, updated in place): core human & collaborating-agent journeys, value anchors, scope boundaries, and a disjoint module table (exclusive writable paths + contract dependencies).
    - Domain models and interface contracts (plus core contract tests where applicable); for UI surfaces, define visual hierarchy, micro-interactions, and empty/loading/error/success states.
    - If relooping (round > 1), resolve every P0/P1 from `{{prevAuditPath}}` or spike findings at the model/contract layer first.
-4. When ready, prompt `/ea next` to enter `BUILD`.
+4. When ready, prompt `/ea-next` to enter `BUILD`.

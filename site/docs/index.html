@@ -73,6 +73,7 @@
         <aside class="doc-toc" aria-label="文档目录">
           <a href="#install">安装与卸载</a>
           <a href="#slash">对话内斜杠命令</a>
+          <a href="#prune-guide">无损上下文剪枝</a>
           <a href="#flow-guide">Flow 交付流与红线</a>
           <a href="#cli">终端 CLI 工具</a>
           <a href="#evals">离线回放与 A/B 评测</a>
@@ -97,21 +98,53 @@ curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh -s -- --unin
 
           <section id="slash" class="doc-section">
             <h2>对话内斜杠命令</h2>
-            <p>Profile 与模式控制严格作用于<strong>当前会话</strong>，多会话并发互不串台；Flow 状态持久化于项目目录 <code>.ea/flow.json</code>。</p>
-            <pre class="code-frame">/ea                         # 查看当前模式、节奏、计数与活跃 Flow
-/ea help                    # 查看全部 /ea 命令速查
-/ea prune [all | N | off]   # 无损剪枝历史过程（默认留近1轮 / all全压 / off撤销）
-/ea sprint [任务]           # 单 Agent 10 步冲刺（附任务则切换并立即执行）
-/ea team [任务]             # 8 轮主从并发冲刺（附任务则切换并立即执行）
-/ea standard                # 切回默认日常平衡态
+            <p>输入 <code>/ea-</code> 即可在 OpenCode 命令面板中直接发现全部子命令（同时向后兼容 <code>/ea &lt;子命令&gt;</code>）。纯控制命令通过 <code>synthetic(resume: false)</code> 静默回执，<strong>不消耗模型推理与 token</strong>；动态 Profile / Flow 指令仅挂载于出站 <code>messages[tail]</code>，绝不改写静态 System Prompt。</p>
+            <pre class="code-frame">/ea                           # 查看当前状态与活跃 Flow（/ea help 查速查）
+/ea-prune [all | N | off]     # 无损剪枝历史过程（默认留近1轮 / all全压 / off撤销）
+/ea-sprint [任务]             # 单 Agent 10 步冲刺（附任务则切换并立即执行）
+/ea-team [任务]               # 8 轮主从并发冲刺（附任务则切换并立即执行）
+/ea-standard                  # 切回默认日常平衡态
 
-/ea flow &lt;目标&gt;             # 启动软性交付流（Round 1 DESIGN）
-/ea next               # 按收敛规则推进下一阶段（或回流）
-/ea audit <p0> <p1>    # 记录本轮盲评 P0/P1 计数
-/ea spike &lt;假设&gt;|&lt;指标&gt; # 记录实验，Agent 另建 worktree，默认 6 步
-/ea flow stop               # 关闭当前项目工作流
+/ea-flow &lt;目标 | stop&gt;        # 启动或关闭软性交付流（Round 1 DESIGN）
+/ea-next [--force]            # 按收敛规则推进下一阶段（TRIAGE 自动读盲评计数）
+/ea-audit &lt;p0&gt; &lt;p1&gt; [p2]      # 手动记录本轮盲评 P0/P1 计数
+/ea-spike &lt;假设&gt; [| 指标]     # 记录实验，Agent 另建 worktree，默认 6 步
 
-/ea shadow | enforce | off  # 仅观测 / 全量治理 / 临时关闭（当前会话）</pre>
+/ea-mode enforce|shadow|off   # 全量治理 / 仅观测 / 临时关闭 / reset（当前会话）</pre>
+          </section>
+
+          <section id="prune-guide" class="doc-section">
+            <h2>无损上下文剪枝（/ea-prune）</h2>
+            <p>长会话里 80%–90% 的上下文消耗在历史工具读取与命令输出。与有损重述的 <code>compact</code> 不同，<code>/ea-prune</code> 在出站 <code>context</code> 钩子层做<strong>视图级确定性剪枝</strong>：不修改 OpenCode 原始数据库，100% 原文保留首轮 Prompt、每轮用户输入与每轮最终汇报，仅压缩历史回合的中间工具过程。</p>
+            <div class="table-shell">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>命令</th>
+                    <th>剪枝策略与效果</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td class="mono">/ea-prune</td>
+                    <td><strong>常规模式（默认）</strong>：锁定固定水位线，完整保留最近 1 轮工具现场，之前所有回合压缩为「用户输入 + 1 行变更足迹 + 最终汇报」。</td>
+                  </tr>
+                  <tr>
+                    <td class="mono">/ea-prune all</td>
+                    <td><strong>超级模式</strong>：连最近 1 轮中间过程一并压缩，只留全程对话主干与变更坐标，适合阶段收口后切新需求。</td>
+                  </tr>
+                  <tr>
+                    <td class="mono">/ea-prune &lt;N&gt;</td>
+                    <td>自定义保留最近 N 轮完整过程（如 <code>/ea-prune 2</code>）。</td>
+                  </tr>
+                  <tr>
+                    <td class="mono">/ea-prune off</td>
+                    <td>撤销水位线，下一次请求立即恢复全量原始上下文（TUI 历史始终完整无损）。</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p>核心保障：固定水位线保证后续多轮前缀字节不变（KV-Cache 持续命中）；水位线持久化于 <code>ctx.storage</code>；每个被剪枝回合保留 1 行 <code>[已剪枝: N 次工具调用 | 修改: ...]</code> 足迹防遗忘；上下文超 80k tokens 且存在 ≥3 个可剪枝回合时单次提醒。</p>
           </section>
 
           <section id="flow-guide" class="doc-section">

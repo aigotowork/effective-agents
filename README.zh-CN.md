@@ -46,12 +46,12 @@ effective-agents uninstall
 在 OpenCode 对话中随时输入：
 
 - `/ea` — 查看当前模式、节奏、计数与工作流状态
-- `/ea sprint` — 开启单 Agent 10 步高密度冲刺
-- `/ea team` — 开启 8 轮主从并发冲刺（契约先行 + 互斥 `subagent`）
-- `/ea standard` — 切回默认日常模式
-- `/ea flow <目标>` — 启动软性交付工作流（`DESIGN → BUILD → BLIND_AUDIT → TRIAGE → SHIP`）
-- `/ea next` / `flow audit p0=X p1=Y` / `flow spike <假设> | <胜出指标>` / `flow stop`
-- `/ea shadow` / `enforce` / `off` / `on` / `reset` — 当前会话开关与观测
+- `/ea-sprint` — 开启单 Agent 10 步高密度冲刺
+- `/ea-team` — 开启 8 轮主从并发冲刺（契约先行 + 互斥 `subagent`）
+- `/ea-standard` — 切回默认日常模式
+- `/ea-flow <目标>` — 启动软性交付工作流（`DESIGN → BUILD → BLIND_AUDIT → TRIAGE → SHIP`）
+- `/ea-next` / `flow audit p0=X p1=Y` / `flow spike <假设> | <胜出指标>` / `flow stop`
+- `/ea-mode shadow` / `enforce` / `off` / `on` / `reset` — 当前会话开关与观测
 
 SPIKE 是可选实验分支。Agent 负责创建独立 worktree；实验后用 `flow next` 返回下一轮 DESIGN。
 

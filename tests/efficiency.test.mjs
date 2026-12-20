@@ -594,13 +594,16 @@ test("supports sprint and sprint-team profiles with turn-budget pacing and subag
     cooldownSteps: 2,
   });
 
-  // Enable sprint for ses_sprint
+  // Enable sprint for ses_sprint -> injects into messages-tail (keeps system static for KV-cache)
   const onSprint = coordinator.handlePromptHook({ sessionID: "ses_sprint", prompt: { text: "/effective-agents sprint" } });
   assert.equal(onSprint.action, "sprint-on");
   const ctx1 = { sessionID: "ses_sprint", system: [], messages: [] };
   coordinator.handleContextHook(ctx1);
-  assert.equal(ctx1.system.length, 2);
-  assert.match(ctx1.system[1].text, /Sprint Mode/);
+  assert.equal(ctx1.system.length, 1);
+  assert.match(ctx1.system[0].text, /Effective Execution Baseline/);
+  assert.equal(ctx1.messages.length, 1);
+  assert.match(ctx1.messages[0].content[0].text, /<ea-profile name="sprint">/);
+  assert.match(ctx1.messages[0].content[0].text, /Sprint Mode/);
 
   // Steps 1..3 read-only (even high output so standard low-token wouldn't fire) -> midpoint sprint-pacing
   feed(coordinator, makeStepEvents({ sessionID: "ses_sprint", messageID: "sp1", input: 10000, output: 2500, tools: [{ name: "read", input: { path: "a.js" } }] }));
@@ -632,12 +635,14 @@ test("supports sprint and sprint-team profiles with turn-budget pacing and subag
 
   const leadCtx = { sessionID: "ses_lead", system: [], messages: [] };
   teamCoord.handleContextHook(leadCtx);
-  assert.equal(leadCtx.system.length, 2);
-  assert.match(leadCtx.system[1].text, /Sprint Team Mode/);
+  assert.equal(leadCtx.system.length, 1);
+  assert.equal(leadCtx.messages.length, 1);
+  assert.match(leadCtx.messages[0].content[0].text, /Sprint Team Mode/);
 
   const workerCtx = { sessionID: "ses_worker", system: [], messages: [] };
   teamCoord.handleContextHook(workerCtx);
   assert.equal(workerCtx.system.length, 1);
+  assert.equal(workerCtx.messages.length, 0);
   assert.match(workerCtx.system[0].text, /Effective Execution Baseline/);
 });
 
@@ -658,15 +663,17 @@ test("manages 4+1 soft delivery workflow (DESIGN->BUILD->BLIND_AUDIT->TRIAGE->re
 
     const designCtx = { sessionID: "ses_lead", system: [], messages: [] };
     coordinator.handleContextHook(designCtx);
-    assert.equal(designCtx.system.length, 2);
-    assert.match(designCtx.system[1].text, /Flow Phase 1\/4: DESIGN/);
-    assert.match(designCtx.system[1].text, /Build invoice API/);
-    assert.match(designCtx.system[1].text, /严禁全局安装/);
+    assert.equal(designCtx.system.length, 1);
+    assert.equal(designCtx.messages.length, 1);
+    assert.match(designCtx.messages[0].content[0].text, /Flow Phase 1\/4: DESIGN/);
+    assert.match(designCtx.messages[0].content[0].text, /Build invoice API/);
+    assert.match(designCtx.messages[0].content[0].text, /严禁全局安装/);
 
     // Subagent must NOT receive lead flow prompt (preserves blind-audit isolation)
     const auditorCtx = { sessionID: "ses_auditor", system: [], messages: [] };
     coordinator.handleContextHook(auditorCtx);
     assert.equal(auditorCtx.system.length, 1);
+    assert.equal(auditorCtx.messages.length, 0);
     assert.match(auditorCtx.system[0].text, /Effective Execution Baseline/);
 
     // Advance DESIGN -> BUILD -> BLIND_AUDIT -> TRIAGE
@@ -677,8 +684,8 @@ test("manages 4+1 soft delivery workflow (DESIGN->BUILD->BLIND_AUDIT->TRIAGE->re
 
     const auditCtx = { sessionID: "ses_lead", system: [], messages: [] };
     coordinator.handleContextHook(auditCtx);
-    assert.match(auditCtx.system[1].text, /BLIND_AUDIT/);
-    assert.match(auditCtx.system[1].text, /\.ea\/rounds\/r1\/audit\.md/);
+    assert.match(auditCtx.messages[0].content[0].text, /BLIND_AUDIT/);
+    assert.match(auditCtx.messages[0].content[0].text, /\.ea\/rounds\/r1\/audit\.md/);
 
     assert.equal(coordinator.handlePromptHook({ sessionID: "ses_lead", prompt: { text: "/effective-agents flow next" } }).action, "flow-next");
     assert.equal(coordinator.flow.phase, FLOW_PHASES.TRIAGE);
@@ -708,7 +715,7 @@ test("manages 4+1 soft delivery workflow (DESIGN->BUILD->BLIND_AUDIT->TRIAGE->re
 
     const shipCtx = { sessionID: "ses_en", system: [], messages: [] };
     enCoord.handleContextHook(shipCtx);
-    assert.match(shipCtx.system[1].text, /Flow Phase Final: SHIP/);
+    assert.match(shipCtx.messages[0].content[0].text, /Flow Phase Final: SHIP/);
 
     // Final flow next completes & deactivates workflow
     enCoord.handlePromptHook({ sessionID: "ses_en", prompt: { text: "/effective-agents flow next" } });
@@ -741,9 +748,9 @@ test("supports SPIKE paradigm experiment bypass with budget pacing", () => {
 
     const spikeCtx = { sessionID: "ses_lead", system: [], messages: [] };
     coordinator.handleContextHook(spikeCtx);
-    assert.match(spikeCtx.system[1].text, /SPIKE/);
-    assert.match(spikeCtx.system[1].text, /Replace REST polling with SSE/);
-    assert.match(spikeCtx.system[1].text, /Latency < 100ms/);
+    assert.match(spikeCtx.messages[0].content[0].text, /SPIKE/);
+    assert.match(spikeCtx.messages[0].content[0].text, /Replace REST polling with SSE/);
+    assert.match(spikeCtx.messages[0].content[0].text, /Latency < 100ms/);
 
     // Steps 1..2 read-only in SPIKE (budget 4, midpoint 2) -> L1 sprint-pacing with spike_no_writes
     feed(coordinator, makeStepEvents({ sessionID: "ses_lead", messageID: "sk1", input: 10000, output: 2500, tools: [{ name: "read", input: { path: "a.js" } }] }));
@@ -763,11 +770,12 @@ test("supports SPIKE paradigm experiment bypass with budget pacing", () => {
   }
 });
 
-test("registers native /ea command via ctx.command.transform, supports inline sprint task and auto-parses audit.md", async () => {
+test("registers native /ea-* commands via ctx.command.transform, uses synthetic zero-model receipts, and auto-parses audit.md", async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ea-cmd-"));
   try {
     const registeredCommands = [];
     const submittedPrompts = [];
+    const syntheticReceipts = [];
     const hooks = {};
     const fakeCtx = {
       location: { directory: tmpDir, workspaceID: "ws-cmd" },
@@ -781,6 +789,9 @@ test("registers native /ea command via ctx.command.transform, supports inline sp
         prompt: async (input) => {
           submittedPrompts.push(input);
         },
+        synthetic: async (input) => {
+          syntheticReceipts.push(input);
+        },
       },
       command: {
         transform: async (cb) => {
@@ -792,42 +803,66 @@ test("registers native /ea command via ctx.command.transform, supports inline sp
 
     const cleanup = await plugin.setup(fakeCtx);
     try {
-      assert.equal(registeredCommands.length, 1);
-      assert.equal(registeredCommands[0].name, "ea");
+      const names = registeredCommands.map((c) => c.name);
+      assert.deepEqual(names, [
+        "ea",
+        "ea-prune",
+        "ea-sprint",
+        "ea-team",
+        "ea-standard",
+        "ea-flow",
+        "ea-next",
+        "ea-audit",
+        "ea-spike",
+        "ea-mode",
+      ]);
+      const cmdByName = (name) => registeredCommands.find((c) => c.name === name);
 
-      // `/ea sprint Fix billing` switches profile and forwards the task in one turn
-      await registeredCommands[0].execute({
+      // `/ea-sprint Fix billing` switches profile and forwards clean task (no robotic wrapper)
+      await cmdByName("ea-sprint").execute({
         sessionID: "ses_cmd",
-        prompt: { text: "sprint Fix billing" },
+        prompt: { text: "Fix billing" },
         delivery: "steer",
       });
       assert.equal(submittedPrompts.length, 1);
-      assert.match(submittedPrompts[0].text, /Fix billing/);
+      assert.equal(submittedPrompts[0].text, "Fix billing");
       const ctxAfterSprint = { sessionID: "ses_cmd", system: [], messages: [] };
       hooks.context(ctxAfterSprint);
-      assert.match(ctxAfterSprint.system[1].text, /Sprint Mode/);
+      assert.equal(ctxAfterSprint.system.length, 1);
+      assert.match(ctxAfterSprint.messages[0].content[0].text, /Sprint Mode/);
 
-      // `/ea help` returns cheat sheet
-      await registeredCommands[0].execute({
+      // `/ea-sprint` without task uses zero-model synthetic receipt
+      await cmdByName("ea-sprint").execute({
+        sessionID: "ses_cmd",
+        prompt: { text: "" },
+        delivery: "steer",
+      });
+      assert.equal(submittedPrompts.length, 1);
+      assert.equal(syntheticReceipts.length, 1);
+      assert.equal(syntheticReceipts[0].resume, false);
+
+      // `/ea help` returns cheat sheet via synthetic receipt
+      await cmdByName("ea").execute({
         sessionID: "ses_cmd",
         prompt: { text: "help" },
         delivery: "steer",
       });
-      assert.match(submittedPrompts[1].text, /\/ea sprint/);
+      assert.match(syntheticReceipts[syntheticReceipts.length - 1].text, /\/ea-sprint/);
 
-      // Auto-parse Audit Summary from .ea/rounds/r1/audit.md on `/ea next` in TRIAGE
-      await registeredCommands[0].execute({ sessionID: "ses_cmd", prompt: { text: "flow Ship v2" }, delivery: "steer" });
-      await registeredCommands[0].execute({ sessionID: "ses_cmd", prompt: { text: "next" }, delivery: "steer" });
-      await registeredCommands[0].execute({ sessionID: "ses_cmd", prompt: { text: "next" }, delivery: "steer" });
-      await registeredCommands[0].execute({ sessionID: "ses_cmd", prompt: { text: "next" }, delivery: "steer" });
+      // Auto-parse Audit Summary from .ea/rounds/r1/audit.md on `/ea-next` in TRIAGE
+      await cmdByName("ea-flow").execute({ sessionID: "ses_cmd", prompt: { text: "Ship v2" }, delivery: "steer" });
+      await cmdByName("ea-next").execute({ sessionID: "ses_cmd", prompt: { text: "" }, delivery: "steer" });
+      await cmdByName("ea-next").execute({ sessionID: "ses_cmd", prompt: { text: "" }, delivery: "steer" });
+      await cmdByName("ea-next").execute({ sessionID: "ses_cmd", prompt: { text: "" }, delivery: "steer" });
       fs.writeFileSync(
         path.join(tmpDir, ".ea", "rounds", "r1", "audit.md"),
         "Audit Summary: P0=0, P1=0, P2=2\n\nAll core checks passed.\n",
         "utf8",
       );
-      await registeredCommands[0].execute({ sessionID: "ses_cmd", prompt: { text: "next" }, delivery: "steer" });
-      assert.match(submittedPrompts[submittedPrompts.length - 1].text, /SHIP/);
-      assert.match(submittedPrompts[submittedPrompts.length - 1].text, /已自动读取盲评报告计数/);
+      await cmdByName("ea-next").execute({ sessionID: "ses_cmd", prompt: { text: "" }, delivery: "steer" });
+      assert.equal(submittedPrompts.length, 1);
+      assert.match(syntheticReceipts[syntheticReceipts.length - 1].text, /SHIP/);
+      assert.match(syntheticReceipts[syntheticReceipts.length - 1].text, /已自动读取盲评报告计数/);
     } finally {
       await cleanup();
     }

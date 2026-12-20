@@ -8,4 +8,4 @@ Current workflow phase: **SPIKE**{{goalSuffix}}:
 1. **Strict Isolation Rule**: **If writing spike code → Then run inside a dedicated `git worktree`; never pollute the main branch working tree.**
 2. **Bold Exploration**: test a genuine architecture, UX, or stack paradigm shift — not minor tweaks — within **{{spikeBudgetSteps}} steps**.
 3. **Evidence Verdict & Zero Leftovers**: compare new vs baseline on identical criteria and log the verdict in `{{spikeReportPath}}` and `.ea/decisions.md` — **If it wins → Then adopt cleanly and remove superseded code; If it loses → Then delete the worktree immediately and keep only the lesson.**
-4. Run `/ea next` to carry the verdict into the next `DESIGN` round.
+4. Run `/ea-next` to carry the verdict into the next `DESIGN` round.
