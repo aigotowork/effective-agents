@@ -222,6 +222,17 @@ export class EfficiencyCoordinator {
     this.registry = new SubagentRegistry();
     /** @type {((eventName: "hud_updated" | "guard_alert", payload: any) => void) | null} */
     this.hudListener = null;
+    /** @type {((sessionID: string, directive: string, pending: any) => void) | null} */
+    this.guardPersistListener = null;
+  }
+
+  /**
+   * Attach a listener to persist enforced guard reminders into the session message history
+   * (via `ctx.session.synthetic({ resume: false })`) so the model sees them across subsequent steps.
+   * @param {((sessionID: string, directive: string, pending: any) => void) | null} listener
+   */
+  setGuardPersistListener(listener) {
+    this.guardPersistListener = typeof listener === "function" ? listener : null;
   }
 
   /**
@@ -670,26 +681,32 @@ export class EfficiencyCoordinator {
     // Layer 2 & 3: runtime targeted intervention
     if (!this.config.enableRuntimeGuard || !state) return null;
 
+    // Re-arm the high-context prune reminder once context drops below the threshold
+    const curInputTokens = state.previousTotalInputTokens || 0;
+    if (this.config.pruneReminderTokens > 0 && curInputTokens > 0 && curInputTokens < this.config.pruneReminderTokens) {
+      state.pruneReminderArmed = true;
+    }
+
     const pending = state.consumePendingIntervention({
       shadow: isShadow,
       cooldownSteps: this.config.cooldownSteps,
       policy: this.policy,
     });
     if (!pending) {
-      // Optional gentle high-context reminder when unpruned history grows large
+      // Gentle high-context reminder: fires once >= threshold, re-arms only after dropping below threshold
       if (
         !isShadow &&
         !state.isSubagent &&
         this.config.pruneReminderTokens > 0 &&
+        state.pruneReminderArmed &&
         Array.isArray(event.messages) &&
-        (state.previousTotalInputTokens || 0) >= this.config.pruneReminderTokens &&
-        (state.previousTotalInputTokens || 0) >= (state.lastPruneReminderTokens || 0) + 40_000
+        curInputTokens >= this.config.pruneReminderTokens
       ) {
         const seg = segmentHookMessages(event.messages);
         const watermarkTurn = state.pruneState?.pruneUpToTurn || 0;
         const unprunedOlderTurns = Math.max(0, seg.realTurnCount - 1 - watermarkTurn);
         if (unprunedOlderTurns >= this.config.pruneReminderMinTurns) {
-          state.lastPruneReminderTokens = state.previousTotalInputTokens;
+          state.pruneReminderArmed = false;
           const hint =
             this.config.language === "en"
               ? `<ea-prune-hint>Context is ~${formatTokenCount(state.previousTotalInputTokens)} tokens with ${unprunedOlderTurns} prunable historical turns. Mention briefly at the end of your reply that /ea-prune (or /ea-prune all) can trim old tool outputs.</ea-prune-hint>`
@@ -740,6 +757,13 @@ export class EfficiencyCoordinator {
     }
 
     const injectedInto = injectDirective(event, directive, this.config.injectionTarget);
+    if (this.guardPersistListener && event.sessionID) {
+      try {
+        this.guardPersistListener(event.sessionID, directive, pending);
+      } catch {
+        // Best-effort persistence into session history
+      }
+    }
     this.telemetry.record({
       kind: "intervention.enforced",
       sessionID: event.sessionID,
@@ -1132,7 +1156,11 @@ export class EfficiencyCoordinator {
       p0: input?.p0,
       p1: input?.p1,
       p2: input?.p2,
+      target: input?.target || null,
+      auditScope: input?.auditScope || null,
       maxAutoRounds: this.config.flowMaxAutoRounds,
+      severeP0Threshold: this.config.flowSevereP0Threshold,
+      severeP1Threshold: this.config.flowSevereP1Threshold,
     });
     if (!res.ok) {
       if (res.reason === "human_gate_required" || res.reason === "manual_mode_human_gate") {
@@ -1218,7 +1246,7 @@ export class EfficiencyCoordinator {
         if (firstUser < 0 && text) firstUser = i;
         if (needsGoal && text.includes(flow.goal)) needsGoal = false;
         if (text.includes(marker)) hasPhase = true;
-        if (text.includes("<ea-flow ")) anchor = -1;
+        if (text.includes("<ea-flow ") || text.includes("[ea-flow:")) anchor = -1;
         else if (anchor < 0 && text) anchor = i;
       }
       if (hasPhase && !needsGoal) return;
@@ -1379,7 +1407,11 @@ export class EfficiencyCoordinator {
       const force = /(?:^|\s)--force\b/.test(rest);
       const note = rest.replace(/(?:^|\s)--force\b/g, "").trim();
       const from = flow.phase;
-      const res = flow.advance({ force });
+      const res = flow.advance({
+        force,
+        severeP0Threshold: this.config.flowSevereP0Threshold,
+        severeP1Threshold: this.config.flowSevereP1Threshold,
+      });
       if (!res.ok) return reply("flow-next-blocked", "[ea] 当前会话无法推进。");
       const autoNote = res.autoParsed ? "（已自动读取盲评报告计数）" : "";
       const summary = flowReceipt(res.completed ? "complete" : "advance", res.snapshot, from);

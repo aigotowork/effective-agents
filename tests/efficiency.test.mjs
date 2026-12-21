@@ -720,7 +720,7 @@ test("independent sessions persist only their own flow, artifacts, mode and audi
     assert.match(reload.executeCommand("B", "flow").summary, /设计 ✓　开发 ●/);
     assert.equal(reload.executeCommand("A", "flow stop").action, "flow-stop");
     assert.equal(reload.executeFlowAdvanceTool("B").snapshot.phase, FLOW_PHASES.BLIND_AUDIT);
-    fs.writeFileSync(path.join(projectDir, second.auditReportPath), "Audit Summary: P0=1, P1=0");
+    fs.writeFileSync(path.join(projectDir, second.auditReportPath), "Audit Summary: P0=2, P1=0");
     assert.equal(reload.executeFlowAdvanceTool("B").snapshot.phase, FLOW_PHASES.TRIAGE);
     assert.equal(reload.executeFlowAdvanceTool("B").snapshot.round, 2);
     cmd("B", "flow --manual restart");
@@ -790,7 +790,7 @@ test("a lost tool handoff is restored at a stable boundary after pruning or comp
   c.setSessionPruneState(sessionID, { pruneUpToTurn: 1 });
   const pruned = render(raw);
   assert.equal(pruned.filter(m => m.content.some(p => p.text?.includes('phase="build"'))).length, 1);
-  assert.deepEqual(pruned[0], raw[0]);
+  assert.match(pruned[0].content[0].text, /^示例\n\n\[ea-flow: r1 design\]$/);
   assert.equal(JSON.stringify(pruned).split("示例").length - 1, 1);
   assert.match(pruned.at(-2).content[0].text, /本阶段指引/);
   assert.deepEqual(pruned.at(-1), raw.at(-1));
@@ -1117,21 +1117,35 @@ test("registers ea_flow_advance tool with gates/auto/manual policies, subagent g
       assert.match(blockedTriage.content, /人工决策闸口/);
       assert.match(blockedTriage.content, /TRIAGE/);
 
-      // Switch to `auto` mode -> TRIAGE reloops to Round 2 DESIGN autonomously
+      // Switch to `auto` mode -> minor blocker (P0=0, P1=1) defaults to same-round BUILD (skip re-audit -> SHIP)
       await cmdByName("ea-flow").execute({ sessionID: "ses_lead", prompt: { text: "mode auto" }, delivery: "steer" });
       assert.match(syntheticReceipts.at(-1).text, /半自动 → 全自动.*最多 2 轮/);
-      const autoReloop = await advanceTool.execute({ summary: "Reloop for P1" }, { sessionID: "ses_lead" });
-      assert.match(autoReloop.content, /Round 2 · TRIAGE → DESIGN/);
-      assert.match(syntheticReceipts.at(-1).text, /1 个阻断问题 · 进入第 2 轮修复/);
+      const minorFix = await advanceTool.execute({ summary: "Fix 1 P1 locally" }, { sessionID: "ses_lead" });
+      assert.match(minorFix.content, /Round 1 · TRIAGE → BUILD/);
+      assert.match(syntheticReceipts.at(-1).text, /1 个问题 · 第 1 轮同轮修复（修完直发）/);
 
-      // In Round 2 (== flowMaxAutoRounds), auto advances DESIGN -> BUILD -> BLIND_AUDIT -> TRIAGE
+      // Same-round minor fix BUILD with auditScope=none advances directly to SHIP
+      const minorShip = await advanceTool.execute({ summary: "Minor P1 fixed & verified" }, { sessionID: "ses_lead" });
+      assert.match(minorShip.content, /Round 1 · BUILD → SHIP/);
+
+      // Start a fresh flow to test severe blockers (P0>=2 -> default next-round DESIGN + maxAutoRounds cap)
+      await cmdByName("ea-flow").execute({ sessionID: "ses_lead", prompt: { text: "--auto Rebuild auth" }, delivery: "steer" });
+      await advanceTool.execute({ summary: "R1 design" }, { sessionID: "ses_lead" });
+      await advanceTool.execute({ summary: "R1 build" }, { sessionID: "ses_lead" });
+      await advanceTool.execute({ summary: "R1 audit", p0: 2, p1: 0 }, { sessionID: "ses_lead" });
+      const severeReloop = await advanceTool.execute({ summary: "Severe P0s -> redesign" }, { sessionID: "ses_lead" });
+      assert.match(severeReloop.content, /Round 2 · TRIAGE → DESIGN/);
+      assert.match(syntheticReceipts.at(-1).text, /2 个阻断问题 · 进入第 2 轮设计/);
+
+      // In Round 2 (== flowMaxAutoRounds), DESIGN -> BUILD -> targeted BLIND_AUDIT -> TRIAGE
       await advanceTool.execute({ summary: "R2 design" }, { sessionID: "ses_lead" });
-      await advanceTool.execute({ summary: "R2 build" }, { sessionID: "ses_lead" });
-      await advanceTool.execute({ summary: "R2 audit", p0: 1, p1: 0 }, { sessionID: "ses_lead" });
-      // Reaching maxAutoRounds with P0>0 must stop for human intervention
+      const toTargeted = await advanceTool.execute({ summary: "R2 build" }, { sessionID: "ses_lead" });
+      assert.match(toTargeted.content, /Targeted Re-Audit Scope/);
+      await advanceTool.execute({ summary: "R2 audit", p0: 2, p1: 0 }, { sessionID: "ses_lead" });
+      // Reaching maxAutoRounds with severe blockers must stop for human intervention
       const capped = await advanceTool.execute({ summary: "Still failing" }, { sessionID: "ses_lead" });
       assert.match(capped.content, /自动回流轮次上限/);
-      assert.match(syntheticReceipts.at(-1).text, /已达 2 轮上限 · 仍有 1 个阻断问题/);
+      assert.match(syntheticReceipts.at(-1).text, /已达 2 轮上限 · 仍有 2 个阻断问题/);
 
       // Switch to `manual` mode -> blocks all agent advances
       await cmdByName("ea-flow").execute({ sessionID: "ses_lead", prompt: { text: "mode manual" }, delivery: "steer" });
@@ -1142,5 +1156,114 @@ test("registers ea_flow_advance tool with gates/auto/manual policies, subagent g
     }
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("detects conservative-batching when 5 consecutive steps lack output/deltaIn/tool peaks and resets on peak", () => {
+  const coordinator = new EfficiencyCoordinator({ telemetryLogPath: null });
+  const sid = "ses_conservative";
+  const makeThreeTools = (prefix) => [
+    { name: "read", input: { path: `${prefix}1.js` } },
+    { name: "read", input: { path: `${prefix}2.js` } },
+    { name: "read", input: { path: `${prefix}3.js` } },
+  ];
+
+  // 4 small-batch steps (3 tools, out=1500 < 5k, deltaIn=2000 < 8k): below 5-step window -> no intervention
+  let totIn = 10000;
+  for (let i = 1; i <= 4; i += 1) {
+    totIn += 2000;
+    feed(coordinator, makeStepEvents({ sessionID: sid, messageID: `cb${i}`, input: totIn, output: 1500, tools: makeThreeTools(`a${i}_`) }));
+    assert.equal(coordinator.handleContextHook({ sessionID: sid, system: [], messages: [] }), null);
+  }
+
+  // 5th consecutive small-batch step -> triggers L1 conservative-batching even though each step had 3 tools
+  totIn += 2000;
+  feed(coordinator, makeStepEvents({ sessionID: sid, messageID: "cb5", input: totIn, output: 1500, tools: makeThreeTools("a5_") }));
+  const fired = coordinator.handleContextHook({ sessionID: sid, system: [], messages: [] });
+  assert.ok(fired);
+  assert.match(fired, /pattern="conservative-batching"/);
+  assert.match(fired, /level="1"/);
+
+  // A high-throughput peak step (output >= 5000, deltaIn >= 8000, or tools >= 6) resets the macro streak
+  const sidPeak = "ses_peak";
+  let peakIn = 10000;
+  for (let i = 1; i <= 3; i += 1) {
+    peakIn += 2000;
+    feed(coordinator, makeStepEvents({ sessionID: sidPeak, messageID: `pk${i}`, input: peakIn, output: 1500, tools: makeThreeTools(`p${i}_`) }));
+  }
+  // Step 4 hits output >= 5000 peak -> resets streak to 0
+  peakIn += 2000;
+  feed(coordinator, makeStepEvents({ sessionID: sidPeak, messageID: "pk4", input: peakIn, output: 5200, tools: makeThreeTools("p4_") }));
+  // Next 4 small steps (streak 1..4) stay clean
+  for (let i = 5; i <= 8; i += 1) {
+    peakIn += 2000;
+    feed(coordinator, makeStepEvents({ sessionID: sidPeak, messageID: `pk${i}`, input: peakIn, output: 1500, tools: makeThreeTools(`p${i}_`) }));
+    assert.equal(coordinator.handleContextHook({ sessionID: sidPeak, system: [], messages: [] }), null);
+  }
+});
+
+test("enforced guard reminder persists into session history via synthetic(resume:false) and honors 12-step default cooldown", async () => {
+  const persisted = [];
+  const hooks = {};
+  let eventPush = null;
+  const eventQueue = [];
+  const fakeCtx = {
+    location: { directory: "/tmp/ea-persist-guard", workspaceID: "ws-pg" },
+    options: { telemetryLogPath: null },
+    event: {
+      subscribe: () => ({
+        [Symbol.asyncIterator]() {
+          return {
+            next() {
+              if (eventQueue.length > 0) return Promise.resolve({ value: eventQueue.shift(), done: false });
+              return new Promise((resolve) => { eventPush = resolve; });
+            },
+          };
+        },
+      }),
+    },
+    session: {
+      hook: async (name, fn) => { hooks[name] = fn; return { dispose() {} }; },
+      synthetic: async (input) => { persisted.push(input); },
+    },
+  };
+  const cleanup = await plugin.setup(fakeCtx);
+  try {
+    const emit = (ev) => {
+      const full = { ...ev, location: fakeCtx.location };
+      if (eventPush) { eventPush({ value: full, done: false }); eventPush = null; }
+      else eventQueue.push(full);
+    };
+    const pushLow = (id, totIn) => {
+      for (const ev of makeStepEvents({
+        sessionID: "ses_pg",
+        messageID: id,
+        input: totIn,
+        output: 200,
+        tools: [{ name: "read", input: { path: `${id}.js` } }],
+      })) {
+        emit(ev);
+      }
+    };
+    pushLow("m1", 10000);
+    pushLow("m2", 10500);
+    pushLow("m3", 11000);
+    await new Promise((r) => setTimeout(r, 15));
+
+    const ctxEv = { sessionID: "ses_pg", system: [], messages: [{ role: "user", content: "hi" }] };
+    hooks.context(ctxEv);
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(persisted.length, 1);
+    assert.equal(persisted[0].resume, false);
+    assert.equal(persisted[0].metadata?.action, "guard-intervention");
+    assert.match(persisted[0].text, /serial-exploration/);
+
+    // Next 2 low steps stay suppressed during the 12-step default cooldown (same L1 level)
+    pushLow("m4", 11500);
+    hooks.context({ sessionID: "ses_pg", system: [], messages: [{ role: "user", content: "hi" }] });
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(persisted.length, 1);
+  } finally {
+    await cleanup();
   }
 });

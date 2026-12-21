@@ -49,6 +49,12 @@ export const FLOW_GATE_MODES = Object.freeze({
   MANUAL: "manual",
 });
 
+export const FLOW_AUDIT_SCOPES = Object.freeze({
+  FULL: "full",
+  TARGETED: "targeted",
+  NONE: "none",
+});
+
 export const FLOW_STATE_REL_PATH = "flow.json";
 
 export const INJECTION_TARGETS = Object.freeze({
@@ -69,6 +75,7 @@ export const ANTI_PATTERNS = Object.freeze({
   RETRY_LOOP: "retry-loop",
   STALLED_DRIFT: "stalled-drift",
   SPRINT_PACING: "sprint-pacing",
+  CONSERVATIVE_BATCHING: "conservative-batching",
 });
 
 export const TOKEN_MATCH_MODES = Object.freeze({
@@ -99,7 +106,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   compoundBatchTools: DEFAULT_COMPOUND_BATCH_TOOLS,
   consecutiveThreshold: 2,
   escalationThreshold: 4,
-  cooldownSteps: 2,
+  cooldownSteps: 12,
   tokenMatchMode: TOKEN_MATCH_MODES.BOTH,
   includeReasoningInOutput: false,
   ignoreFinalStopWithoutTools: true,
@@ -113,7 +120,13 @@ export const DEFAULT_CONFIG = Object.freeze({
   flowGateMode: FLOW_GATE_MODES.AUTO,
   flowAutoPrune: false,
   flowMaxAutoRounds: 3,
-  pruneReminderTokens: 80_000,
+  flowSevereP0Threshold: 2,
+  flowSevereP1Threshold: 5,
+  throughputWindowSteps: 5,
+  peakOutputTokens: 5000,
+  peakInputDeltaTokens: 8000,
+  peakBatchTools: 6,
+  pruneReminderTokens: 180_000,
   pruneReminderMinTurns: 3,
   windowSize: 12,
   language: "en",
@@ -151,6 +164,12 @@ export const DEFAULT_CONFIG = Object.freeze({
  * @property {"gates"|"auto"|"manual"} flowGateMode
  * @property {boolean} flowAutoPrune
  * @property {number} flowMaxAutoRounds
+ * @property {number} flowSevereP0Threshold
+ * @property {number} flowSevereP1Threshold
+ * @property {number} throughputWindowSteps
+ * @property {number} peakOutputTokens
+ * @property {number} peakInputDeltaTokens
+ * @property {number} peakBatchTools
  * @property {number} pruneReminderTokens
  * @property {number} pruneReminderMinTurns
  * @property {number} windowSize
@@ -270,6 +289,24 @@ export function normalizeConfig(raw = {}) {
     flowGateMode,
     flowAutoPrune: source.flowAutoPrune === true,
     flowMaxAutoRounds: asPositiveInt(source.flowMaxAutoRounds, DEFAULT_CONFIG.flowMaxAutoRounds),
+    flowSevereP0Threshold: asPositiveInt(
+      source.flowSevereP0Threshold,
+      DEFAULT_CONFIG.flowSevereP0Threshold,
+    ),
+    flowSevereP1Threshold: asPositiveInt(
+      source.flowSevereP1Threshold,
+      DEFAULT_CONFIG.flowSevereP1Threshold,
+    ),
+    throughputWindowSteps: asNonNegativeInt(
+      source.throughputWindowSteps,
+      DEFAULT_CONFIG.throughputWindowSteps,
+    ),
+    peakOutputTokens: asNonNegativeInt(source.peakOutputTokens, DEFAULT_CONFIG.peakOutputTokens),
+    peakInputDeltaTokens: asNonNegativeInt(
+      source.peakInputDeltaTokens,
+      DEFAULT_CONFIG.peakInputDeltaTokens,
+    ),
+    peakBatchTools: asPositiveInt(source.peakBatchTools, DEFAULT_CONFIG.peakBatchTools),
     pruneReminderTokens: asNonNegativeInt(
       source.pruneReminderTokens,
       DEFAULT_CONFIG.pruneReminderTokens,

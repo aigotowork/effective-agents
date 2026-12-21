@@ -401,25 +401,40 @@ test("native /ea prune, /ea prune all, /ea prune off, and ctx.storage persistenc
   }
 });
 
-test("emits a single gentle prune reminder when context >= 80k tokens and >= 3 prunable turns", () => {
+test("emits prune reminder once at >= 180k tokens and re-arms only after dropping below 180k", () => {
   const coordinator = new EfficiencyCoordinator({ telemetryLogPath: null });
   const state = coordinator.getOrCreateSession("ses_big");
-  state.previousTotalInputTokens = 85_000;
-
   const messages = [
     ...makeHookTurn(1),
     ...makeHookTurn(2),
     ...makeHookTurn(3),
     ...makeHookTurn(4),
   ];
-  const first = coordinator.handleContextHook({ sessionID: "ses_big", system: [], messages });
+
+  // Below 180k: no reminder
+  state.previousTotalInputTokens = 150_000;
+  assert.equal(coordinator.handleContextHook({ sessionID: "ses_big", system: [], messages: [...messages] }), null);
+
+  // Crosses >= 180k: emits once
+  state.previousTotalInputTokens = 185_000;
+  const first = coordinator.handleContextHook({ sessionID: "ses_big", system: [], messages: [...messages] });
   assert.ok(first);
   assert.match(first, /<ea-prune-hint>/);
   assert.match(first, /\/ea-prune/);
 
-  // Does not spam on the next step at similar token count
-  const second = coordinator.handleContextHook({ sessionID: "ses_big", system: [], messages: [...messages] });
-  assert.equal(second, null);
+  // Stays >= 180k (even much higher): never reminds again
+  state.previousTotalInputTokens = 320_000;
+  assert.equal(coordinator.handleContextHook({ sessionID: "ses_big", system: [], messages: [...messages] }), null);
+
+  // Drops below 180k (e.g. after /ea-prune): re-arms
+  state.previousTotalInputTokens = 90_000;
+  assert.equal(coordinator.handleContextHook({ sessionID: "ses_big", system: [], messages: [...messages] }), null);
+
+  // Crosses >= 180k again: emits once more
+  state.previousTotalInputTokens = 182_000;
+  const again = coordinator.handleContextHook({ sessionID: "ses_big", system: [], messages: [...messages] });
+  assert.ok(again);
+  assert.match(again, /<ea-prune-hint>/);
 });
 
 test("formatFootprint supports English and truncates >5 modified files", () => {
@@ -431,4 +446,31 @@ test("formatFootprint supports English and truncates >5 modified files", () => {
   ], { keepRecent: 1 });
   assert.equal(analysis.pruneUpToTurn, 1);
   assert.equal(analysis.prunedTurns, 1);
+});
+
+test("pruneHookMessages compresses verbose <ea-flow> and <ea-profile> tags in pruned user messages to compact markers", () => {
+  const flowMsg = {
+    role: "user",
+    content: [
+      {
+        type: "text",
+        text: 'Build billing\n\n<ea-flow round="1" phase="design">\nThis replaces earlier phase guidance.\n# Flow Phase 1/4: DESIGN\nLong verbose instructions...\n</ea-flow>',
+      },
+    ],
+  };
+  const profileMsg = {
+    role: "user",
+    content: 'Fix auth\n\n<ea-profile name="sprint">\n# Sprint Mode\nLong sprint rules...\n</ea-profile>',
+  };
+  const messages = [
+    flowMsg,
+    { role: "assistant", content: [{ type: "text", text: "Spec done." }] },
+    profileMsg,
+    { role: "assistant", content: [{ type: "text", text: "Auth fixed." }] },
+    { role: "user", content: "Current active turn" },
+  ];
+  const res = pruneHookMessages(messages, { pruneUpToTurn: 2 }, { language: "en" });
+  assert.equal(res.messages[0].content[0].text, "Build billing\n\n[ea-flow: r1 design]");
+  assert.equal(res.messages[2].content, "Fix auth\n\n[ea-profile: sprint]");
+  assert.equal(res.messages[4].content, "Current active turn");
 });

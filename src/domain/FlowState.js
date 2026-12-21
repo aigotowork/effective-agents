@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import {
+  FLOW_AUDIT_SCOPES,
   FLOW_GATE_MODES,
   FLOW_PHASES,
   FLOW_PHASE_ORDER,
@@ -10,6 +11,7 @@ import {
 
 const VALID_PHASES = new Set(FLOW_PHASE_ORDER);
 const VALID_GATE_MODES = new Set(Object.values(FLOW_GATE_MODES));
+const VALID_AUDIT_SCOPES = new Set(Object.values(FLOW_AUDIT_SCOPES));
 
 const phases = { design: "设计", build: "开发", "blind-audit": "盲评", triage: "决策", ship: "交付", spike: "实验" };
 const modes = { auto: "全自动", gates: "半自动", manual: "手动" };
@@ -41,11 +43,17 @@ export function flowReceipt(action, snap, from) {
     }
     case "advance": {
       if (from === "triage" && snap.phase === "design") {
-        const reason = counts(snap.previousAudit) ? `${blockers(snap.previousAudit)} 个阻断问题` : "需要修复";
-        return `[ea] ${reason} · 进入${round}修复`;
+        const reason = counts(snap.previousAudit) ? `${blockers(snap.previousAudit)} 个阻断问题` : "需要重设计";
+        return `[ea] ${reason} · 进入${round}设计`;
+      }
+      if (from === "triage" && snap.phase === "build") {
+        const reason = counts(snap.previousAudit) ? `${blockers(snap.previousAudit)} 个问题` : "局部修复";
+        const scopeLabel = snap.auditScope === "none" ? "修完直发" : snap.auditScope === "targeted" ? "修完定向盲评" : "修完盲评";
+        return `[ea] ${reason} · ${round}同轮修复（${scopeLabel}）`;
       }
       const detail = audit && (from === "blind-audit" || from === "triage") ? ` · ${audit}` : "";
-      return `[ea] ${round} · ${phases[from]} → ${here}${detail}`;
+      const auditTag = snap.phase === "blind-audit" && snap.auditScope === "targeted" ? "（定向增量）" : "";
+      return `[ea] ${round} · ${phases[from]} → ${here}${auditTag}${detail}`;
     }
   }
 }
@@ -93,6 +101,7 @@ export class FlowState {
     this.goal = "";
     this.phase = FLOW_PHASES.DESIGN;
     this.gateMode = this.defaultGateMode;
+    this.auditScope = FLOW_AUDIT_SCOPES.FULL;
     this.round = 1;
     this.audit = {
       p0: null,
@@ -149,6 +158,7 @@ export class FlowState {
       this.goal = typeof raw.goal === "string" ? raw.goal : "";
       this.phase = raw.phase;
       this.gateMode = VALID_GATE_MODES.has(raw.gateMode) ? raw.gateMode : this.defaultGateMode;
+      this.auditScope = VALID_AUDIT_SCOPES.has(raw.auditScope) ? raw.auditScope : FLOW_AUDIT_SCOPES.FULL;
       this.round = Number.isInteger(raw.round) && raw.round >= 1 ? raw.round : 1;
       const rawAudit = raw.audit && typeof raw.audit === "object" ? raw.audit : {};
       this.audit = {
@@ -208,6 +218,7 @@ export class FlowState {
         goal: this.goal,
         phase: this.phase,
         gateMode: this.gateMode,
+        auditScope: this.auditScope,
         round: this.round,
         artifacts: {
           spec: `${this.artifactDir}/spec.md`,
@@ -247,6 +258,7 @@ export class FlowState {
     this.gateMode = this.defaultGateMode;
     this.goal = typeof goal === "string" ? goal.trim() : "";
     this.phase = FLOW_PHASES.DESIGN;
+    this.auditScope = FLOW_AUDIT_SCOPES.FULL;
     if (VALID_GATE_MODES.has(options.gateMode)) {
       this.gateMode = options.gateMode;
     }
@@ -285,10 +297,71 @@ export class FlowState {
   }
 
   /**
-   * Whether the lead agent is allowed to advance out of the current phase autonomously.
-   * @param {{ maxAutoRounds?: number }} [options]
+   * Resolve TRIAGE routing given current audit counts and optional agent/user overrides.
+   * Default policy:
+   * - P0=0, P1=0 -> SHIP
+   * - Minor blockers (P0 < severeP0 && P1 < severeP1) -> same-round BUILD with auditScope="none" (fix & verify -> SHIP)
+   * - Severe blockers (P0 >= severeP0 || P1 >= severeP1) -> next-round DESIGN with auditScope="targeted" (hard floor: cannot skip audit)
+   * Agent may override `target` (`build` | `design` | `ship`) and `auditScope` (`none` | `targeted` | `full`).
    */
-  canAgentAdvance({ maxAutoRounds = 3 } = {}) {
+  resolveTriageRoute({
+    force = false,
+    target = null,
+    auditScope = null,
+    severeP0Threshold = 2,
+    severeP1Threshold = 5,
+  } = {}) {
+    const hasCounts = this.audit.p0 !== null && this.audit.p1 !== null;
+    const p0 = hasCounts ? this.audit.p0 : 0;
+    const p1 = hasCounts ? this.audit.p1 : 0;
+    const hasBlocking = hasCounts && (p0 > 0 || p1 > 0);
+    const isSevere = hasCounts && (p0 >= severeP0Threshold || p1 >= severeP1Threshold);
+
+    const cleanTarget = target && [FLOW_PHASES.BUILD, FLOW_PHASES.DESIGN, FLOW_PHASES.SHIP].includes(target) ? target : null;
+    const cleanScope = auditScope && VALID_AUDIT_SCOPES.has(auditScope) ? auditScope : null;
+
+    if (force) {
+      return { target: FLOW_PHASES.SHIP, auditScope: FLOW_AUDIT_SCOPES.NONE, nextRound: false, isSevere, hasBlocking };
+    }
+
+    if (!hasBlocking) {
+      const resolvedTarget = cleanTarget || FLOW_PHASES.SHIP;
+      const nextRound = resolvedTarget === FLOW_PHASES.DESIGN;
+      const resolvedScope =
+        cleanScope || (resolvedTarget === FLOW_PHASES.DESIGN ? FLOW_AUDIT_SCOPES.FULL : FLOW_AUDIT_SCOPES.NONE);
+      return { target: resolvedTarget, auditScope: resolvedScope, nextRound, isSevere, hasBlocking };
+    }
+
+    if (isSevere) {
+      const resolvedTarget = cleanTarget || FLOW_PHASES.DESIGN;
+      const nextRound = resolvedTarget === FLOW_PHASES.DESIGN;
+      // Hard floor for severe blockers: require at least targeted re-audit (never skip with "none")
+      const resolvedScope =
+        cleanScope === FLOW_AUDIT_SCOPES.FULL
+          ? FLOW_AUDIT_SCOPES.FULL
+          : FLOW_AUDIT_SCOPES.TARGETED;
+      return { target: resolvedTarget, auditScope: resolvedScope, nextRound, isSevere, hasBlocking };
+    }
+
+    // Minor blockers: default same-round BUILD -> SHIP without re-audit, unless agent opts in
+    const resolvedTarget = cleanTarget || FLOW_PHASES.BUILD;
+    const nextRound = resolvedTarget === FLOW_PHASES.DESIGN;
+    const resolvedScope =
+      cleanScope || (resolvedTarget === FLOW_PHASES.DESIGN ? FLOW_AUDIT_SCOPES.FULL : FLOW_AUDIT_SCOPES.NONE);
+    return { target: resolvedTarget, auditScope: resolvedScope, nextRound, isSevere, hasBlocking };
+  }
+
+  /**
+   * Whether the lead agent is allowed to advance out of the current phase autonomously.
+   * @param {{ maxAutoRounds?: number, target?: string | null, auditScope?: string | null, severeP0Threshold?: number, severeP1Threshold?: number }} [options]
+   */
+  canAgentAdvance({
+    maxAutoRounds = 3,
+    target = null,
+    auditScope = null,
+    severeP0Threshold = 2,
+    severeP1Threshold = 5,
+  } = {}) {
     if (!this.active) return false;
     if (this.gateMode === FLOW_GATE_MODES.MANUAL) return false;
     if (this.gateMode === FLOW_GATE_MODES.GATES) {
@@ -296,11 +369,10 @@ export class FlowState {
     }
     // AUTO mode: allow all phases except TRIAGE reloop beyond maxAutoRounds
     if (this.phase === FLOW_PHASES.TRIAGE) {
-      const hasBlocking =
-        this.audit.p0 !== null &&
-        this.audit.p1 !== null &&
-        (this.audit.p0 > 0 || this.audit.p1 > 0);
-      if (hasBlocking && this.round >= maxAutoRounds) return false;
+      const route = this.resolveTriageRoute({ target, auditScope, severeP0Threshold, severeP1Threshold });
+      if (route.hasBlocking && (route.nextRound || route.auditScope !== FLOW_AUDIT_SCOPES.NONE) && this.round >= maxAutoRounds) {
+        return false;
+      }
     }
     return true;
   }
@@ -308,9 +380,19 @@ export class FlowState {
   /**
    * Controlled phase transition invoked by the lead agent via `ea_flow_advance`.
    * Respects `gateMode` (`gates` / `auto` / `manual`) and `maxAutoRounds` safety cap.
-   * @param {{ summary?: string, p0?: number, p1?: number, p2?: number, maxAutoRounds?: number }} [options]
+   * @param {{ summary?: string, p0?: number, p1?: number, p2?: number, target?: string | null, auditScope?: string | null, maxAutoRounds?: number, severeP0Threshold?: number, severeP1Threshold?: number }} [options]
    */
-  advanceByAgent({ summary = "", p0, p1, p2, maxAutoRounds = 3 } = {}) {
+  advanceByAgent({
+    summary = "",
+    p0,
+    p1,
+    p2,
+    target = null,
+    auditScope = null,
+    maxAutoRounds = 3,
+    severeP0Threshold = 2,
+    severeP1Threshold = 5,
+  } = {}) {
     if (!this.active) {
       return { ok: false, reason: "not_active" };
     }
@@ -339,7 +421,7 @@ export class FlowState {
         const parsed = this.parseAuditCountsFromReport();
         if (parsed) this.recordAudit(parsed);
       }
-      if (!this.canAgentAdvance({ maxAutoRounds })) {
+      if (!this.canAgentAdvance({ maxAutoRounds, target, auditScope, severeP0Threshold, severeP1Threshold })) {
         return {
           ok: false,
           reason: "max_auto_rounds_reached",
@@ -350,7 +432,7 @@ export class FlowState {
       }
     }
 
-    const res = this.advance({ force: false });
+    const res = this.advance({ force: false, target, auditScope, severeP0Threshold, severeP1Threshold });
     if (!res.ok) return { ...res, from };
     if (summary && this.history.length > 0) {
       this.history[this.history.length - 1].note = `agent:${String(summary).trim().slice(0, 120)}`;
@@ -408,15 +490,20 @@ export class FlowState {
    * @param {string} targetPhase
    * @param {{ note?: string, nextRound?: boolean }} [options]
    */
-  setPhase(targetPhase, { note = "manual", nextRound = false } = {}) {
+  setPhase(targetPhase, { note = "manual", nextRound = false, recordPreviousAudit = false, auditScope = null } = {}) {
     if (!VALID_PHASES.has(targetPhase)) {
       return { ok: false, error: `Invalid phase: ${targetPhase}` };
     }
     const prev = this.active ? this.phase : null;
     this.active = true;
-    const previousAudit = nextRound ? { ...this.audit } : null;
+    const previousAudit = nextRound || recordPreviousAudit ? { ...this.audit } : null;
+    if (auditScope && VALID_AUDIT_SCOPES.has(auditScope)) {
+      this.auditScope = auditScope;
+    }
     if (nextRound) {
       this.round += 1;
+      this.audit = { p0: null, p1: null, p2: null, reportPath: this.auditReportPath };
+    } else if (recordPreviousAudit && this.auditScope !== FLOW_AUDIT_SCOPES.NONE) {
       this.audit = { p0: null, p1: null, p2: null, reportPath: this.auditReportPath };
     }
     this.phase = targetPhase;
@@ -452,9 +539,9 @@ export class FlowState {
 
   /**
    * Advance to the next phase following the 4+1 convergence rules.
-   * @param {{ force?: boolean }} [options]
+   * @param {{ force?: boolean, target?: string | null, auditScope?: string | null, severeP0Threshold?: number, severeP1Threshold?: number }} [options]
    */
-  advance({ force = false } = {}) {
+  advance({ force = false, target = null, auditScope = null, severeP0Threshold = 2, severeP1Threshold = 5 } = {}) {
     if (!this.active) {
       return { ok: false, reason: "not_active" };
     }
@@ -463,7 +550,11 @@ export class FlowState {
       return this.setPhase(FLOW_PHASES.BUILD, { note: "advance" });
     }
     if (from === FLOW_PHASES.BUILD) {
-      return this.setPhase(FLOW_PHASES.BLIND_AUDIT, { note: "advance" });
+      const effectiveScope = auditScope && VALID_AUDIT_SCOPES.has(auditScope) ? auditScope : this.auditScope;
+      if (effectiveScope === FLOW_AUDIT_SCOPES.NONE) {
+        return this.setPhase(FLOW_PHASES.SHIP, { note: "build_fix_to_ship", auditScope: FLOW_AUDIT_SCOPES.NONE });
+      }
+      return this.setPhase(FLOW_PHASES.BLIND_AUDIT, { note: "advance", auditScope: effectiveScope });
     }
     if (from === FLOW_PHASES.BLIND_AUDIT) {
       return this.setPhase(FLOW_PHASES.TRIAGE, { note: "advance" });
@@ -479,20 +570,44 @@ export class FlowState {
           autoParsed = true;
         }
       }
-      const hasBlocking = hasCounts && (this.audit.p0 > 0 || this.audit.p1 > 0);
-      if (hasBlocking && !force) {
+      const route = this.resolveTriageRoute({
+        force,
+        target,
+        auditScope,
+        severeP0Threshold,
+        severeP1Threshold,
+      });
+      if (route.target === FLOW_PHASES.DESIGN) {
         return {
-          ...this.setPhase(FLOW_PHASES.DESIGN, { note: "triage_reloop", nextRound: true }),
+          ...this.setPhase(FLOW_PHASES.DESIGN, {
+            note: "triage_reloop_design",
+            nextRound: true,
+            auditScope: route.auditScope,
+          }),
+          autoParsed,
+        };
+      }
+      if (route.target === FLOW_PHASES.BUILD) {
+        return {
+          ...this.setPhase(FLOW_PHASES.BUILD, {
+            note: "triage_fix_build",
+            nextRound: false,
+            recordPreviousAudit: true,
+            auditScope: route.auditScope,
+          }),
           autoParsed,
         };
       }
       return {
-        ...this.setPhase(FLOW_PHASES.SHIP, { note: force ? "triage_force_ship" : "triage_converged" }),
+        ...this.setPhase(FLOW_PHASES.SHIP, {
+          note: force ? "triage_force_ship" : "triage_converged",
+          auditScope: FLOW_AUDIT_SCOPES.NONE,
+        }),
         autoParsed,
       };
     }
     if (from === FLOW_PHASES.SPIKE) {
-      return this.setPhase(FLOW_PHASES.DESIGN, { note: "spike_concluded", nextRound: true });
+      return this.setPhase(FLOW_PHASES.DESIGN, { note: "spike_concluded", nextRound: true, auditScope: FLOW_AUDIT_SCOPES.FULL });
     }
     if (from === FLOW_PHASES.SHIP) {
       this.active = false;
@@ -525,6 +640,7 @@ export class FlowState {
       goal: this.goal,
       phase: this.phase,
       gateMode: this.gateMode,
+      auditScope: this.auditScope,
       round: this.round,
       artifactDir: this.artifactDir,
       roundDir: this.roundDir,

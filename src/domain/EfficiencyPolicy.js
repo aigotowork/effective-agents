@@ -133,6 +133,31 @@ export class EfficiencyPolicy {
   }
 
   /**
+   * True when a step reaches a high-throughput peak (macro window reset):
+   * - outputTokens >= peakOutputTokens (default 5000), OR
+   * - inputDeltaTokens >= peakInputDeltaTokens (default 8000), OR
+   * - toolCount >= peakBatchTools (default 6), OR
+   * - failure-free compound batch tool / file-backed batch script.
+   * @param {import("./StepMetrics.js").StepMetrics} step
+   * @returns {boolean}
+   */
+  isHighThroughputStep(step) {
+    if (!step) return false;
+    if (step.outputTokens >= this.config.peakOutputTokens) return true;
+    if (typeof step.inputDeltaTokens === "number" && step.inputDeltaTokens >= this.config.peakInputDeltaTokens) {
+      return true;
+    }
+    if (step.toolCount >= this.config.peakBatchTools) return true;
+    if (step.failedToolCount === 0) {
+      if (step.scriptBatchCount > 0) return true;
+      for (const name of step.toolNames) {
+        if (this.compoundBatchTools.has(String(name).toLowerCase())) return true;
+      }
+    }
+    return false;
+  }
+
+  /**
    * True when a single failure-free exec step immediately verifies a preceding write step.
    * Exempt as neutral (preserves streak without incrementing) so clean 1-file edit->test
    * fixes never falsely trigger micro-patching, while repeated edit->test->edit->test

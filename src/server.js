@@ -188,6 +188,29 @@ export default {
         }
       };
 
+      // Persist enforced guard reminders into the real session message history (zero extra model turn)
+      // so subsequent steps continue to see the guidance during the long cooldown window.
+      if (ctx.session && typeof ctx.session.synthetic === "function") {
+        coordinator.setGuardPersistListener((sessionID, directive, pending) => {
+          const desc = `[ea] Guard L${pending?.level || 1} · ${pending?.pattern || "guard"}`;
+          void Promise.resolve(
+            ctx.session.synthetic({
+              sessionID,
+              text: directive,
+              description: desc,
+              delivery: "steer",
+              resume: false,
+              metadata: {
+                source: PLUGIN_ID,
+                action: "guard-intervention",
+                pattern: pending?.pattern || "guard",
+                level: pending?.level || 1,
+              },
+            }),
+          ).catch(() => {});
+        });
+      }
+
       if (ctx.tool && typeof ctx.tool.transform === "function") {
         const toolReg = await ctx.tool.transform((editor) => {
           editor.add({
@@ -215,6 +238,16 @@ export default {
                   type: "integer",
                   minimum: 0,
                   description: "Optional P2 count.",
+                },
+                target: {
+                  type: "string",
+                  enum: ["build", "design", "ship"],
+                  description: "Optional TRIAGE routing override: build (same-round fix), design (next-round redesign), or ship.",
+                },
+                auditScope: {
+                  type: "string",
+                  enum: ["none", "targeted", "full"],
+                  description: "Optional post-BUILD audit scope: none (ship after verification), targeted (re-audit prior P0/P1 & diff), or full.",
                 },
               },
               additionalProperties: false,

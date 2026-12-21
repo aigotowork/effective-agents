@@ -48,6 +48,64 @@ function safeStringify(value) {
   }
 }
 
+const EA_FLOW_BLOCK_RE = /<ea-flow\s+round="(\d+)"\s+phase="([^"]+)"[^>]*>[\s\S]*?<\/ea-flow>/gi;
+const EA_PROFILE_BLOCK_RE = /<ea-profile\s+name="([^"]+)"[^>]*>[\s\S]*?<\/ea-profile>/gi;
+const EA_REMINDER_BLOCK_RE = /<system-reminder\s+source="effective-agents"[^>]*>[\s\S]*?<\/system-reminder>/gi;
+const EA_PRUNE_HINT_BLOCK_RE = /<ea-prune-hint>[\s\S]*?<\/ea-prune-hint>/gi;
+
+/**
+ * Replace verbose EA-injected mode/flow blocks inside a pruned historical user message
+ * with compact 1-line mode markers, preserving the user's original prompt text intact.
+ * @param {string} text
+ * @returns {string}
+ */
+export function stripEaTagsFromText(text) {
+  if (typeof text !== "string" || !text) return text;
+  if (!text.includes("<ea-") && !text.includes("source=\"effective-agents\"")) return text;
+  const cleaned = text
+    .replace(EA_FLOW_BLOCK_RE, (_, round, phase) => `[ea-flow: r${round} ${phase}]`)
+    .replace(EA_PROFILE_BLOCK_RE, (_, name) => `[ea-profile: ${name}]`)
+    .replace(EA_REMINDER_BLOCK_RE, "")
+    .replace(EA_PRUNE_HINT_BLOCK_RE, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  return cleaned;
+}
+
+/**
+ * Return a shallow copy of a pruned historical user message with verbose EA directive
+ * tags compressed to compact markers (never mutates original message object).
+ * @param {any} msg
+ * @returns {any}
+ */
+export function stripEaTagsFromUserMessage(msg) {
+  if (!msg || typeof msg !== "object") return msg;
+  if (typeof msg.content === "string") {
+    const next = stripEaTagsFromText(msg.content);
+    return next === msg.content ? msg : { ...msg, content: next };
+  }
+  if (Array.isArray(msg.content)) {
+    let changed = false;
+    const nextParts = [];
+    for (const part of msg.content) {
+      if (part && typeof part === "object" && part.type === "text" && typeof part.text === "string") {
+        const next = stripEaTagsFromText(part.text);
+        if (next !== part.text) {
+          changed = true;
+          if (next) nextParts.push({ ...part, text: next });
+        } else {
+          nextParts.push(part);
+        }
+      } else {
+        nextParts.push(part);
+      }
+    }
+    if (!changed) return msg;
+    return { ...msg, content: nextParts.length > 0 ? nextParts : [{ type: "text", text: "[ea]" }] };
+  }
+  return msg;
+}
+
 /**
  * Extract plain text from a Hook Message (`role`/`content`) or SessionMessageInfo.
  * @param {any} msg
@@ -380,9 +438,9 @@ export function pruneHookMessages(messages, watermark, { language = "en" } = {})
       continue;
     }
 
-    // Prune this historical turn: keep user prompt + 1-line footprint + final assistant text
+    // Prune this historical turn: keep user prompt (with verbose EA tags compressed) + 1-line footprint + final assistant text
     prunedTurns += 1;
-    output.push(turn.userMessage);
+    output.push(stripEaTagsFromUserMessage(turn.userMessage));
 
     const summary = summarizeHookTurn(turn.messages);
     output.push(...turn.messages.filter(isInstructionUpdate));
@@ -566,7 +624,8 @@ export function analyzeSessionContext(sessionMessages, { keepRecent = 1, languag
 
     const footprint = formatFootprint(turnToolCalls, turnFiles, language);
     const keptText = [footprint, finalCleanText || fallbackText].filter(Boolean).join("\n\n");
-    const kept = userTokens + estimateTokens(keptText);
+    const keptUserTokens = estimateTokens(stripEaTagsFromText(extractMessageText(turn.userMsg)));
+    const kept = keptUserTokens + estimateTokens(keptText);
     if (turn.realIndex <= prior) beforeTokens += kept;
     if (turn.realIndex <= pruneUpToTurn) afterTokens += kept;
     if (turn.realIndex > prior && turn.realIndex <= pruneUpToTurn) {

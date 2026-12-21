@@ -55,6 +55,7 @@ export class SessionEfficiencyState {
     this.lastContextEstTokens = null;
     this.previousTotalInputTokens = null;
     this.consecutiveLowSteps = 0;
+    this.turnLowPeakStreak = 0;
     this.turnStepCount = 0;
     this.turnHasWriteOrDispatch = false;
     this.cooldownRemaining = 0;
@@ -88,8 +89,8 @@ export class SessionEfficiencyState {
     this.pruneState = null;
     /** @type {Record<string, any> | null} */
     this.lastPruneStats = null;
-    /** Token level at which the last gentle `/ea prune` reminder was emitted. */
-    this.lastPruneReminderTokens = 0;
+    /** Armed state for the 180k high-context prune reminder (fires once, re-arms only after dropping below threshold). */
+    this.pruneReminderArmed = true;
 
     /**
      * Active step accumulator keyed by assistantMessageID.
@@ -226,6 +227,7 @@ export class SessionEfficiencyState {
    */
   onNewUserTurn() {
     this.consecutiveLowSteps = 0;
+    this.turnLowPeakStreak = 0;
     this.turnStepCount = 0;
     this.turnHasWriteOrDispatch = false;
     this.lastInterventionLevel = INTERVENTION_LEVELS.NONE;
@@ -348,6 +350,7 @@ export class SessionEfficiencyState {
     if (evaluation.exempt) {
       if (!evaluation.preserveStreak && step.isFinalStopWithoutTools) {
         this.consecutiveLowSteps = 0;
+        this.turnLowPeakStreak = 0;
         this.turnStepCount = 0;
         this.turnHasWriteOrDispatch = false;
         this.lastInterventionLevel = INTERVENTION_LEVELS.NONE;
@@ -381,6 +384,18 @@ export class SessionEfficiencyState {
     }
 
     const sprintPacing = this.#evaluateSprintPacing(profile, policy, evaluation, flowPhase, spikeBudgetSteps);
+    const throughputWindow = policy.config.throughputWindowSteps || 0;
+    if (throughputWindow > 0) {
+      if (policy.isHighThroughputStep(step)) {
+        this.turnLowPeakStreak = 0;
+      } else {
+        this.turnLowPeakStreak += 1;
+      }
+    }
+    const conservativeBatchRisk = throughputWindow > 0 && this.turnLowPeakStreak >= throughputWindow;
+    const conservativeSignal = conservativeBatchRisk
+      ? `no_peak_in_${this.turnLowPeakStreak}_steps(out<${policy.config.peakOutputTokens},din<${policy.config.peakInputDeltaTokens},tools<${policy.config.peakBatchTools})`
+      : null;
 
     if (evaluation.lowEfficiency) {
       this.consecutiveLowSteps += 1;
@@ -479,6 +494,25 @@ export class SessionEfficiencyState {
         };
       }
 
+      if (conservativeBatchRisk && this.cooldownRemaining === 0) {
+        this.pendingIntervention = Object.freeze({
+          level: INTERVENTION_LEVELS.BATCH_REPLAN,
+          pattern: ANTI_PATTERNS.CONSERVATIVE_BATCHING,
+          consecutiveLowSteps: this.turnLowPeakStreak,
+          reasons: Object.freeze([`conservative_batching(${this.turnLowPeakStreak}/${throughputWindow})`]),
+          structuralSignals: Object.freeze([conservativeSignal]),
+          latestStep: step,
+        });
+        return {
+          step,
+          evaluation,
+          structural,
+          intervention: this.pendingIntervention,
+          suppressedByCooldown: false,
+          preIntervention: false,
+        };
+      }
+
       return {
         step,
         evaluation,
@@ -499,7 +533,8 @@ export class SessionEfficiencyState {
     } else if (
       this.consecutiveLowSteps >= policy.config.consecutiveThreshold ||
       structural.readThrashRisk ||
-      Boolean(sprintPacing)
+      Boolean(sprintPacing) ||
+      conservativeBatchRisk
     ) {
       level = INTERVENTION_LEVELS.BATCH_REPLAN;
     }
@@ -533,25 +568,38 @@ export class SessionEfficiencyState {
     }
 
     const useSprintPacing = Boolean(sprintPacing && !structural.retryRisk);
+    const useConservative = Boolean(
+      !useSprintPacing &&
+        !structural.retryRisk &&
+        !structural.readThrashRisk &&
+        this.consecutiveLowSteps < policy.config.consecutiveThreshold &&
+        conservativeBatchRisk,
+    );
     const pattern = useSprintPacing
       ? ANTI_PATTERNS.SPRINT_PACING
-      : policy.classifyAntiPattern({
-          recentSteps: this.recentSteps,
-          consecutiveLowSteps: this.consecutiveLowSteps,
-          level,
-          structural,
-        });
+      : useConservative
+        ? ANTI_PATTERNS.CONSERVATIVE_BATCHING
+        : policy.classifyAntiPattern({
+            recentSteps: this.recentSteps,
+            consecutiveLowSteps: this.consecutiveLowSteps,
+            level,
+            structural,
+          });
 
     this.pendingIntervention = Object.freeze({
       level,
       pattern,
-      consecutiveLowSteps: this.consecutiveLowSteps,
+      consecutiveLowSteps: useConservative ? this.turnLowPeakStreak : this.consecutiveLowSteps,
       reasons: useSprintPacing
         ? Object.freeze([sprintPacing.signal, ...evaluation.reasons])
-        : evaluation.reasons,
+        : useConservative
+          ? Object.freeze([`conservative_batching(${this.turnLowPeakStreak}/${throughputWindow})`, ...evaluation.reasons])
+          : evaluation.reasons,
       structuralSignals: useSprintPacing
         ? Object.freeze([sprintPacing.signal, ...structural.signals])
-        : structural.signals,
+        : useConservative
+          ? Object.freeze([conservativeSignal, ...structural.signals])
+          : structural.signals,
       latestStep: step,
       ...(useSprintPacing
         ? {
@@ -587,12 +635,17 @@ export class SessionEfficiencyState {
     // cancel the stale intervention instead of nagging the next turn.
     if (policy && this.inFlightSteps.size > 0 && current.pattern !== ANTI_PATTERNS.SPRINT_PACING) {
       for (const bucket of this.inFlightSteps.values()) {
-        if (
-          policy.classifyBatchActivity(bucket.toolNames, bucket.failedCount, bucket.scriptBatchCount)
-            .batched
-        ) {
+        const isConservative = current.pattern === ANTI_PATTERNS.CONSERVATIVE_BATCHING;
+        const inFlightHit = isConservative
+          ? bucket.toolNames.length >= policy.config.peakBatchTools ||
+            (bucket.failedCount === 0 &&
+              (bucket.scriptBatchCount > 0 ||
+                bucket.toolNames.some((n) => policy.compoundBatchTools.has(String(n).toLowerCase()))))
+          : policy.classifyBatchActivity(bucket.toolNames, bucket.failedCount, bucket.scriptBatchCount).batched;
+        if (inFlightHit) {
           this.pendingIntervention = null;
           this.consecutiveLowSteps = 0;
+          if (isConservative) this.turnLowPeakStreak = 0;
           this.lastInterventionLevel = INTERVENTION_LEVELS.NONE;
           return null;
         }
@@ -600,6 +653,9 @@ export class SessionEfficiencyState {
     }
 
     this.pendingIntervention = null;
+    if (current.pattern === ANTI_PATTERNS.CONSERVATIVE_BATCHING) {
+      this.turnLowPeakStreak = 0;
+    }
     this.lastInterventionLevel = current.level;
     this.lastGuardEvent = {
       level: current.level,
@@ -680,6 +736,7 @@ export class SessionEfficiencyState {
 
   resetStreak() {
     this.consecutiveLowSteps = 0;
+    this.turnLowPeakStreak = 0;
     this.turnStepCount = 0;
     this.turnHasWriteOrDispatch = false;
     this.cooldownRemaining = 0;

@@ -7,6 +7,7 @@ const PATTERN_TO_TEMPLATE = Object.freeze({
   [ANTI_PATTERNS.RETRY_LOOP]: "retry-loop",
   [ANTI_PATTERNS.STALLED_DRIFT]: "stalled-drift",
   [ANTI_PATTERNS.SPRINT_PACING]: "sprint-pacing",
+  [ANTI_PATTERNS.CONSERVATIVE_BATCHING]: "conservative-batching",
 });
 
 const PROFILE_TO_TEMPLATE = Object.freeze({
@@ -86,13 +87,37 @@ export class InterventionComposer {
 
     const spike = flowSnapshot.spike;
     const gateMode = flowSnapshot.gateMode || FLOW_GATE_MODES.AUTO;
-    const transitionInstruction = this.#formatFlowTransition(flowSnapshot.phase, gateMode, isEn);
+    const auditScope = flowSnapshot.auditScope || "full";
+    const transitionInstruction = this.#formatFlowTransition(flowSnapshot.phase, gateMode, isEn, auditScope);
+    const auditScopeNote =
+      auditScope === "targeted"
+        ? isEn
+          ? "**Targeted Re-Audit Scope**: verify ONLY the previously reported P0/P1 findings and the fix diff. Do not run a full re-audit of unrelated areas."
+          : "**定向增量盲评范围**：仅核销上一轮未清零的 P0/P1 问题清单及本次修复 diff，不要对无关模块做全量重审。"
+        : isEn
+          ? "**Full Blind Audit Scope**: evaluate the delivered product as a whole."
+          : "**全量盲评范围**：从产品全局独立评估实际交付质量。";
+    const buildModeNote =
+      auditScope === "none"
+        ? isEn
+          ? "This is a same-round targeted fix pass; once full verification passes, advance directly to `SHIP` without another blind audit."
+          : "本轮为同轮局部修复；全量验证通过后直接进入 `SHIP` 收口，无需再做盲评。"
+        : auditScope === "targeted"
+          ? isEn
+            ? "After fixing and verifying, advance to a targeted incremental `BLIND_AUDIT` focused on prior P0/P1 findings."
+            : "修复并验证通过后，进入定向增量 `BLIND_AUDIT` 仅复核上次 P0/P1 问题。"
+          : isEn
+            ? "Design boundaries are frozen from `DESIGN`; focus strictly on high-density implementation, integration, and unified verification."
+            : "设计边界已在 `DESIGN` 冻结，本阶段专注高密度实现、集成装配与全量验证。";
     return this.registry.render(this.config.language, templateName, {
       round: flowSnapshot.round,
       nextRound: flowSnapshot.round + 1,
       goalSuffix,
       artifactDir: flowSnapshot.artifactDir,
       gateMode,
+      auditScope,
+      auditScopeNote,
+      buildModeNote,
       transitionInstruction,
       auditReportPath: flowSnapshot.auditReportPath,
       prevAuditPath,
@@ -115,7 +140,7 @@ export class InterventionComposer {
    * @param {boolean} isEn
    * @returns {string}
    */
-  #formatFlowTransition(phase, gateMode, isEn) {
+  #formatFlowTransition(phase, gateMode, isEn, auditScope = "full") {
     const autoInGates =
       phase === FLOW_PHASES.BUILD ||
       phase === FLOW_PHASES.BLIND_AUDIT ||
@@ -124,11 +149,12 @@ export class InterventionComposer {
       gateMode === FLOW_GATE_MODES.AUTO ||
       (gateMode === FLOW_GATE_MODES.GATES && autoInGates);
 
+    const buildNext = auditScope === "none" ? "SHIP" : auditScope === "targeted" ? (isEn ? "targeted BLIND_AUDIT" : "定向增量 BLIND_AUDIT") : "BLIND_AUDIT";
     const nextLabelMap = {
       [FLOW_PHASES.DESIGN]: "BUILD",
-      [FLOW_PHASES.BUILD]: "BLIND_AUDIT",
+      [FLOW_PHASES.BUILD]: buildNext,
       [FLOW_PHASES.BLIND_AUDIT]: "TRIAGE",
-      [FLOW_PHASES.TRIAGE]: isEn ? "SHIP or next DESIGN" : "SHIP 或下一轮 DESIGN",
+      [FLOW_PHASES.TRIAGE]: isEn ? "SHIP, same-round BUILD, or next DESIGN" : "SHIP、同轮 BUILD 或下一轮 DESIGN",
       [FLOW_PHASES.SPIKE]: isEn ? "next DESIGN" : "下一轮 DESIGN",
       [FLOW_PHASES.SHIP]: isEn ? "workflow completion" : "完成并关闭工作流",
     };

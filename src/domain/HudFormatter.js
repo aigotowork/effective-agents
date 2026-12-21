@@ -6,6 +6,7 @@ const PATTERN_SHORT_LABELS = Object.freeze({
   [ANTI_PATTERNS.RETRY_LOOP]: "retry-loop",
   [ANTI_PATTERNS.STALLED_DRIFT]: "stalled",
   [ANTI_PATTERNS.SPRINT_PACING]: "pacing",
+  [ANTI_PATTERNS.CONSERVATIVE_BATCHING]: "low-batch",
 });
 
 const PATTERN_ZH_TITLES = Object.freeze({
@@ -14,6 +15,7 @@ const PATTERN_ZH_TITLES = Object.freeze({
   [ANTI_PATTERNS.RETRY_LOOP]: "重复报错循环（需停下审视根因）",
   [ANTI_PATTERNS.STALLED_DRIFT]: "空转漂移（低产出连续步）",
   [ANTI_PATTERNS.SPRINT_PACING]: "冲刺节奏预警（接近步数预算）",
+  [ANTI_PATTERNS.CONSERVATIVE_BATCHING]: "保守小批节奏（建议合并为大波次并行执行）",
 });
 
 /**

@@ -137,11 +137,22 @@ test("buildGuardAlertPayload formats L1/L2 guard and prune-reminder toast payloa
   const prune = buildGuardAlertPayload({
     sessionID: "s1",
     kind: "prune-reminder",
-    totalInputTokens: 112000,
+    totalInputTokens: 185000,
     unprunedOlderTurns: 4,
   });
   assert.equal(prune.variant, "info");
-  assert.match(prune.message, /112k tok.*4 轮.*\/ea-prune/);
+  assert.match(prune.message, /185k tok.*4 轮.*\/ea-prune/);
+
+  const conservative = buildGuardAlertPayload({
+    sessionID: "s1",
+    kind: "guard",
+    level: INTERVENTION_LEVELS.BATCH_REPLAN,
+    pattern: ANTI_PATTERNS.CONSERVATIVE_BATCHING,
+    shadow: false,
+  });
+  assert.equal(conservative.variant, "warning");
+  assert.match(conservative.title, /EA Guard L1 · low-batch/);
+  assert.match(conservative.message, /保守小批节奏/);
 });
 
 test("server plugin tracks rolling 3-slot I/O queue, trace history, RPC methods, and guard_alert events", async () => {
