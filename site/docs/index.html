@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>使用文档与命令速查 · Effective Agents v1.2.0</title>
+    <title>使用文档与命令速查 · Effective Agents v1.3.0</title>
     <link rel="icon" type="image/svg+xml" href="../brand/mark.svg" />
     <link rel="stylesheet" href="../styles.css" />
     <script>
@@ -113,6 +113,8 @@ curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh -s -- --unin
 /ea-spike &lt;假设&gt; [| 指标]          # 启动 6 步隔离 worktree 实验并立即执行
 
 /ea-mode enforce|shadow|off   # 全量治理 / 仅观测 / 临时关闭 / reset（当前会话）
+/ea-hud [on | off | status]   # 终端会话底部工具调用与 Token 实时统计
+/ea-trace                     # 打开逐步、逐轮明细（也可点击统计或按 Ctrl+Shift+E）
 /ea-dashboard [stop | status] # 手动启动/停止本地效能遥测 Web 面板（默认 4174，支持导出 HTML 报告）</pre>
             <p>打开会话，在输入输出图上点击任一步，查看缓存命中、输出量、工具调用和代码改动。明细表可按步或按轮切换。ΔIn 表示相邻两步的总输入差值，可为负数；均 ΔIn 只统计正增长。默认监听所有网卡，局域网内可访问。日志默认达到 10 MiB 后定期压缩为汇总数据。用 <code>/ea-dashboard --port 4175</code> 指定端口，使用完执行 <code>/ea-dashboard stop</code>。</p>
           </section>
@@ -228,7 +230,7 @@ node evals/ab-bench.mjs --tasks T1,T4 --arms control,baseline-only,full --timeou
 
     <footer class="site-footer">
       <div class="container footer-inner">
-        <span>Effective Agents v1.2.0 · Zero-Dependency OpenCode V2 Plugin · MIT © 2026 aigotowork</span>
+        <span>Effective Agents v1.3.0 · Zero-Dependency OpenCode V2 Plugin · MIT © 2026 aigotowork</span>
         <div class="footer-links">
           <a href="../">首页</a>
           <a href="../brand/">品牌规范</a>

@@ -41,6 +41,18 @@ export class SessionEfficiencyState {
     this.inheritedProfile = null;
     /** @type {StepMetrics[]} */
     this.recentSteps = [];
+    /**
+     * Rolling 3-slot I/O queue for bottom-right HUD (`in` / `out` alternating).
+     * @type {Array<{ kind: "in" | "out", tokens: number, cachePct?: number, pending?: boolean, stepIndex?: number }>}
+     */
+    this.ioQueue = [];
+    /**
+     * In-memory per-step trace ring buffer (up to 100 steps) for instant TUI trace modal.
+     * @type {Array<Record<string, any>>}
+     */
+    this.traceHistory = [];
+    /** Estimated message-array tokens at the previous context hook (for live pending ΔIn). */
+    this.lastContextEstTokens = null;
     this.previousTotalInputTokens = null;
     this.consecutiveLowSteps = 0;
     this.turnStepCount = 0;
@@ -55,6 +67,14 @@ export class SessionEfficiencyState {
     this.patternCounts = {};
     /** @type {PendingIntervention | null} */
     this.pendingIntervention = null;
+    /**
+     * Most recent guard intervention delivered (or queued) for TUI HUD display.
+     * Cleared automatically when a clean non-low-efficiency step completes or on a new user turn.
+     * @type {{ level: number, pattern: string, reasons: readonly string[], ts: number } | null}
+     */
+    this.lastGuardEvent = null;
+    /** Whether the bottom-right TUI HUD status strip is visible for this session. */
+    this.hudVisible = true;
     /**
      * Fixed context-pruning watermark for this session (persisted via `ctx.storage`).
      * @type {{
@@ -210,6 +230,7 @@ export class SessionEfficiencyState {
     this.turnHasWriteOrDispatch = false;
     this.lastInterventionLevel = INTERVENTION_LEVELS.NONE;
     this.pendingIntervention = null;
+    this.lastGuardEvent = null;
     this.preInterventionMessageIDs.clear();
   }
 
@@ -273,6 +294,7 @@ export class SessionEfficiencyState {
     const preIntervention = this.preInterventionMessageIDs.delete(stepPayload.messageID);
     const prevStep = this.recentSteps.length > 0 ? this.recentSteps[this.recentSteps.length - 1] : null;
 
+    const prevTotalInput = this.previousTotalInputTokens;
     const step = StepMetrics.fromStepData({
       messageID: stepPayload.messageID,
       agent: stepPayload.agent || bucket?.agent || "unknown",
@@ -292,6 +314,20 @@ export class SessionEfficiencyState {
     if (this.recentSteps.length > policy.config.windowSize) {
       this.recentSteps.shift();
     }
+
+    const cacheHitRatePct = step.totalInputTokens > 0
+      ? Math.min(100, Math.round((step.cacheReadTokens / step.totalInputTokens) * 100))
+      : 0;
+    const signedDeltaIn =
+      typeof prevTotalInput === "number" && prevTotalInput > 0 && step.totalInputTokens > 0
+        ? step.totalInputTokens - prevTotalInput
+        : step.totalInputTokens;
+    this.pushCompletedStepIo({
+      deltaIn: signedDeltaIn,
+      outputTokens: step.outputTokens,
+      cachePct: cacheHitRatePct,
+      stepIndex: this.totalStepsObserved,
+    });
 
     if (!step.isProtocolFailure && !step.isFinalStopWithoutTools) {
       this.turnStepCount += 1;
@@ -351,6 +387,7 @@ export class SessionEfficiencyState {
     } else {
       this.consecutiveLowSteps = 0;
       this.pendingIntervention = null;
+      this.lastGuardEvent = null;
       if (!sprintPacing) {
         this.lastInterventionLevel = INTERVENTION_LEVELS.NONE;
       }
@@ -564,6 +601,12 @@ export class SessionEfficiencyState {
 
     this.pendingIntervention = null;
     this.lastInterventionLevel = current.level;
+    this.lastGuardEvent = {
+      level: current.level,
+      pattern: current.pattern,
+      reasons: current.reasons,
+      ts: Date.now(),
+    };
     this.cooldownRemaining = cooldownSteps;
     for (const msgID of this.inFlightSteps.keys()) {
       this.preInterventionMessageIDs.add(msgID);
@@ -577,6 +620,64 @@ export class SessionEfficiencyState {
     return current;
   }
 
+  /**
+   * Push a pending input-delta slot into the rolling 3-item I/O queue right before a model call.
+   * @param {number} deltaIn
+   */
+  pushPendingInputIo(deltaIn) {
+    const tokens = Math.round(Number(deltaIn) || 0);
+    const tail = this.ioQueue[this.ioQueue.length - 1];
+    if (tail && tail.kind === "in" && tail.pending) {
+      tail.tokens = tokens;
+      return;
+    }
+    this.ioQueue.push({ kind: "in", tokens, pending: true });
+    while (this.ioQueue.length > 3) this.ioQueue.shift();
+  }
+
+  /**
+   * Finalize the current step's input delta (replacing any pending slot) and append its output slot,
+   * keeping at most the latest 3 items in the rolling queue.
+   * @param {{ deltaIn: number, outputTokens: number, cachePct: number, stepIndex: number }} entry
+   */
+  pushCompletedStepIo({ deltaIn, outputTokens, cachePct, stepIndex }) {
+    const inTokens = Math.round(Number(deltaIn) || 0);
+    const outTokens = Math.max(0, Math.round(Number(outputTokens) || 0));
+    const tail = this.ioQueue[this.ioQueue.length - 1];
+    if (tail && tail.kind === "in" && tail.pending) {
+      tail.tokens = inTokens;
+      tail.pending = false;
+      tail.stepIndex = stepIndex;
+    } else {
+      this.ioQueue.push({ kind: "in", tokens: inTokens, pending: false, stepIndex });
+    }
+    this.ioQueue.push({
+      kind: "out",
+      tokens: outTokens,
+      cachePct: Math.max(0, Math.min(100, Math.round(Number(cachePct) || 0))),
+      pending: false,
+      stepIndex,
+    });
+    while (this.ioQueue.length > 3) this.ioQueue.shift();
+  }
+
+  /**
+   * Record a compact step entry in the in-memory trace ring buffer (max 100 steps).
+   * @param {Record<string, any>} entry
+   */
+  appendTraceEntry(entry) {
+    if (this.traceHistory.length > 0) {
+      const prev = this.traceHistory[this.traceHistory.length - 1];
+      if (prev.nextDeltaIn === null && typeof entry.totalInputTokens === "number") {
+        prev.nextDeltaIn = entry.totalInputTokens - prev.totalInputTokens;
+      }
+    }
+    this.traceHistory.push({ ...entry, nextDeltaIn: null });
+    if (this.traceHistory.length > 100) {
+      this.traceHistory.shift();
+    }
+  }
+
   resetStreak() {
     this.consecutiveLowSteps = 0;
     this.turnStepCount = 0;
@@ -584,6 +685,7 @@ export class SessionEfficiencyState {
     this.cooldownRemaining = 0;
     this.lastInterventionLevel = INTERVENTION_LEVELS.NONE;
     this.pendingIntervention = null;
+    this.lastGuardEvent = null;
     this.preInterventionMessageIDs.clear();
   }
 

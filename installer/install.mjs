@@ -84,6 +84,8 @@ function buildRuntimePackageJson() {
       exports: {
         ".": "./src/server.js",
         "./server": "./src/server.js",
+        "./tui": "./src/tui.tsx",
+        "./rpc": "./src/rpc.js",
       },
       private: true,
     },

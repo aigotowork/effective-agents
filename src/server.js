@@ -5,7 +5,9 @@ import {
   startSharedDashboard,
   stopSharedDashboard,
 } from "./dashboard/DashboardServer.js";
+import { TelemetryAggregator } from "./dashboard/TelemetryAggregator.js";
 import { EfficiencyCoordinator } from "./runtime/EfficiencyCoordinator.js";
+import { loadEaRpc } from "./rpc.js";
 import {
   LEAD_ONLY_SUBCOMMANDS,
   TARGETABLE_SUBCOMMANDS,
@@ -83,6 +85,47 @@ export default {
     };
 
     try {
+      // Expose real-time HUD & guard-alert RPC channel for the ./tui part
+      if (ctx?.rpc && typeof ctx.rpc.register === "function") {
+        try {
+          const eaRpc = await loadEaRpc();
+          const rpcReg = await ctx.rpc.register(eaRpc, {
+            getSessionHud: async (input) => {
+              const sid = typeof input?.sessionID === "string" ? input.sessionID : "";
+              return coordinator.getSessionHud(sid);
+            },
+            getSessionTrace: async (input) => {
+              const sid = typeof input?.sessionID === "string" ? input.sessionID : "";
+              const inMem = coordinator.getSessionTrace(sid);
+              if (inMem.steps.length > 0) return inMem;
+              try {
+                const logPath = coordinator.config.telemetryLogPath || DEFAULT_TELEMETRY_LOG_PATH;
+                const agg = new TelemetryAggregator(logPath, { dbPath: null });
+                const fallbackDetail = agg.getSessionDetail(sid);
+                return coordinator.getSessionTrace(sid, { fallbackDetail });
+              } catch {
+                return inMem;
+              }
+            },
+            setHudVisibility: async (input) => {
+              const sid = typeof input?.sessionID === "string" ? input.sessionID : "";
+              const visible = input?.visible !== false;
+              return coordinator.setSessionHudVisible(sid, visible);
+            },
+          });
+          if (rpcReg) {
+            registrations.push(rpcReg);
+            if (rpcReg.events && typeof rpcReg.events.emit === "function") {
+              coordinator.setHudListener((eventName, payload) => {
+                void Promise.resolve(rpcReg.events.emit(eventName, payload)).catch(() => {});
+              });
+            }
+          }
+        } catch {
+          // RPC registration is optional for headless/non-RPC hosts
+        }
+      }
+
       // Hydrate persisted per-session prune watermarks from ctx.storage (best-effort)
       if (ctx?.storage && typeof ctx.storage.scan === "function") {
         try {
@@ -518,6 +561,11 @@ export default {
             name: `${baseName}-mode`,
             sub: "mode",
             description: "切换运行时守卫模式 [#目标] <enforce | shadow | off | on | reset>",
+          },
+          {
+            name: `${baseName}-hud`,
+            sub: "hud",
+            description: "显示/隐藏终端底部实时效能状态栏 [on | off | status]",
           },
           {
             name: `${baseName}-dashboard`,

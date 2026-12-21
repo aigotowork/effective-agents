@@ -229,6 +229,47 @@ test("prune respects compaction, cached input, previous watermark and ignores UI
   assert.equal(repeat.removedToolCalls, 0);
 });
 
+test("background results belong to the originating turn and image costs are not reported as retained text", () => {
+  const text = '<background-result kind="subagent">' + 'result '.repeat(500) + '</background-result>';
+  const first = makeSessionContextTurn(1);
+  first[1].content[0].state.content = [{ type: "file", mime: "image/jpeg", uri: "data:image/jpeg;base64,AA==" }];
+  const sessionContext = [...first, { type: "synthetic", text }, ...makeSessionContextTurn(2), ...makeSessionContextTurn(3)];
+  sessionContext.at(-1).tokens = { input: 324901 };
+  const c = new EfficiencyCoordinator();
+  const result = c.executeCommand("media", "prune 1", { sessionContext });
+  assert.match(result.summary, /最近输入 324\.9k tokens · 消息文本预估 .*另移除 1 个附件/);
+  assert.equal(result.persistPrune.value.pruneUpToTurn, 2);
+  const recent = [...makeHookTurn(3), { role: "user", content: text }];
+  const messages = [...makeHookTurn(1), { role: "user", content: [{ type: "text", text }] }, ...makeHookTurn(2), ...recent];
+  assert.equal(segmentHookMessages(messages).realTurnCount, 3);
+  c.handleContextHook({ sessionID: "media", messages, system: [] });
+  assert.deepEqual(messages.slice(4), recent);
+  assert.equal(c.sessions.get("media").lastPruneStats.removedToolCalls, 4);
+});
+
+test("successive prune previews and outgoing history match a single prune against the same request", () => {
+  const sessionContext = Array.from({ length: 16 }, (_, i) => makeSessionContextTurn(i + 1)).flat();
+  sessionContext.at(-1).tokens = { input: 324900 };
+  const c = new EfficiencyCoordinator();
+  const prune = (id, keep) => c.executeCommand(id, `prune ${keep}`, { sessionContext });
+  const first = prune("chain", 2);
+  c.setSessionPruneState("reloaded", first.persistPrune.value);
+  assert.equal(prune("chain", 2).action, "prune-noop");
+  const second = prune("chain", 1);
+  assert.equal(second.summary, prune("direct", 1).summary);
+  assert.equal(second.summary, prune("reloaded", 1).summary);
+  assert.ok(second.persistPrune.value.preview.afterTokens < first.persistPrune.value.preview.afterTokens);
+  assert.match(second.summary, /剪枝 15 轮 · 移除 30 次/);
+  const render = sessionID => {
+    const messages = Array.from({ length: 16 }, (_, i) => makeHookTurn(i + 1)).flat();
+    c.handleContextHook({ sessionID, messages, system: [] });
+    return messages;
+  };
+  const outgoing = render("chain");
+  assert.deepEqual(outgoing, render("direct"));
+  assert.equal(outgoing.filter(m => m.role === "tool").length, 1);
+});
+
 test("native /ea prune, /ea prune all, /ea prune off, and ctx.storage persistence round-trip", async () => {
   const store = new Map();
   const sessionContext = [

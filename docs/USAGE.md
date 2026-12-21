@@ -1,4 +1,4 @@
-# Effective Agents 使用指南（v1.2.0）
+# Effective Agents 使用指南（v1.3.0）
 
 Effective Agents 采用**三层正交设计**，层与层之间零重叠、零冲突：
 - **执行节奏（Profile，三选一）**：`standard` / `sprint` / `sprint-team` — 管“单阶段内怎么发力”
@@ -51,6 +51,7 @@ Effective Agents 采用**三层正交设计**，层与层之间零重叠、零�
 /ea-team                      8 轮主从并发冲刺
 /ea-standard                  切回默认日常模式
 /ea-prune [all | N | off]     无损剪枝历史过程（默认留近1轮 / all全压 / off撤销）
+/ea-prune status               查看水位线、出站过滤量及最近请求的输入用量
 
 /ea-flow [--gates|--manual] <目标>  启动交付流并立即执行 DESIGN（默认自主推进）
 /ea-flow mode <gates|auto|manual>  切换门禁策略（决策设闸 / 全自动 / 全手动）
@@ -61,6 +62,8 @@ Effective Agents 采用**三层正交设计**，层与层之间零重叠、零�
 
 /ea                    查看当前状态与活跃 Flow
 /ea-mode shadow | enforce | off    观测 / 拦截 / 关闭（仅当前会话）
+/ea-hud [on | off | status]        显示/隐藏终端底部实时状态栏（点击状态栏或 /ea-trace 打开轨迹浮层）
+/ea-trace                          在终端打开当前会话按步/按轮轨迹浮层（快捷键 Ctrl+Shift+E）
 /ea-dashboard [stop | status]      启动/查看/停止面板（默认 4174），按步或按轮查看 Token 输入输出
 ```
 

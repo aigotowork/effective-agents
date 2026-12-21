@@ -756,6 +756,7 @@ test("phase prompts are append-only across steps; read phases suspend sprint wri
   }
   const next = c.executeFlowAdvanceTool("owner");
   assert.match(next.text, /phase="build"/);
+  assert.doesNotMatch(next.text, /focused/);
   assert.equal(next.persistPrune, null);
   const buildHistory = [...history, { role: "tool", content: next.text }];
   const request = structuredClone(buildHistory);
@@ -772,31 +773,51 @@ test("a lost tool handoff is restored at a stable boundary after pruning or comp
   const sessionID = "recovery";
   const start = c.executeCommand(sessionID, "flow 示例");
   const build = c.executeFlowAdvanceTool(sessionID);
+  const user = text => ({ role: "user", content: [{ type: "text", text }] });
   const raw = [
-    { role: "user", content: start.promptText },
+    user(start.promptText),
     { role: "assistant", content: [{ type: "tool-call", toolName: "ea_flow_advance" }] },
     { role: "tool", content: [{ type: "tool-result", toolName: "ea_flow_advance", output: build.text }] },
-    { role: "user", content: "继续" },
+    user("继续"),
   ];
   const render = messages => {
     const event = { sessionID, messages: structuredClone(messages), system: [] };
     c.handleContextHook(event);
+    for (const message of event.messages) assert.ok(Array.isArray(message.content), message.role);
     return event.messages;
   };
   assert.deepEqual(render(raw), raw);
   c.setSessionPruneState(sessionID, { pruneUpToTurn: 1 });
   const pruned = render(raw);
-  assert.equal(pruned.filter(m => String(m.content).includes('phase="build"')).length, 1);
-  assert.equal(pruned[0].content, start.promptText);
-  assert.match(pruned.at(-2).content, /本阶段指引/);
-  assert.equal(pruned.at(-1).content, "继续");
-  const checkpoint = [{ role: "user", content: "<conversation-checkpoint>summary</conversation-checkpoint>" }, raw.at(-1)];
+  assert.equal(pruned.filter(m => m.content.some(p => p.text?.includes('phase="build"'))).length, 1);
+  assert.deepEqual(pruned[0], raw[0]);
+  assert.equal(JSON.stringify(pruned).split("示例").length - 1, 1);
+  assert.match(pruned.at(-2).content[0].text, /本阶段指引/);
+  assert.deepEqual(pruned.at(-1), raw.at(-1));
+  const checkpoint = [user("<conversation-checkpoint>summary</conversation-checkpoint>"), raw.at(-1)];
   const restored = render(checkpoint);
-  assert.match(restored[1].content, /phase="build"/);
-  assert.deepEqual(render([...checkpoint, { role: "tool", content: "next" }]).slice(0, restored.length), restored);
+  assert.match(restored[1].content[0].text, /phase="build"/);
+  assert.match(restored[1].content[0].text, /示例/);
+  assert.deepEqual(render([...checkpoint, { role: "tool", content: [{ type: "tool-result", output: "next" }] }]).slice(0, restored.length), restored);
   assert.deepEqual(render(restored), restored);
+  const audit = c.executeCommand(sessionID, "next");
+  assert.doesNotMatch(audit.promptText, /示例/);
+  const afterAdvance = render([...checkpoint, user(audit.promptText)]);
+  assert.deepEqual(afterAdvance[1], user("示例"));
+  assert.equal(JSON.stringify(afterAdvance).split("示例").length - 1, 1);
   c.executeCommand(sessionID, "flow stop");
   assert.deepEqual(render(checkpoint), checkpoint);
+});
+
+test("flow kickoff keeps the multiline goal once before phase guidance in both languages", () => {
+  const goal = "排查移动端图片缩放。\n\n优化左右滑动手势。";
+  for (const language of ["zh-CN", "en"]) {
+    const c = new EfficiencyCoordinator({ language });
+    const { promptText } = c.executeCommand("owner", `flow --auto ${goal}`);
+    assert.ok(promptText.startsWith(`${goal}\n\n<ea-flow`));
+    assert.equal(promptText.split(goal).length - 1, 1);
+    assert.equal(c.executeFlowAdvanceTool("owner").snapshot.goal, goal);
+  }
 });
 
 test("dynamic profiles and flow never fall back to system even with system guard routing", () => {
@@ -805,7 +826,7 @@ test("dynamic profiles and flow never fall back to system even with system guard
   const start = coordinator.executeCommand("owner", "flow private-goal");
   const ctx = { sessionID: "owner", system: [], messages: [{ role: "user", content: "go" }] };
   coordinator.handleContextHook(ctx);
-  assert.match(start.promptText, /<ea-flow[\s\S]*private-goal/);
+  assert.match(start.promptText, /^private-goal\n\n<ea-flow/);
   assert.equal(ctx.messages[0].content, "go");
   assert.doesNotMatch(JSON.stringify(ctx.system), /ea-profile|ea-flow|private-goal/);
   const missing = { sessionID: "owner", system: [] };
@@ -902,6 +923,7 @@ test("registers native /ea-* commands via ctx.command.transform, uses synthetic 
         "ea-audit",
         "ea-spike",
         "ea-mode",
+        "ea-hud",
         "ea-dashboard",
       ]);
       const cmdByName = (name) => registeredCommands.find((c) => c.name === name);

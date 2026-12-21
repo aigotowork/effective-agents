@@ -122,6 +122,12 @@ function isInstructionUpdate(msg) {
   ));
 }
 
+// OpenCode delivers async tool and worker results under the user role, but
+// session.context records them as synthetic messages within the current turn.
+function isBackgroundResult(msg) {
+  return /^\s*<background-result\b[^>]*>[\s\S]*<\/background-result>\s*$/.test(extractMessageText(msg));
+}
+
 /**
  * Detect Anthropic-style tool_result messages encoded under `role: "user"`.
  * @param {any} msg
@@ -281,7 +287,7 @@ export function segmentHookMessages(messages) {
     const msg = messages[i];
     if (!msg || typeof msg !== "object") continue;
 
-    const isNewUserTurn = msg.role === "user" && !isToolResultUserMessage(msg) && !isInstructionUpdate(msg);
+    const isNewUserTurn = msg.role === "user" && !isToolResultUserMessage(msg) && !isInstructionUpdate(msg) && !isBackgroundResult(msg);
     if (isNewUserTurn) {
       const isControl = isControlMessage(msg);
       if (!isControl) {
@@ -456,8 +462,14 @@ export function analyzeSessionContext(sessionMessages, { keepRecent = 1, languag
   const last = activeSlice.findLast((msg) => msg?.type === "assistant" && msg.tokens?.input != null);
   const usage = last?.tokens;
   const measuredInput = usage ? usage.input + (usage.cache?.read || 0) + (usage.cache?.write || 0) : null;
-  const prior = previous?.compactionAnchorID === compactionAnchorID ? previous.pruneUpToTurn : 0;
-  /** @type {Array<{ isControl: boolean, realIndex: number, userMsg: any, assistantMsgs: any[] }>} */
+  const sameHistory = previous?.compactionAnchorID === compactionAnchorID;
+  const configured = sameHistory ? previous.pruneUpToTurn : 0;
+  // Several synthetic commands can share one measured request. Only deduct
+  // the watermark already reflected in that request, not the last preview.
+  const base = previous?.preview;
+  const prior = sameHistory && base && base.measuredID === last?.id
+    ? base.prior ?? 0 : configured;
+  /** @type {Array<{ isControl: boolean, realIndex: number, userMsg: any, backgroundTokens: number, assistantMsgs: any[] }>} */
   const turns = [];
   let current = null;
   let realTurnCount = 0;
@@ -465,7 +477,7 @@ export function analyzeSessionContext(sessionMessages, { keepRecent = 1, languag
   for (const msg of activeSlice) {
     if (!msg || typeof msg !== "object") continue;
     if (msg.type === "synthetic") {
-      // Ignore EA synthetic receipts in real turn counting
+      if (current && isBackgroundResult(msg)) current.backgroundTokens += visibleTokens(msg);
       continue;
     }
     if (msg.type === "user") {
@@ -477,6 +489,7 @@ export function analyzeSessionContext(sessionMessages, { keepRecent = 1, languag
         isControl,
         realIndex: isControl ? -1 : realTurnCount,
         userMsg: msg,
+        backgroundTokens: 0,
         assistantMsgs: [],
       };
       turns.push(current);
@@ -490,6 +503,7 @@ export function analyzeSessionContext(sessionMessages, { keepRecent = 1, languag
 
   let beforeTokens = 0;
   let afterTokens = 0;
+  let removedFiles = 0;
   let prunedTurns = 0;
   let removedToolCalls = 0;
   const modifiedFiles = new Set();
@@ -497,7 +511,7 @@ export function analyzeSessionContext(sessionMessages, { keepRecent = 1, languag
 
   for (const turn of turns) {
     const userTokens = visibleTokens(turn.userMsg);
-    const turnBefore = turn.assistantMsgs.reduce((n, msg) => n + visibleTokens(msg), userTokens);
+    const turnBefore = turn.assistantMsgs.reduce((n, msg) => n + visibleTokens(msg), userTokens + turn.backgroundTokens);
 
     if (turn.isControl) {
       if (!prior || highestSeenRealTurn > prior) beforeTokens += turnBefore;
@@ -530,6 +544,9 @@ export function analyzeSessionContext(sessionMessages, { keepRecent = 1, languag
         if (part.type === "tool") {
           hasTool = true;
           turnToolCalls += 1;
+          if (turn.realIndex > prior && turn.realIndex <= pruneUpToTurn && Array.isArray(part.state?.content)) {
+            removedFiles += part.state.content.filter(p => p?.type === "file" || p?.type === "image").length;
+          }
           const mod = extractModifiedFile(part.name, part.state?.input);
           if (mod && !seenTurnFiles.has(mod)) {
             seenTurnFiles.add(mod);
@@ -566,6 +583,8 @@ export function analyzeSessionContext(sessionMessages, { keepRecent = 1, languag
     keepRecent: safeKeep,
     measuredInput,
     measuredID: last?.id,
+    configured,
+    removedFiles,
     prior,
     pruneUpToTurn,
     compactionAnchorID,

@@ -11,6 +11,7 @@ import {
 import { FlowState, flowReceipt, modeReceipt } from "../domain/FlowState.js";
 import {
   analyzeSessionContext,
+  estimateTokens,
   formatTokenCount,
   isCheckpointMessage,
   extractMessageText,
@@ -18,6 +19,11 @@ import {
   segmentHookMessages,
 } from "../domain/ContextPruner.js";
 import { InterventionComposer } from "../domain/InterventionComposer.js";
+import {
+  buildGuardAlertPayload,
+  buildSessionHudSnapshot,
+  buildSessionTracePayload,
+} from "../domain/HudFormatter.js";
 import { SessionEfficiencyState } from "../domain/SessionEfficiencyState.js";
 import { SubagentRegistry } from "./SubagentRegistry.js";
 import { TelemetryRecorder } from "./TelemetryRecorder.js";
@@ -153,6 +159,10 @@ function extractToolTarget(toolName, input) {
   return null;
 }
 
+function userTextMessage(text) {
+  return { role: "user", content: [{ type: "text", text }] };
+}
+
 /**
  * Inject a directive into an outgoing OpenCode V2 context hook event.
  * Prefers appending to the tail of `event.messages` to preserve KV prompt cache
@@ -175,10 +185,7 @@ function injectDirective(event, directive, target) {
         return INJECTION_TARGETS.MESSAGES_TAIL;
       }
     }
-    event.messages.push({
-      role: "user",
-      content: [{ type: "text", text: directive }],
-    });
+    event.messages.push(userTextMessage(directive));
     return INJECTION_TARGETS.MESSAGES_TAIL;
   }
 
@@ -213,6 +220,64 @@ export class EfficiencyCoordinator {
     /** @type {Map<string, SessionEfficiencyState>} */
     this.sessions = new Map();
     this.registry = new SubagentRegistry();
+    /** @type {((eventName: "hud_updated" | "guard_alert", payload: any) => void) | null} */
+    this.hudListener = null;
+  }
+
+  /**
+   * Attach a live listener (e.g. OpenCode Plugin RPC emitter) for HUD updates and guard alerts.
+   * @param {((eventName: "hud_updated" | "guard_alert", payload: any) => void) | null} listener
+   */
+  setHudListener(listener) {
+    this.hudListener = typeof listener === "function" ? listener : null;
+  }
+
+  /**
+   * Build an RPC-serializable HUD snapshot for a session.
+   * @param {string} sessionID
+   */
+  getSessionHud(sessionID) {
+    return buildSessionHudSnapshot(this, sessionID);
+  }
+
+  /**
+   * Build per-step and per-turn trace history for the TUI trace dialog.
+   * @param {string} sessionID
+   * @param {{ fallbackDetail?: any }} [options]
+   */
+  getSessionTrace(sessionID, options = {}) {
+    return buildSessionTracePayload(this, sessionID, options);
+  }
+
+  /**
+   * Toggle bottom-right TUI HUD visibility for a session.
+   * @param {string} sessionID
+   * @param {boolean} visible
+   */
+  setSessionHudVisible(sessionID, visible) {
+    if (!sessionID) return { sessionID: "", visible: true };
+    const state = this.getOrCreateSession(sessionID);
+    state.hudVisible = visible !== false;
+    this.#emitHudUpdate(sessionID);
+    return { sessionID, visible: state.hudVisible };
+  }
+
+  #emitHudUpdate(sessionID) {
+    if (!this.hudListener || !sessionID) return;
+    try {
+      this.hudListener("hud_updated", this.getSessionHud(sessionID));
+    } catch {
+      // Never disrupt runtime hot path
+    }
+  }
+
+  #emitGuardAlert(info) {
+    if (!this.hudListener || !info?.sessionID) return;
+    try {
+      this.hudListener("guard_alert", buildGuardAlertPayload(info));
+    } catch {
+      // Never disrupt runtime hot path
+    }
   }
 
   /**
@@ -449,6 +514,29 @@ export class EfficiencyCoordinator {
           ...(outcome.preIntervention ? { preIntervention: true } : {}),
           ...(outcome.intervention?.level ? { queuedLevel: outcome.intervention.level, queuedPattern: outcome.intervention.pattern } : {}),
         });
+        const cacheHitRatePct = step.totalInputTokens > 0
+          ? Math.min(100, Math.round((step.cacheReadTokens / step.totalInputTokens) * 100))
+          : 0;
+        const lastInSlot = state.ioQueue.slice().reverse().find((q) => q.kind === "in");
+        state.appendTraceEntry({
+          index: state.totalStepsObserved,
+          turnIndex: Math.max(1, state.totalTurnsObserved || 1),
+          ts: step.timestamp,
+          toolCount: step.toolCount,
+          failedToolCount: step.failedToolCount,
+          batched: Boolean(outcome.evaluation.batched),
+          lowEfficiency: Boolean(outcome.evaluation.lowEfficiency),
+          totalInputTokens: step.totalInputTokens,
+          inputDeltaTokens: lastInSlot ? lastInSlot.tokens : step.inputDeltaTokens,
+          cacheHitRatePct,
+          outputTokens: step.outputTokens,
+          reasoningTokens: step.reasoningTokens,
+          guardLevel: outcome.intervention?.level || 0,
+          guardPattern: outcome.intervention?.pattern || "none",
+          toolNames: step.toolNames,
+          finish: step.finish,
+        });
+        this.#emitHudUpdate(sessionID);
         return outcome;
       }
       default:
@@ -536,6 +624,18 @@ export class EfficiencyCoordinator {
       }
     }
 
+    // Push live pending input-delta into the rolling 3-slot HUD queue before model call
+    if (Array.isArray(event.messages) && event.messages.length > 0) {
+      let curEst = 0;
+      for (const m of event.messages) curEst += estimateTokens(m?.content ?? m);
+      const pendingDelta = state.lastContextEstTokens !== null
+        ? curEst - state.lastContextEstTokens
+        : curEst;
+      state.lastContextEstTokens = curEst;
+      state.pushPendingInputIo(pendingDelta);
+      this.#emitHudUpdate(event.sessionID);
+    }
+
     if (!this.isSessionEnabled(state)) return null;
     if (state && this.config.ignoreSubagents && state.isSubagent) return null;
 
@@ -601,6 +701,13 @@ export class EfficiencyCoordinator {
             totalInputTokens: state.previousTotalInputTokens,
             unprunedOlderTurns,
           });
+          this.#emitGuardAlert({
+            sessionID: event.sessionID,
+            kind: "prune-reminder",
+            stepIndex: state.totalStepsObserved,
+            totalInputTokens: state.previousTotalInputTokens,
+            unprunedOlderTurns,
+          });
           return hint;
         }
       }
@@ -618,6 +725,17 @@ export class EfficiencyCoordinator {
         reasons: pending.reasons,
         structuralSignals: pending.structuralSignals,
       });
+      this.#emitHudUpdate(event.sessionID);
+      this.#emitGuardAlert({
+        sessionID: event.sessionID,
+        kind: "guard",
+        level: pending.level,
+        pattern: pending.pattern,
+        reasons: pending.reasons,
+        stepIndex: state.totalStepsObserved,
+        totalInputTokens: state.previousTotalInputTokens || 0,
+        shadow: true,
+      });
       return null;
     }
 
@@ -631,6 +749,17 @@ export class EfficiencyCoordinator {
       consecutiveLowSteps: pending.consecutiveLowSteps,
       reasons: pending.reasons,
       structuralSignals: pending.structuralSignals,
+    });
+    this.#emitHudUpdate(event.sessionID);
+    this.#emitGuardAlert({
+      sessionID: event.sessionID,
+      kind: "guard",
+      level: pending.level,
+      pattern: pending.pattern,
+      reasons: pending.reasons,
+      stepIndex: state.totalStepsObserved,
+      totalInputTokens: state.previousTotalInputTokens || 0,
+      shadow: false,
     });
     return directive;
   }
@@ -677,6 +806,7 @@ export class EfficiencyCoordinator {
       if (sessionID && TRACKED_ACTIONS.has(action)) {
         this.recordCommandTelemetry(sessionID, action);
       }
+      if (sessionID) this.#emitHudUpdate(sessionID);
       return {
         handled: true,
         dispatch: "synthetic",
@@ -826,6 +956,24 @@ export class EfficiencyCoordinator {
       return syntheticResult("dashboard", `[ea] 正在处理效能遥测面板请求…`, {
         dashboardArgs: dashArgs,
       });
+    }
+
+    // TUI bottom-right HUD visibility control: `/ea-hud [on | off | status]`
+    if (lower === "hud" || lower.startsWith("hud ")) {
+      const hudArg = trimmed.slice(3).trim().toLowerCase();
+      if (hudArg === "off" || hudArg === "hide") {
+        if (state) state.hudVisible = false;
+        return syntheticResult("hud-off", "[ea] 已隐藏当前会话的底部效能状态栏（恢复用 /ea-hud on）。");
+      }
+      if (hudArg === "on" || hudArg === "show") {
+        if (state) state.hudVisible = true;
+        return syntheticResult("hud-on", "[ea] 已显示当前会话的底部效能状态栏。");
+      }
+      const visible = state ? state.hudVisible !== false : true;
+      return syntheticResult(
+        "hud-status",
+        `[ea] 底部效能状态栏当前为：${visible ? "显示" : "隐藏"}（切换用 /ea-hud on | off）。`,
+      );
     }
 
     // Context pruning: `/ea-prune [all | <N> | off | status]`
@@ -1059,34 +1207,49 @@ export class EfficiencyCoordinator {
     if (checkpoint < 0 && !state.lastPruneStats) return;
     const flow = state.flow;
     const marker = `<ea-flow round="${flow.round}" phase="${flow.phase}">`;
+    let needsGoal = checkpoint >= 0 && !!flow.goal && !extractMessageText(messages[checkpoint]).includes(flow.goal);
+    let hasPhase = false;
+    let firstUser = -1;
     let anchor = -1;
     for (let i = checkpoint + 1; i < messages.length; i++) {
       const msg = messages[i];
       if (msg.role === "user") {
         const text = extractMessageText(msg);
-        if (text.includes(marker)) return;
+        if (firstUser < 0 && text) firstUser = i;
+        if (needsGoal && text.includes(flow.goal)) needsGoal = false;
+        if (text.includes(marker)) hasPhase = true;
         if (text.includes("<ea-flow ")) anchor = -1;
         else if (anchor < 0 && text) anchor = i;
       }
+      if (hasPhase && !needsGoal) return;
       if (!Array.isArray(msg.content)) continue;
       for (const part of msg.content) {
         if ((part.toolName || part.name) !== "ea_flow_advance") continue;
         const result = part.output ?? part.content ?? part.state?.content;
         const text = typeof result === "string" ? result : result?.value ?? extractMessageText({ content: result });
-        if (typeof text === "string" && text.includes(marker)) return;
+        if (typeof text === "string" && text.includes(marker)) {
+          hasPhase = true;
+          if (needsGoal && text.includes(flow.goal)) needsGoal = false;
+        }
       }
+      if (hasPhase && !needsGoal) return;
+    }
+    if (hasPhase) {
+      if (needsGoal && firstUser >= 0) messages.splice(firstUser, 0, userTextMessage(flow.goal));
+      return;
     }
     if (anchor >= 0 && flow.sync().active) {
-      messages.splice(anchor, 0, { role: "user", content: this.#phaseMessage(flow.getSnapshot()) });
+      messages.splice(anchor, 0, userTextMessage(this.#phaseMessage(flow.getSnapshot(), needsGoal)));
     }
   }
 
-  #phaseMessage(snapshot) {
+  #phaseMessage(snapshot, restoreGoal = false) {
     const state = this.sessions.get(snapshot.ownerSessionID);
     const profile = snapshot.phase === FLOW_PHASES.BUILD && state && this.config.enableBaseline &&
       this.getSessionMode(state) !== RUNTIME_MODES.SHADOW
       ? this.composer.getProfilePrompt(this.getSessionProfile(state)) : null;
-    const text = [this.composer.getFlowPhasePrompt(snapshot), profile].filter(Boolean).join("\n\n");
+    const guidance = this.composer.getFlowPhasePrompt(restoreGoal ? snapshot : { ...snapshot, goal: "" });
+    const text = [guidance, profile].filter(Boolean).join("\n\n");
     const replaces = this.config.language === "en"
       ? "This replaces earlier phase guidance."
       : "本阶段指引取代此前的阶段指引。";
@@ -1337,7 +1500,11 @@ export class EfficiencyCoordinator {
       };
     }
 
-    const describe = ({ measuredInput, beforeTokens, afterTokens }) => {
+    const describe = ({ measuredInput, beforeTokens, afterTokens, removedFiles }) => {
+      if (removedFiles) {
+        const measured = measuredInput ? `最近输入 ${formatTokenCount(measuredInput)} tokens · ` : "";
+        return `${measured}消息文本预估 ${formatTokenCount(beforeTokens)} → ${formatTokenCount(afterTokens)} tokens · 另移除 ${removedFiles} 个附件（未计入文本）`;
+      }
       const before = measuredInput > 0 ? measuredInput : beforeTokens;
       const after = afterTokens + Math.max(0, before - beforeTokens);
       const pct = before ? Math.round(Math.abs(before - after) * 100 / before) : 0;
@@ -1406,8 +1573,8 @@ export class EfficiencyCoordinator {
         previous: state?.pruneState,
         language: this.config.language,
       });
-      if (analysis.prior > 0 && analysis.prior === analysis.pruneUpToTurn) {
-        const summary = `[ea] 无新增剪枝 · ≤ Turn ${analysis.prior}${analysis.measuredInput ? ` · 最近输入 ${formatTokenCount(analysis.measuredInput)} tokens` : ""}`;
+      if (analysis.configured > 0 && analysis.configured === analysis.pruneUpToTurn) {
+        const summary = `[ea] 无新增剪枝 · ≤ Turn ${analysis.configured}${analysis.measuredInput ? ` · 最近输入 ${formatTokenCount(analysis.measuredInput)} tokens` : ""}`;
         return { handled: true, dispatch: "synthetic", action: "prune-noop", summary, promptText: summary };
       }
       if (analysis.pruneUpToTurn <= 0) {
@@ -1427,6 +1594,7 @@ export class EfficiencyCoordinator {
         compactionAnchorID: analysis.compactionAnchorID,
         preview: {
           prior: analysis.prior,
+          removedFiles: analysis.removedFiles,
           measuredID: analysis.measuredID,
           measuredInput: analysis.measuredInput,
           beforeTokens: analysis.beforeTokens,
@@ -1516,6 +1684,7 @@ export class EfficiencyCoordinator {
       "/ea-audit <p0> <p1> [p2]            手动记录盲评计数（如 /ea-audit 0 1）",
       "/ea-spike <假设> [| 指标]           启动 6 步隔离实验并立即执行（worktree）",
       "/ea-mode [#目标] <enforce|shadow|off|reset> 切换守卫模式",
+      "/ea-hud [on | off | status]   显示/隐藏终端底部实时状态栏",
       "/ea-dashboard [stop | status] 启动/查看/停止本地效能遥测 Web 面板",
     ].join("\n");
   }
