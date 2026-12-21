@@ -11,7 +11,15 @@ export const READ_ONLY_TOOLS = new Set([
   "search",
 ]);
 
-export const WRITE_TOOLS = new Set(["write", "edit", "apply_patch", "multiedit", "patch"]);
+export const WRITE_TOOLS = new Set([
+  "write",
+  "write_to_file",
+  "edit",
+  "replace_file_content",
+  "apply_patch",
+  "multiedit",
+  "patch",
+]);
 
 export const EXEC_TOOLS = new Set(["shell", "bash", "execute", "terminal"]);
 

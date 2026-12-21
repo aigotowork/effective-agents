@@ -93,15 +93,24 @@ export function formatIoSlot(slot) {
 }
 
 /**
- * Build a serializable, RPC-schema-compliant HUD snapshot from coordinator in-memory state.
- * @param {import("../runtime/EfficiencyCoordinator.js").EfficiencyCoordinator} coordinator
- * @param {string} sessionID
+ * Build a serializable, RPC-schema-compliant HUD snapshot from plain domain state.
+ * @param {{
+ *   sessionID: string,
+ *   state?: any,
+ *   enabled?: boolean,
+ *   mode?: string,
+ *   profile?: string,
+ *   batchToolThreshold?: number,
+ * }} input
  */
-export function buildSessionHudSnapshot(coordinator, sessionID) {
-  const state = sessionID ? coordinator.sessions.get(sessionID) || null : null;
-  const enabled = coordinator.isSessionEnabled(state);
-  const mode = coordinator.getSessionMode(state);
-  const profile = coordinator.getSessionProfile(state);
+export function buildSessionHudSnapshot({
+  sessionID,
+  state = null,
+  enabled = true,
+  mode = RUNTIME_MODES.ENFORCE,
+  profile = PROFILES.STANDARD,
+  batchToolThreshold = 3,
+}) {
   const flow = state && !state.isSubagent && state.flow?.active ? state.flow : null;
   const lastStep = state && state.recentSteps.length > 0 ? state.recentSteps[state.recentSteps.length - 1] : null;
   const prevStep = state && state.recentSteps.length > 1 ? state.recentSteps[state.recentSteps.length - 2] : null;
@@ -155,7 +164,7 @@ export function buildSessionHudSnapshot(coordinator, sessionID) {
     reasoningTokens,
     inputDeltaTokens,
     ioQueue,
-    batched: Boolean(lastStep && (lastStep.toolCount >= coordinator.config.batchToolThreshold || lastStep.scriptBatchCount > 0)),
+    batched: Boolean(lastStep && (lastStep.toolCount >= batchToolThreshold || lastStep.scriptBatchCount > 0)),
     lowEfficiency: Boolean(state && state.consecutiveLowSteps > 0),
     guardLevel,
     guardPattern,
@@ -166,14 +175,21 @@ export function buildSessionHudSnapshot(coordinator, sessionID) {
 
 /**
  * Build a complete per-step / per-turn trace payload for the TUI click-to-open dialog.
- * @param {import("../runtime/EfficiencyCoordinator.js").EfficiencyCoordinator} coordinator
- * @param {string} sessionID
- * @param {{ fallbackDetail?: any }} [options]
+ * @param {{
+ *   sessionID: string,
+ *   state?: any,
+ *   mode?: string,
+ *   profile?: string,
+ *   fallbackDetail?: any,
+ * }} input
  */
-export function buildSessionTracePayload(coordinator, sessionID, { fallbackDetail = null } = {}) {
-  const state = sessionID ? coordinator.sessions.get(sessionID) || null : null;
-  const profile = coordinator.getSessionProfile(state);
-  const mode = coordinator.getSessionMode(state);
+export function buildSessionTracePayload({
+  sessionID,
+  state = null,
+  mode = RUNTIME_MODES.ENFORCE,
+  profile = PROFILES.STANDARD,
+  fallbackDetail = null,
+}) {
 
   let steps = Array.isArray(state?.traceHistory) && state.traceHistory.length > 0
     ? state.traceHistory.map((st) => ({

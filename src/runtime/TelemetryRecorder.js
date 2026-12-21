@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { compactHotLogToRollup, deriveRollupPath } from "../dashboard/TelemetryRollup.js";
+import { compactHotLogToRollup, deriveRollupPath } from "./TelemetryRollup.js";
 
 const DEFAULT_MAX_BYTES = 10 * 1024 * 1024; // 10 MiB hot JSONL cap; older detail compacts into ~1 MiB rollup.json
 const ROTATE_CHECK_EVERY = 50;

@@ -7,7 +7,7 @@ import {
   loadRollup,
   mergeDayBucket,
   mergeSessionSummaries,
-} from "./TelemetryRollup.js";
+} from "../runtime/TelemetryRollup.js";
 
 const MAX_RECORDS_IN_MEMORY = 25_000;
 
