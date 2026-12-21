@@ -37,7 +37,46 @@ export default Plugin.define({
     const [hudMap, setHudMap] = createSignal({});
     const [localHidden, setLocalHidden] = createSignal(false);
     const [traceData, setTraceData] = createSignal(null);
+    const [traceError, setTraceError] = createSignal("");
     const [traceOpenSid, setTraceOpenSid] = createSignal("");
+    const sessionLocations = new Map();
+
+    const rememberLocation = (sessionID, loc) => {
+      if (!sessionID || !loc || typeof loc.directory !== "string" || !loc.directory) return;
+      sessionLocations.set(sessionID, {
+        directory: loc.directory,
+        ...(typeof loc.workspaceID === "string" && loc.workspaceID ? { workspaceID: loc.workspaceID } : {}),
+      });
+    };
+
+    const resolveLocation = (sessionID) => {
+      const fromStore = sessionID ? context.data?.session?.get?.(sessionID)?.location : null;
+      if (fromStore && typeof fromStore.directory === "string" && fromStore.directory) {
+        return {
+          directory: fromStore.directory,
+          ...(typeof fromStore.workspaceID === "string" && fromStore.workspaceID
+            ? { workspaceID: fromStore.workspaceID }
+            : {}),
+        };
+      }
+      const remembered = sessionID ? sessionLocations.get(sessionID) : null;
+      if (remembered) return remembered;
+      const fallback = context.location ?? context.data?.location?.default?.() ?? null;
+      if (fallback && typeof fallback.directory === "string" && fallback.directory) {
+        return {
+          directory: fallback.directory,
+          ...(typeof fallback.workspaceID === "string" && fallback.workspaceID
+            ? { workspaceID: fallback.workspaceID }
+            : {}),
+        };
+      }
+      return null;
+    };
+
+    const rpcOpts = (sessionID) => {
+      const location = resolveLocation(sessionID);
+      return location ? { location } : undefined;
+    };
 
     const upsertHud = (snap) => {
       if (!snap || typeof snap.sessionID !== "string" || !snap.sessionID) return;
@@ -55,7 +94,7 @@ export default Plugin.define({
     const hydrateSession = async (sessionID) => {
       if (!sessionID) return;
       try {
-        const snap = await ea.getSessionHud({ sessionID });
+        const snap = await ea.getSessionHud({ sessionID }, rpcOpts(sessionID));
         if (snap) upsertHud(snap);
       } catch {
         // Best-effort hydration
@@ -64,11 +103,28 @@ export default Plugin.define({
 
     const refreshTrace = async (sessionID) => {
       if (!sessionID) return;
+      setTraceError("");
+      const opts = rpcOpts(sessionID);
       try {
-        const data = await ea.getSessionTrace({ sessionID });
-        if (data) setTraceData(data);
-      } catch {
-        // Ignore transient RPC errors
+        const data = await ea.getSessionTrace({ sessionID }, opts);
+        if (data) {
+          setTraceData(data);
+          return;
+        }
+      } catch (err) {
+        // Fallback: retry once without explicit location if a location-scoped call failed
+        if (opts) {
+          try {
+            const data = await ea.getSessionTrace({ sessionID });
+            if (data) {
+              setTraceData(data);
+              return;
+            }
+          } catch {
+            // Surface the primary error below
+          }
+        }
+        setTraceError(err?.message || String(err));
       }
     };
 
@@ -83,6 +139,10 @@ export default Plugin.define({
         });
         return;
       }
+      if (traceData()?.sessionID !== sid) {
+        setTraceData(null);
+      }
+      setTraceError("");
       setTraceOpenSid(sid);
       void refreshTrace(sid);
 
@@ -142,7 +202,17 @@ export default Plugin.define({
                 </box>
               </box>
 
-              <Show when={traceData()} fallback={<text fg={muted()}>正在加载会话轨迹…</text>}>
+              <Show
+                when={traceData()}
+                fallback={
+                  <Show
+                    when={traceError()}
+                    fallback={<text fg={muted()}>正在加载会话轨迹…</text>}
+                  >
+                    <text fg={errColor()}>{`加载会话轨迹失败：${traceError()}（按 R 重试）`}</text>
+                  </Show>
+                }
+              >
                 {(data) => (
                   <>
                     <box flexDirection="row" gap={2} flexShrink={0}>
@@ -249,6 +319,7 @@ export default Plugin.define({
 
     const unsubHud = ea.events.on("hud_updated", (event) => {
       if (event?.data) {
+        rememberLocation(event.data.sessionID, event.location);
         upsertHud(event.data);
         if (traceOpenSid() && event.data.sessionID === traceOpenSid()) {
           void refreshTrace(traceOpenSid());
@@ -259,6 +330,7 @@ export default Plugin.define({
     const unsubAlert = ea.events.on("guard_alert", (event) => {
       const alert = event?.data;
       if (!alert || !alert.message) return;
+      rememberLocation(alert.sessionID, event.location);
       const currentSid = activeSessionID();
       if (currentSid && alert.sessionID && alert.sessionID !== currentSid) return;
       context.ui.toast.show({
@@ -300,7 +372,7 @@ export default Plugin.define({
             const sid = activeSessionID();
             if (sid) {
               try {
-                await ea.setHudVisibility({ sessionID: sid, visible: nextVisible });
+                await ea.setHudVisibility({ sessionID: sid, visible: nextVisible }, rpcOpts(sid));
               } catch {
                 // Local toggle still takes effect immediately
               }
