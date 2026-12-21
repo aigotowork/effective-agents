@@ -474,3 +474,121 @@ test("pruneHookMessages compresses verbose <ea-flow> and <ea-profile> tags in pr
   assert.equal(res.messages[2].content, "Fix auth\n\n[ea-profile: sprint]");
   assert.equal(res.messages[4].content, "Current active turn");
 });
+
+test("isomorphic WorkSegment model aligns session.context and hook messages across goal synthetics, automated Flow phases, and mid-turn guards", () => {
+  // Mirrors real 10.10 session ses_d6d989691ffe3FnZfEIDDk3QGy:
+  // compaction -> goal synthetic -> 2 user turns -> 1 automated Flow turn spanning multiple phases + mid-turn guard + prune receipt
+  const sessionContext = [
+    { type: "compaction", id: "cmp_1" },
+    // Segment 1: non-EA goal synthetic driver (3 tool calls)
+    { type: "synthetic", id: "syn_goal", metadata: { source: "goal" }, text: "Continue working toward the active goal." },
+    {
+      type: "assistant",
+      id: "a_goal_1",
+      content: [
+        { type: "tool", id: "g1", name: "read", state: { status: "completed", input: { path: "a.js" }, content: "x".repeat(800) } },
+        { type: "tool", id: "g2", name: "edit", state: { status: "completed", input: { path: "a.js" }, content: "ok" } },
+      ],
+    },
+    { type: "assistant", id: "a_goal_2", content: [{ type: "text", text: "Goal step finished." }] },
+    { type: "idle", id: "idle_1" },
+    // Segment 2: user turn 1 (1 tool call)
+    ...makeSessionContextTurn(1, { extraReads: 1, editedFiles: [] }),
+    // Inline EA flow-start receipt (must NOT start a new segment)
+    { type: "synthetic", id: "syn_flow_start", metadata: { source: "effective-agents", action: "flow-start" }, text: "[ea] 工作流已启动 · 全自动 · 第 1 轮 · 开始设计" },
+    // Segment 3: user Flow kickoff (Design phase, 2 tool calls)
+    ...makeSessionContextTurn(2, { extraReads: 2, editedFiles: [], finalText: "Design spec ready." }),
+    // Segment 4: Flow phase transition Design -> Build (2 tool calls + mid-turn guard synthetic + final text)
+    { type: "synthetic", id: "syn_p1", metadata: { source: "effective-agents", action: "flow-progress" }, text: "[ea] 第 1 轮 · 设计 → 开发" },
+    {
+      type: "assistant",
+      id: "a_b1",
+      content: [{ type: "tool", id: "b1", name: "edit", state: { status: "completed", input: { path: "src/core.js" }, content: "ok" } }],
+    },
+    // Mid-turn persisted guard reminder (must stay inside Segment 4, never hijack subsequent assistant msgs)
+    {
+      type: "synthetic",
+      id: "syn_guard",
+      metadata: { source: "effective-agents", action: "guard-intervention" },
+      text: '<system-reminder source="effective-agents" pattern="retry-loop" level="2">Stop patching</system-reminder>',
+    },
+    {
+      type: "assistant",
+      id: "a_b2",
+      content: [{ type: "tool", id: "b2", name: "edit", state: { status: "completed", input: { path: "src/ui.js" }, content: "ok" } }],
+    },
+    { type: "assistant", id: "a_b3", content: [{ type: "text", text: "Build phase completed." }] },
+    // Segment 5: Flow completed receipt + final delivery report
+    { type: "synthetic", id: "syn_done", metadata: { source: "effective-agents", action: "flow-progress" }, text: "[ea] 工作流完成 · 共 1 轮 · 阻断问题 0" },
+    { type: "assistant", id: "a_done", content: [{ type: "text", text: "All delivered." }], tokens: { input: 201300 } },
+    { type: "system", id: "sys_date", metadata: { notice: "instructions" }, text: "Today's date is now: Tue Dec 22 2026" },
+  ];
+
+  // Outgoing hook messages (OpenCode gm() strips metadata from synthetic/user messages)
+  const hookMessages = [
+    { id: "cmp_1", role: "user", content: "<conversation-checkpoint>\nSummary\n</conversation-checkpoint>" },
+    // Segment 1: goal synthetic (role=user, no metadata)
+    { id: "syn_goal", role: "user", content: "Continue working toward the active goal." },
+    {
+      role: "assistant",
+      content: [
+        { type: "tool-call", toolCallId: "g1", toolName: "read", input: { path: "a.js" } },
+        { type: "tool-call", toolCallId: "g2", toolName: "edit", input: { path: "a.js" } },
+      ],
+    },
+    { role: "tool", content: [{ type: "tool-result", toolCallId: "g1", output: "x".repeat(800) }, { type: "tool-result", toolCallId: "g2", output: "ok" }] },
+    { role: "assistant", content: [{ type: "text", text: "Goal step finished." }] },
+    // Segment 2: user turn 1
+    ...makeHookTurn(1, { extraReads: 1, editedFiles: [] }),
+    // Inline EA flow-start receipt with metadata stripped by gm()
+    { id: "syn_flow_start", role: "user", content: "[ea] 工作流已启动 · 全自动 · 第 1 轮 · 开始设计" },
+    // Segment 3: user Flow kickoff
+    ...makeHookTurn(2, { extraReads: 2, editedFiles: [], finalText: "Design spec ready." }),
+    // Segment 4: Flow phase transition (metadata stripped by gm()) + mid-turn guard (metadata stripped)
+    { id: "syn_p1", role: "user", content: "[ea] 第 1 轮 · 设计 → 开发" },
+    { role: "assistant", content: [{ type: "tool-call", toolCallId: "b1", toolName: "edit", input: { path: "src/core.js" } }] },
+    { role: "tool", content: [{ type: "tool-result", toolCallId: "b1", output: "ok" }] },
+    { id: "syn_guard", role: "user", content: '<system-reminder source="effective-agents" pattern="retry-loop" level="2">Stop patching</system-reminder>' },
+    { role: "assistant", content: [{ type: "tool-call", toolCallId: "b2", toolName: "edit", input: { path: "src/ui.js" } }] },
+    { role: "tool", content: [{ type: "tool-result", toolCallId: "b2", output: "ok" }] },
+    { role: "assistant", content: [{ type: "text", text: "Build phase completed." }] },
+    // Segment 5: Flow completed + final report + date update
+    { id: "syn_done", role: "user", content: "[ea] 工作流完成 · 共 1 轮 · 阻断问题 0" },
+    { role: "assistant", content: [{ type: "text", text: "All delivered." }] },
+    { role: "system", content: "Today's date is now: Tue Dec 22 2026" },
+  ];
+
+  // 1. Both views produce the exact same 5 segments
+  const analysis = analyzeSessionContext(sessionContext, { keepRecent: 1, language: "en" });
+  const hookSeg = segmentHookMessages(hookMessages);
+  assert.equal(analysis.totalRealTurns, 5);
+  assert.equal(hookSeg.realTurnCount, 5);
+  assert.equal(analysis.pruneUpToTurn, 4);
+  assert.equal(analysis.removedToolCalls, 2 + 1 + 2 + 2);
+
+  // 2. Actual pruning matches preview tool count exactly and preserves Segment 4 final text after mid-turn guard
+  const pruned = pruneHookMessages(hookMessages, { pruneUpToTurn: analysis.pruneUpToTurn }, { language: "en" });
+  assert.equal(pruned.stats.prunedTurns, 4);
+  assert.equal(pruned.stats.removedToolCalls, analysis.removedToolCalls);
+  const buildMsg = pruned.messages.find((m) => m.role === "assistant" && JSON.stringify(m.content).includes("Build phase completed."));
+  assert.ok(buildMsg, "mid-turn guard must not swallow subsequent assistant reply");
+  assert.match(buildMsg.content[0].text, /\[pruned: 2 tool calls \| modified: src\/core\.js, src\/ui\.js\]/);
+  // Guard reminder & flow-start receipt were stripped from pruned region
+  assert.ok(!pruned.messages.some((m) => JSON.stringify(m).includes("Stop patching")));
+  assert.ok(!pruned.messages.some((m) => JSON.stringify(m).includes("工作流已启动")));
+  // Final delivery report and date notice remain intact
+  assert.ok(pruned.messages.some((m) => JSON.stringify(m).includes("All delivered.")));
+  assert.ok(pruned.messages.some((m) => JSON.stringify(m).includes("Tue Dec 22 2026")));
+
+  // 3. Running /ea-prune again when kept segment has tool calls surfaces actionable noop hint
+  const c = new EfficiencyCoordinator({ telemetryLogPath: null });
+  const scWithToolsInLast = [
+    ...makeSessionContextTurn(1, { extraReads: 2 }),
+    ...makeSessionContextTurn(2, { extraReads: 5 }),
+  ];
+  const first = c.executeCommand("ses_noop", "prune", { sessionContext: scWithToolsInLast });
+  assert.equal(first.action, "prune-set");
+  const second = c.executeCommand("ses_noop", "prune", { sessionContext: scWithToolsInLast });
+  assert.equal(second.action, "prune-noop");
+  assert.match(second.summary, /保留的最近 1 段含 5 次工具调用.*\/ea-prune all/);
+});

@@ -1606,11 +1606,16 @@ export class EfficiencyCoordinator {
         language: this.config.language,
       });
       if (analysis.configured > 0 && analysis.configured === analysis.pruneUpToTurn) {
-        const summary = `[ea] 无新增剪枝 · ≤ Turn ${analysis.configured}${analysis.measuredInput ? ` · 最近输入 ${formatTokenCount(analysis.measuredInput)} tokens` : ""}`;
+        const keptHint =
+          analysis.keptToolCalls > 0 && keepRecent > 0
+            ? ` · 保留的最近 ${keepRecent} 段含 ${analysis.keptToolCalls} 次工具调用（如需一并压缩请用 /ea-prune all）`
+            : "";
+        const summary = `[ea] 无新增剪枝 · ≤ Turn ${analysis.configured}${analysis.measuredInput ? ` · 最近输入 ${formatTokenCount(analysis.measuredInput)} tokens` : ""}${keptHint}`;
         return { handled: true, dispatch: "synthetic", action: "prune-noop", summary, promptText: summary };
       }
       if (analysis.pruneUpToTurn <= 0) {
-        const summary = `[ea] 当前仅有 ${analysis.totalRealTurns} 个有效回合（保留最近 ${keepRecent} 轮），暂无可剪枝的历史过程。如需连最近 1 轮也压缩，可执行 /ea-prune all。`;
+        const keptHint = analysis.keptToolCalls > 0 ? `（含 ${analysis.keptToolCalls} 次工具调用）` : "";
+        const summary = `[ea] 当前仅有 ${analysis.totalRealTurns} 个工作段${keptHint}（保留最近 ${keepRecent} 段），暂无可剪枝的历史过程。如需连最近 1 段也压缩，可执行 /ea-prune all。`;
         return {
           handled: true,
           dispatch: "synthetic",

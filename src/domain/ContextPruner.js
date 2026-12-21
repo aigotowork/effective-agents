@@ -9,11 +9,39 @@ const EA_CONTROL_PREFIXES = [
   "/effective-agents",
 ];
 
+/**
+ * Flow phase transition receipts emitted via `flowReceipt()` / `notifyFlow()`.
+ * Recognized purely by text signature so classification is identical in both
+ * storage (`session.context`) and outgoing (`event.messages`, where OpenCode strips metadata).
+ */
+const FLOW_PHASE_BOUNDARY_RE =
+  /^\[ea\]\s+(?:第\s*\d+\s*轮\s*·\s*\S+\s*→|.*·\s*进入第\s*\d+\s*轮|.*·\s*第\s*\d+\s*轮同轮修复|工作流完成(?:\s|$|·))/;
+
+const FLOW_STOP_RECEIPT_RE = /^\[ea\]\s+工作流已停止(?:\s|$|·)/;
+const SYSTEM_UPDATE_RE = /^\s*<system-update>[\s\S]*<\/system-update>\s*$/;
+const BACKGROUND_RESULT_RE = /^\s*<background-result\b[^>]*>[\s\S]*<\/background-result>\s*$/;
+
 const TOOL_CALL_PART_TYPES = new Set(["tool-call", "tool_use", "tool-use", "tool"]);
 const TOOL_RESULT_PART_TYPES = new Set(["tool-result", "tool_result"]);
 const REASONING_PART_TYPES = new Set(["reasoning", "thinking"]);
+const NON_CONTEXT_SESSION_TYPES = new Set(["idle", "agent-switched", "model-switched"]);
 const FILE_PATH_KEYS = ["path", "filePath", "file", "target"];
 const MAX_FOOTPRINT_FILES = 5;
+
+/**
+ * Canonical message kinds shared identically across `session.context` (storage view)
+ * and `event.messages` (outgoing hook view).
+ */
+export const MESSAGE_KINDS = Object.freeze({
+  CHECKPOINT: "checkpoint",
+  NON_CONTEXT: "non_context",
+  SYSTEM_NOTICE: "system_notice",
+  TOOL_CONTINUATION: "tool_continuation",
+  EA_CONTROL_INLINE: "ea_control_inline",
+  EA_CONTROL_LEGACY: "ea_control_legacy",
+  PHASE_BOUNDARY: "phase_boundary",
+  WORK_TRIGGER: "work_trigger",
+});
 
 /**
  * Lightweight deterministic token estimator for mixed CJK/ASCII payloads.
@@ -61,7 +89,7 @@ const EA_PRUNE_HINT_BLOCK_RE = /<ea-prune-hint>[\s\S]*?<\/ea-prune-hint>/gi;
  */
 export function stripEaTagsFromText(text) {
   if (typeof text !== "string" || !text) return text;
-  if (!text.includes("<ea-") && !text.includes("source=\"effective-agents\"")) return text;
+  if (!text.includes("<ea-") && !text.includes('source="effective-agents"')) return text;
   const cleaned = text
     .replace(EA_FLOW_BLOCK_RE, (_, round, phase) => `[ea-flow: r${round} ${phase}]`)
     .replace(EA_PROFILE_BLOCK_RE, (_, name) => `[ea-profile: ${name}]`)
@@ -114,6 +142,14 @@ export function stripEaTagsFromUserMessage(msg) {
 export function extractMessageText(msg) {
   if (!msg || typeof msg !== "object") return "";
   if (typeof msg.text === "string") return msg.text;
+  if (msg.type === "shell") {
+    const cmd = typeof msg.command === "string" ? msg.command : "";
+    const out = typeof msg.output?.output === "string" ? msg.output.output : "";
+    return [cmd, out].filter(Boolean).join("\n");
+  }
+  if (msg.type === "location-switched" && typeof msg.location?.directory === "string") {
+    return `The working directory has been changed to ${msg.location.directory}.`;
+  }
   if (typeof msg.content === "string") return msg.content;
   if (Array.isArray(msg.content)) {
     const chunks = [];
@@ -129,7 +165,8 @@ export function extractMessageText(msg) {
 }
 
 /**
- * Check whether a user prompt text is an internal `/ea` control command or ack wrapper.
+ * Check whether a user prompt text is a legacy `/ea` prompt-hook command or ack wrapper
+ * (which expects an assistant confirmation reply).
  * @param {string} text
  * @returns {boolean}
  */
@@ -147,21 +184,51 @@ export function isControlPromptText(text) {
 }
 
 /**
- * Check whether a message is an EA synthetic/control receipt.
+ * Check whether a message is a Flow phase transition marker that begins a new Work Segment.
+ * @param {any} msg
+ * @returns {boolean}
+ */
+export function isPhaseBoundaryMessage(msg) {
+  if (!msg || typeof msg !== "object") return false;
+  const text = extractMessageText(msg).trim();
+  if (!text) return false;
+  return FLOW_PHASE_BOUNDARY_RE.test(text);
+}
+
+/**
+ * Check whether a message is an inline zero-model EA synthetic receipt or persisted guard reminder.
+ * These never expect an assistant turn of their own and must never hijack an active work segment.
+ * @param {any} msg
+ * @returns {boolean}
+ */
+function isInlineEaSynthetic(msg) {
+  if (!msg || typeof msg !== "object") return false;
+  if (isPhaseBoundaryMessage(msg)) return false;
+  const text = extractMessageText(msg).trim();
+  if (msg.metadata?.source === "effective-agents") {
+    // Legacy prompt-hook wrappers are handled separately so their assistant ack is dropped as a pair
+    return !isControlPromptText(text);
+  }
+  if (!text) return false;
+  if (text.startsWith("[ea] ") || text === "[ea]") return true;
+  if (text.startsWith('<system-reminder source="effective-agents"')) return true;
+  if (text.startsWith("<ea-prune-hint>")) return true;
+  return false;
+}
+
+/**
+ * Check whether a message is any EA synthetic/control receipt (inline or legacy).
  * @param {any} msg
  * @returns {boolean}
  */
 export function isControlMessage(msg) {
   if (!msg || typeof msg !== "object") return false;
-  if (msg.metadata?.source === "effective-agents") return true;
-  if (msg.type === "synthetic" && typeof msg.text === "string" && msg.text.trim().startsWith("[ea]")) {
-    return true;
-  }
-  return isControlPromptText(extractMessageText(msg));
+  if (isPhaseBoundaryMessage(msg)) return false;
+  return isInlineEaSynthetic(msg) || isControlPromptText(extractMessageText(msg));
 }
 
 /**
- * Check whether a hook message is a compaction checkpoint carrier that must always be kept.
+ * Check whether a hook or session message is a compaction checkpoint carrier.
  * @param {any} msg
  * @returns {boolean}
  */
@@ -172,18 +239,18 @@ export function isCheckpointMessage(msg) {
 }
 
 // Instruction updates can arrive mid-conversation, including under the user role.
-// Preserve them without starting a turn or changing the compaction boundary.
+// Preserve them without starting a segment or changing the compaction boundary.
 function isInstructionUpdate(msg) {
-  return msg.role === "system" || (msg.role === "user" && (
-    msg.metadata?.notice === "instructions" ||
-    /^\s*<system-update>[\s\S]*<\/system-update>\s*$/.test(extractMessageText(msg))
-  ));
+  if (!msg || typeof msg !== "object") return false;
+  if (msg.role === "system" || msg.type === "system") return true;
+  if (msg.metadata?.notice === "instructions") return true;
+  return SYSTEM_UPDATE_RE.test(extractMessageText(msg));
 }
 
-// OpenCode delivers async tool and worker results under the user role, but
-// session.context records them as synthetic messages within the current turn.
+// OpenCode delivers async tool and worker results under the user role in hook messages,
+// and as synthetic messages in session.context. Both stay inside the originating segment.
 function isBackgroundResult(msg) {
-  return /^\s*<background-result\b[^>]*>[\s\S]*<\/background-result>\s*$/.test(extractMessageText(msg));
+  return BACKGROUND_RESULT_RE.test(extractMessageText(msg));
 }
 
 /**
@@ -198,6 +265,72 @@ function isToolResultUserMessage(msg) {
   return msg.content.every(
     (part) => part && typeof part === "object" && TOOL_RESULT_PART_TYPES.has(part.type),
   );
+}
+
+/**
+ * Whether an inline EA control message must be preserved even inside a pruned region
+ * (e.g. explicit flow stop/mode markers).
+ * @param {any} msg
+ * @returns {boolean}
+ */
+function mustPreserveControlMessage(msg) {
+  const action = msg?.metadata?.action;
+  if (action === "flow-stop" || action === "flow-mode" || action === "flow-next") return true;
+  return FLOW_STOP_RECEIPT_RE.test(extractMessageText(msg).trim());
+}
+
+/**
+ * Canonical single-source-of-truth message classifier shared by both
+ * `session.context` (view = "session") and `event.messages` (view = "hook").
+ * @param {any} msg
+ * @param {"hook" | "session"} view
+ * @returns {string}
+ */
+export function classifyMessage(msg, view = "hook") {
+  if (!msg || typeof msg !== "object") return MESSAGE_KINDS.NON_CONTEXT;
+  if (isCheckpointMessage(msg)) return MESSAGE_KINDS.CHECKPOINT;
+
+  if (view === "session") {
+    if (NON_CONTEXT_SESSION_TYPES.has(msg.type)) return MESSAGE_KINDS.NON_CONTEXT;
+    if (msg.type === "shell" && msg.metadata?.background === true) return MESSAGE_KINDS.NON_CONTEXT;
+    if (msg.type === "assistant") return MESSAGE_KINDS.TOOL_CONTINUATION;
+    if (isInstructionUpdate(msg)) return MESSAGE_KINDS.SYSTEM_NOTICE;
+    if (isBackgroundResult(msg)) return MESSAGE_KINDS.TOOL_CONTINUATION;
+    if (isPhaseBoundaryMessage(msg)) return MESSAGE_KINDS.PHASE_BOUNDARY;
+    if (isInlineEaSynthetic(msg)) return MESSAGE_KINDS.EA_CONTROL_INLINE;
+    if (isControlPromptText(extractMessageText(msg))) return MESSAGE_KINDS.EA_CONTROL_LEGACY;
+    if (
+      msg.type === "user" ||
+      msg.type === "synthetic" ||
+      msg.type === "skill" ||
+      msg.type === "shell" ||
+      msg.type === "location-switched"
+    ) {
+      // Match OpenCode `gm()`: empty user messages with no text/files/skills produce no outgoing message
+      if (
+        msg.type === "user" &&
+        !msg.text &&
+        !(Array.isArray(msg.files) && msg.files.length > 0) &&
+        !(Array.isArray(msg.skills) && msg.skills.length > 0) &&
+        !(Array.isArray(msg.content) && msg.content.length > 0)
+      ) {
+        return MESSAGE_KINDS.NON_CONTEXT;
+      }
+      return MESSAGE_KINDS.WORK_TRIGGER;
+    }
+    return MESSAGE_KINDS.NON_CONTEXT;
+  }
+
+  // view === "hook" (outgoing event.messages)
+  if (msg.role === "assistant" || msg.role === "tool") return MESSAGE_KINDS.TOOL_CONTINUATION;
+  if (isInstructionUpdate(msg)) return MESSAGE_KINDS.SYSTEM_NOTICE;
+  if (isToolResultUserMessage(msg)) return MESSAGE_KINDS.TOOL_CONTINUATION;
+  if (isBackgroundResult(msg)) return MESSAGE_KINDS.TOOL_CONTINUATION;
+  if (isPhaseBoundaryMessage(msg)) return MESSAGE_KINDS.PHASE_BOUNDARY;
+  if (isInlineEaSynthetic(msg)) return MESSAGE_KINDS.EA_CONTROL_INLINE;
+  if (isControlPromptText(extractMessageText(msg))) return MESSAGE_KINDS.EA_CONTROL_LEGACY;
+  if (msg.role === "user") return MESSAGE_KINDS.WORK_TRIGGER;
+  return MESSAGE_KINDS.TOOL_CONTINUATION;
 }
 
 /**
@@ -219,7 +352,7 @@ function extractModifiedFile(toolName, input) {
 }
 
 /**
- * Format the compact 1-line deterministic footprint for a pruned turn.
+ * Format the compact 1-line deterministic footprint for a pruned segment.
  * @param {number} toolCallCount
  * @param {string[]} modifiedFiles
  * @param {string} [language]
@@ -257,12 +390,14 @@ export function formatTokenCount(tokens) {
 }
 
 /**
- * Collect tool call count, modified files, and final assistant text from a turn's messages.
- * @param {any[]} turnMessages
- * @returns {{ toolCallCount: number, modifiedFiles: string[], finalText: string, hasAssistant: boolean }}
+ * Unified Work Segment summarizer for both `hook` and `session` views.
+ * Extracts tool call count, modified files, removed attachment count, and final assistant text.
+ * @param {any[]} segmentMessages
+ * @param {"hook" | "session"} view
  */
-function summarizeHookTurn(turnMessages) {
+function summarizeSegmentMessages(segmentMessages, view = "hook") {
   let toolCallCount = 0;
+  let removedFiles = 0;
   /** @type {string[]} */
   const modifiedFiles = [];
   const seenFiles = new Set();
@@ -270,8 +405,9 @@ function summarizeHookTurn(turnMessages) {
   let finalCleanText = "";
   let fallbackText = "";
 
-  for (const msg of turnMessages) {
-    if (!msg || msg.role !== "assistant") continue;
+  for (const msg of segmentMessages) {
+    const isAssistant = view === "session" ? msg?.type === "assistant" : msg?.role === "assistant";
+    if (!isAssistant) continue;
     hasAssistant = true;
     let msgHasToolCall = false;
     const textParts = [];
@@ -284,6 +420,9 @@ function summarizeHookTurn(turnMessages) {
         if (TOOL_CALL_PART_TYPES.has(part.type)) {
           msgHasToolCall = true;
           toolCallCount += 1;
+          if (Array.isArray(part.state?.content)) {
+            removedFiles += part.state.content.filter((p) => p?.type === "file" || p?.type === "image").length;
+          }
           const name = part.toolName || part.name || "tool";
           const input = part.input || part.args || part.arguments || part.state?.input;
           const mod = extractModifiedFile(name, input);
@@ -310,6 +449,7 @@ function summarizeHookTurn(turnMessages) {
 
   return {
     toolCallCount,
+    removedFiles,
     modifiedFiles,
     finalText: finalCleanText || fallbackText,
     hasAssistant,
@@ -317,77 +457,111 @@ function summarizeHookTurn(turnMessages) {
 }
 
 /**
- * Segment outgoing hook `event.messages` into pre-turn prefix (checkpoints/system)
- * and user-anchored turns (separating real user turns from `/ea` control turns).
+ * Single-source-of-truth segmentation engine shared by both `hook` and `session` views.
+ * Segments active history (after latest compaction checkpoint) into deterministic Work Segments:
+ * - Real user prompts (`kind: "user"`)
+ * - Non-EA synthetic drivers like `goal` (`kind: "driver"`)
+ * - Flow phase transition boundaries (`kind: "phase"`)
+ * - Legacy prompt-hook `/ea` command turns (`isControl: true`, `realIndex: -1`)
+ *
+ * Inline EA synthetics (receipts, persisted guard reminders) and system notices attach to the
+ * active segment without starting a new segment or hijacking subsequent assistant messages.
+ *
  * @param {any[]} messages
+ * @param {"hook" | "session"} [view]
  */
-export function segmentHookMessages(messages) {
+export function segmentMessages(messages, view = "hook") {
   if (!Array.isArray(messages) || messages.length === 0) {
-    return { prefix: [], turns: [], checkpointCount: 0, realTurnCount: 0 };
+    return {
+      prefix: [],
+      turns: [],
+      checkpointCount: 0,
+      compactionAnchorID: null,
+      realTurnCount: 0,
+    };
   }
 
   let startIdx = 0;
   let checkpointCount = 0;
+  let compactionAnchorID = null;
   for (let i = 0; i < messages.length; i += 1) {
     if (isCheckpointMessage(messages[i])) {
       startIdx = i + 1;
       checkpointCount += 1;
+      compactionAnchorID = messages[i]?.id || null;
     }
   }
 
   const prefix = messages.slice(0, startIdx);
-  /** @type {Array<{ isControl: boolean, realIndex: number, userMessage: any, messages: any[] }>} */
+  /** @type {Array<{ isControl: boolean, kind: "user" | "driver" | "phase" | "control", realIndex: number, anchorID: string | null, userMessage: any, messages: any[] }>} */
   const turns = [];
   let currentTurn = null;
   let realTurnCount = 0;
 
   for (let i = startIdx; i < messages.length; i += 1) {
     const msg = messages[i];
-    if (!msg || typeof msg !== "object") continue;
+    const kind = classifyMessage(msg, view);
+    if (kind === MESSAGE_KINDS.NON_CONTEXT) continue;
 
-    const isNewUserTurn = msg.role === "user" && !isToolResultUserMessage(msg) && !isInstructionUpdate(msg) && !isBackgroundResult(msg);
-    if (isNewUserTurn) {
-      const isControl = isControlMessage(msg);
-      if (!isControl) {
-        realTurnCount += 1;
-      }
+    if (kind === MESSAGE_KINDS.WORK_TRIGGER || kind === MESSAGE_KINDS.PHASE_BOUNDARY) {
+      realTurnCount += 1;
+      const segKind =
+        kind === MESSAGE_KINDS.PHASE_BOUNDARY
+          ? "phase"
+          : view === "session" && msg.type !== "user"
+            ? "driver"
+            : "user";
       currentTurn = {
-        isControl,
-        realIndex: isControl ? -1 : realTurnCount,
+        isControl: false,
+        kind: segKind,
+        realIndex: realTurnCount,
+        anchorID: typeof msg.id === "string" ? msg.id : null,
         userMessage: msg,
         messages: [msg],
       };
       turns.push(currentTurn);
-    } else if (currentTurn) {
+      continue;
+    }
+
+    if (kind === MESSAGE_KINDS.EA_CONTROL_LEGACY) {
+      currentTurn = {
+        isControl: true,
+        kind: "control",
+        realIndex: -1,
+        anchorID: typeof msg.id === "string" ? msg.id : null,
+        userMessage: msg,
+        messages: [msg],
+      };
+      turns.push(currentTurn);
+      continue;
+    }
+
+    // SYSTEM_NOTICE, EA_CONTROL_INLINE, TOOL_CONTINUATION: attach to current segment (or prefix)
+    if (currentTurn) {
       currentTurn.messages.push(msg);
     } else {
       prefix.push(msg);
     }
   }
 
-  return { prefix, turns, checkpointCount, realTurnCount };
+  return { prefix, turns, checkpointCount, compactionAnchorID, realTurnCount };
 }
 
 /**
- * Deterministically prune outgoing `event.messages` up to a fixed turn watermark.
+ * Segment outgoing hook `event.messages` using the canonical Work Segment model.
+ * @param {any[]} messages
+ */
+export function segmentHookMessages(messages) {
+  return segmentMessages(messages, "hook");
+}
+
+/**
+ * Deterministically prune outgoing `event.messages` up to a fixed segment watermark.
  * Never mutates persisted session history; only rewrites the outgoing model payload.
  *
  * @param {any[]} messages
  * @param {{ pruneUpToTurn: number, checkpointCount?: number }} watermark
  * @param {{ language?: string }} [options]
- * @returns {{
- *   messages: any[],
- *   stats: {
- *     totalRealTurns: number,
- *     prunedTurns: number,
- *     removedToolCalls: number,
- *     removedControlTurns: number,
- *     beforeTokens: number,
- *     afterTokens: number,
- *     savedPct: number,
- *     modifiedFiles: string[],
- *   }
- * }}
  */
 export function pruneHookMessages(messages, watermark, { language = "en" } = {}) {
   const beforeTokens = estimateTokens(messages);
@@ -408,21 +582,29 @@ export function pruneHookMessages(messages, watermark, { language = "en" } = {})
   }
 
   const { prefix, turns, realTurnCount } = segmentHookMessages(messages);
-  const output = [...prefix];
+  const output = [];
   let prunedTurns = 0;
   let removedToolCalls = 0;
   let removedControlTurns = 0;
   const allModified = new Set();
   let highestSeenRealTurn = 0;
 
+  // Preserve checkpoints and system notices in prefix; drop stale inline EA chatter before first segment
+  for (const msg of prefix) {
+    const k = classifyMessage(msg, "hook");
+    if (k === MESSAGE_KINDS.EA_CONTROL_INLINE && !mustPreserveControlMessage(msg)) {
+      removedControlTurns += 1;
+      continue;
+    }
+    output.push(msg);
+  }
+
   for (let i = 0; i < turns.length; i += 1) {
     const turn = turns[i];
     const isLatestTurn = i === turns.length - 1;
     if (turn.isControl) {
-      // Drop historical EA control chatter within the pruned region, but never drop the active final turn
-      const action = turn.userMessage.metadata?.action;
-      const endsFlow = action === "flow-stop" || action === "flow-mode" || action === "flow-next";
-      if (!isLatestTurn && !endsFlow && highestSeenRealTurn <= watermark.pruneUpToTurn) {
+      // Drop historical legacy EA control chatter within the pruned region, but never drop the active final turn
+      if (!isLatestTurn && !mustPreserveControlMessage(turn.userMessage) && highestSeenRealTurn <= watermark.pruneUpToTurn) {
         removedControlTurns += 1;
         output.push(...turn.messages.filter(isInstructionUpdate));
         continue;
@@ -438,12 +620,27 @@ export function pruneHookMessages(messages, watermark, { language = "en" } = {})
       continue;
     }
 
-    // Prune this historical turn: keep user prompt (with verbose EA tags compressed) + 1-line footprint + final assistant text
+    // Prune this historical work segment: keep trigger prompt (with verbose EA tags compressed)
+    // + preserved system notices / flow-stop markers + 1-line footprint + final assistant text
     prunedTurns += 1;
     output.push(stripEaTagsFromUserMessage(turn.userMessage));
 
-    const summary = summarizeHookTurn(turn.messages);
-    output.push(...turn.messages.filter(isInstructionUpdate));
+    const summary = summarizeSegmentMessages(turn.messages, "hook");
+    const preservedInline = [];
+    for (let mIdx = 1; mIdx < turn.messages.length; mIdx += 1) {
+      const m = turn.messages[mIdx];
+      const k = classifyMessage(m, "hook");
+      if (k === MESSAGE_KINDS.SYSTEM_NOTICE) {
+        preservedInline.push(m);
+      } else if (k === MESSAGE_KINDS.EA_CONTROL_INLINE) {
+        if (mustPreserveControlMessage(m) || (isLatestTurn && mIdx === turn.messages.length - 1)) {
+          preservedInline.push(m);
+        } else {
+          removedControlTurns += 1;
+        }
+      }
+    }
+
     removedToolCalls += summary.toolCallCount;
     for (const file of summary.modifiedFiles) allModified.add(file);
 
@@ -463,6 +660,9 @@ export function pruneHookMessages(messages, watermark, { language = "en" } = {})
           content: [{ type: "text", text }],
         });
       }
+    }
+    if (preservedInline.length > 0) {
+      output.push(...preservedInline);
     }
   }
 
@@ -499,23 +699,20 @@ function visibleTokens(msg) {
 
 /**
  * Analyze OpenCode's `ctx.session.context({ sessionID })` (`SessionMessageInfo[]`)
- * to lock a fixed watermark and compute immediate quantified savings before submitting
- * the command confirmation.
+ * using the exact same canonical Work Segment model as `pruneHookMessages`.
+ * Locks a fixed watermark and computes quantified savings before emitting the command receipt.
  *
  * @param {any[]} sessionMessages
- * @param {{ keepRecent: number, language?: string, watermark?: number, previous?: object }} options
+ * @param {{ keepRecent?: number, language?: string, watermark?: number, previous?: object }} [options]
  */
 export function analyzeSessionContext(sessionMessages, { keepRecent = 1, language = "en", watermark, previous } = {}) {
   const list = Array.isArray(sessionMessages) ? sessionMessages : [];
-  let startIdx = 0;
-  let compactionAnchorID = null;
-  for (let i = 0; i < list.length; i += 1) {
-    if (list[i]?.type === "compaction") {
-      startIdx = i + 1;
-      compactionAnchorID = list[i].id || null;
-    }
-  }
+  const { turns, compactionAnchorID, realTurnCount } = segmentMessages(list, "session");
 
+  let startIdx = 0;
+  for (let i = 0; i < list.length; i += 1) {
+    if (isCheckpointMessage(list[i])) startIdx = i + 1;
+  }
   const activeSlice = list.slice(startIdx);
   const last = activeSlice.findLast((msg) => msg?.type === "assistant" && msg.tokens?.input != null);
   const usage = last?.tokens;
@@ -525,36 +722,7 @@ export function analyzeSessionContext(sessionMessages, { keepRecent = 1, languag
   // Several synthetic commands can share one measured request. Only deduct
   // the watermark already reflected in that request, not the last preview.
   const base = previous?.preview;
-  const prior = sameHistory && base && base.measuredID === last?.id
-    ? base.prior ?? 0 : configured;
-  /** @type {Array<{ isControl: boolean, realIndex: number, userMsg: any, backgroundTokens: number, assistantMsgs: any[] }>} */
-  const turns = [];
-  let current = null;
-  let realTurnCount = 0;
-
-  for (const msg of activeSlice) {
-    if (!msg || typeof msg !== "object") continue;
-    if (msg.type === "synthetic") {
-      if (current && isBackgroundResult(msg)) current.backgroundTokens += visibleTokens(msg);
-      continue;
-    }
-    if (msg.type === "user") {
-      const isControl = isControlMessage(msg);
-      if (!isControl) {
-        realTurnCount += 1;
-      }
-      current = {
-        isControl,
-        realIndex: isControl ? -1 : realTurnCount,
-        userMsg: msg,
-        backgroundTokens: 0,
-        assistantMsgs: [],
-      };
-      turns.push(current);
-    } else if (msg.type === "assistant" && current) {
-      current.assistantMsgs.push(msg);
-    }
-  }
+  const prior = sameHistory && base && base.measuredID === last?.id ? (base.prior ?? 0) : configured;
 
   const safeKeep = Math.max(0, Math.floor(Number(keepRecent) || 0));
   const pruneUpToTurn = watermark ?? Math.max(0, realTurnCount - safeKeep);
@@ -564,16 +732,21 @@ export function analyzeSessionContext(sessionMessages, { keepRecent = 1, languag
   let removedFiles = 0;
   let prunedTurns = 0;
   let removedToolCalls = 0;
+  let keptToolCalls = 0;
   const modifiedFiles = new Set();
   let highestSeenRealTurn = 0;
 
   for (const turn of turns) {
-    const userTokens = visibleTokens(turn.userMsg);
-    const turnBefore = turn.assistantMsgs.reduce((n, msg) => n + visibleTokens(msg), userTokens + turn.backgroundTokens);
+    const turnBefore = turn.messages.reduce((n, msg) => {
+      const k = classifyMessage(msg, "session");
+      // Inline EA receipts (e.g. prune-set/dashboard) do not belong to user work tokens when pruned
+      if (k === MESSAGE_KINDS.EA_CONTROL_INLINE && !mustPreserveControlMessage(msg)) return n;
+      return n + visibleTokens(msg);
+    }, 0);
 
     if (turn.isControl) {
       if (!prior || highestSeenRealTurn > prior) beforeTokens += turnBefore;
-      if (highestSeenRealTurn <= pruneUpToTurn && pruneUpToTurn > 0) {
+      if (highestSeenRealTurn <= pruneUpToTurn && pruneUpToTurn > 0 && !mustPreserveControlMessage(turn.userMessage)) {
         continue;
       }
       afterTokens += turnBefore;
@@ -582,55 +755,30 @@ export function analyzeSessionContext(sessionMessages, { keepRecent = 1, languag
 
     highestSeenRealTurn = turn.realIndex;
     if (turn.realIndex > prior) beforeTokens += turnBefore;
-    if (turn.realIndex > pruneUpToTurn) afterTokens += turnBefore;
+    if (turn.realIndex > pruneUpToTurn) {
+      afterTokens += turnBefore;
+      const keptSummary = summarizeSegmentMessages(turn.messages, "session");
+      keptToolCalls += keptSummary.toolCallCount;
+      continue;
+    }
     if (turn.realIndex > Math.max(prior, pruneUpToTurn)) {
       continue;
     }
 
-    let turnToolCalls = 0;
-    const turnFiles = [];
-    const seenTurnFiles = new Set();
-    let finalCleanText = "";
-    let fallbackText = "";
+    const summary = summarizeSegmentMessages(turn.messages, "session");
+    for (const file of summary.modifiedFiles) modifiedFiles.add(file);
 
-    for (const amsg of turn.assistantMsgs) {
-      const parts = Array.isArray(amsg.content) ? amsg.content : [];
-      let hasTool = false;
-      const texts = [];
-      for (const part of parts) {
-        if (!part || typeof part !== "object") continue;
-        if (part.type === "tool") {
-          hasTool = true;
-          turnToolCalls += 1;
-          if (turn.realIndex > prior && turn.realIndex <= pruneUpToTurn && Array.isArray(part.state?.content)) {
-            removedFiles += part.state.content.filter(p => p?.type === "file" || p?.type === "image").length;
-          }
-          const mod = extractModifiedFile(part.name, part.state?.input);
-          if (mod && !seenTurnFiles.has(mod)) {
-            seenTurnFiles.add(mod);
-            turnFiles.push(mod);
-            modifiedFiles.add(mod);
-          }
-        } else if (part.type === "text" && typeof part.text === "string" && part.text.trim()) {
-          texts.push(part.text.trim());
-        }
-      }
-      if (texts.length > 0) {
-        const joined = texts.join("\n\n");
-        fallbackText = joined;
-        if (!hasTool) finalCleanText = joined;
-      }
-    }
-
-    const footprint = formatFootprint(turnToolCalls, turnFiles, language);
-    const keptText = [footprint, finalCleanText || fallbackText].filter(Boolean).join("\n\n");
-    const keptUserTokens = estimateTokens(stripEaTagsFromText(extractMessageText(turn.userMsg)));
+    const footprint = formatFootprint(summary.toolCallCount, summary.modifiedFiles, language);
+    const keptText = [footprint, summary.finalText].filter(Boolean).join("\n\n");
+    const keptUserTokens = estimateTokens(stripEaTagsFromText(extractMessageText(turn.userMessage)));
     const kept = keptUserTokens + estimateTokens(keptText);
+
     if (turn.realIndex <= prior) beforeTokens += kept;
     if (turn.realIndex <= pruneUpToTurn) afterTokens += kept;
     if (turn.realIndex > prior && turn.realIndex <= pruneUpToTurn) {
       prunedTurns += 1;
-      removedToolCalls += turnToolCalls;
+      removedToolCalls += summary.toolCallCount;
+      removedFiles += summary.removedFiles;
     }
   }
 
@@ -649,6 +797,7 @@ export function analyzeSessionContext(sessionMessages, { keepRecent = 1, languag
     compactionAnchorID,
     prunedTurns,
     removedToolCalls,
+    keptToolCalls,
     modifiedFiles: [...modifiedFiles],
     beforeTokens,
     afterTokens,
