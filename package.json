@@ -1,6 +1,6 @@
 {
   "name": "effective-agents",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "OpenCode V2 efficiency guard plugin: static execution baseline, runtime anti-pattern classifier, and KV-cache-friendly reminders that help reduce fragmented micro-stepping and patch-retry loops.",
   "type": "module",
   "main": "./src/server.js",

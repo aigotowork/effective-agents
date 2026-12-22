@@ -52,7 +52,7 @@ effective-agents uninstall
 - `/ea-team` — 开启 8 轮主从并发冲刺（主控锁定契约，直属子 Agent 在互斥范围内独立冲刺）
 - `/ea-standard [#目标]` — 切回默认日常模式
 - `/ea-flow <目标>` — 相信 Agent，优化执行。默认由 Agent 在本会话自主推进。按需选 `--manual` 逐步确认或 `--gates` 关键节点确认。见[设计原则](docs/METHODOLOGY.md)。
-- `/ea-hud [on|off|status]` — 在终端会话底部查看工具调用和 Token 统计。点击统计或用 `/ea-trace`（Ctrl+Shift+E）查看每步、每轮明细。
+- `/ea-hud [on|off|status]` — 在终端会话底部查看工具调用和 Token 统计。切换会话时立即同步；连续 15 秒没有收到推送时，状态栏会主动拉取最新数据。点击统计或用 `/ea-trace`（Ctrl+Shift+E）查看每步、每轮明细。
 - `/ea-dashboard [status|stop|--port 4174]` — 启动局域网面板，按步或按轮查看 Token 输出和输入变化，导出 HTML 报告。
 - `/ea-next [补充指令]` / `/ea-flow mode <gates|auto|manual>` / `/ea-audit <p0> <p1>` / `/ea-spike <假设> | <胜出指标>` / `/ea-flow stop`
 - `/ea-mode [#目标] shadow` / `enforce` / `off` / `on` / `reset` — 当前或指定子会话开关与观测

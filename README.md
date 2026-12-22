@@ -75,7 +75,7 @@ Inside any OpenCode session:
 - `/ea-team` — 8-turn concurrent sprint (lead-owned contracts + scoped `sprint` workers)
 - `/ea-standard [#target]` — switch back to the default balanced profile
 - `/ea-flow <goal>` — let the agent advance within this session. Use `--manual` for step-by-step control or `--gates` for selected decisions. See [design principles](docs/METHODOLOGY.md).
-- `/ea-hud [on|off|status]` — display live tool and token stats in the terminal session footer. Click the stats or use `/ea-trace` (Ctrl+Shift+E) for step and turn details.
+- `/ea-hud [on|off|status]` — display live tool and token stats in the terminal session footer. The footer refreshes on session switches and every 15 seconds without a live update. Click the stats or use `/ea-trace` (Ctrl+Shift+E) for step and turn details.
 - `/ea-dashboard [status|stop|--port 4174]` — start the LAN dashboard, inspect token output and input changes by step or turn and export HTML reports.
 - `/ea-next [note]` / `/ea-flow mode <gates|auto|manual>` / `/ea-audit <p0> <p1>` / `/ea-spike <hypothesis> | <winMetric>` / `/ea-flow stop`
 - `/ea-mode [#target] shadow` / `enforce` / `off` / `on` / `reset` — session- or subagent-scoped controls

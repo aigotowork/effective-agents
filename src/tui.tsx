@@ -3,6 +3,7 @@ import { Rpc } from "@opencode/plugin/rpc";
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { fmtCompactTokens, fmtSignedCompactTokens, formatHudLine } from "./domain/HudFormatter.js";
 import { createEaRpc } from "./rpc.js";
+import { watchHud } from "./HudSync.js";
 
 const EaRpc = createEaRpc(Rpc);
 
@@ -91,15 +92,7 @@ export default Plugin.define({
       return "";
     });
 
-    const hydrateSession = async (sessionID) => {
-      if (!sessionID) return;
-      try {
-        const snap = await ea.getSessionHud({ sessionID }, rpcOpts(sessionID));
-        if (snap) upsertHud(snap);
-      } catch {
-        // Best-effort hydration
-      }
-    };
+    const hudWatchers = new Set();
 
     const refreshTrace = async (sessionID) => {
       if (!sessionID) return;
@@ -320,6 +313,7 @@ export default Plugin.define({
     const unsubHud = ea.events.on("hud_updated", (event) => {
       if (event?.data) {
         rememberLocation(event.data.sessionID, event.location);
+        for (const watcher of hudWatchers) watcher.pushed(event.data.sessionID);
         upsertHud(event.data);
         if (traceOpenSid() && event.data.sessionID === traceOpenSid()) {
           void refreshTrace(traceOpenSid());
@@ -339,13 +333,6 @@ export default Plugin.define({
         variant: alert.variant === "error" || alert.variant === "warning" || alert.variant === "success" ? alert.variant : "info",
         duration: Number(alert.duration) || 4000,
       });
-    });
-
-    createEffect(() => {
-      const sid = activeSessionID();
-      if (sid && !hudMap()[sid]) {
-        void hydrateSession(sid);
-      }
     });
 
     context.keymap.layer(() => ({
@@ -400,9 +387,13 @@ export default Plugin.define({
 
         createEffect(() => {
           const id = sid();
-          if (id && !hudMap()[id]) {
-            void hydrateSession(id);
-          }
+          if (!id || localHidden()) return;
+          const watcher = watchHud(id, () => ea.getSessionHud({ sessionID: id }, rpcOpts(id)), upsertHud);
+          hudWatchers.add(watcher);
+          onCleanup(() => {
+            watcher.dispose();
+            hudWatchers.delete(watcher);
+          });
         });
 
         const formatted = createMemo(() => {
@@ -433,16 +424,14 @@ export default Plugin.define({
       },
     });
 
-    onCleanup(() => {
-      unsubHud?.();
-      unsubAlert?.();
-      disposeSlot?.();
-    });
-
-    return () => {
+    const dispose = () => {
+      for (const watcher of hudWatchers) watcher.dispose();
+      hudWatchers.clear();
       unsubHud?.();
       unsubAlert?.();
       disposeSlot?.();
     };
+    onCleanup(dispose);
+    return dispose;
   },
 });
