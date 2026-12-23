@@ -214,6 +214,35 @@ test("super prune (/ea prune all) preserves the active live confirmation turn wh
   assert.equal(res.messages[res.messages.length - 1].content, "请直接向用户确认：[ea] 已完成超级剪枝");
 });
 
+test("post-checkpoint work spans midnight and is pruned without inventing a user prompt", () => {
+  const checkpoint = { role: "user", id: "latest", content: "<conversation-checkpoint>summary</conversation-checkpoint>" };
+  const notice = { role: "user", content: "<system-update>Today is Wednesday</system-update>" };
+  const resumed = makeHookTurn(1, { extraReads: 158 }).slice(1);
+  const current = makeHookTurn(2);
+  const hook = [checkpoint, ...resumed, notice, ...current];
+  const sessionContext = [
+    { type: "compaction", id: "older" }, ...makeSessionContextTurn(0),
+    { type: "compaction", id: "latest" }, ...makeSessionContextTurn(1, { extraReads: 158 }).slice(1),
+    { type: "system", text: notice.content }, ...makeSessionContextTurn(2),
+  ];
+  const coordinator = new EfficiencyCoordinator();
+  const result = coordinator.executeCommand("overnight", "prune", { sessionContext });
+  assert.match(result.summary, /移除 158 次工具调用/);
+  const messages = hook.slice();
+  coordinator.handleContextHook({ sessionID: "overnight", messages, system: [] });
+  assert.deepEqual(messages[0], checkpoint);
+  assert.deepEqual(messages.slice(2), [notice, ...current]);
+  assert.equal(messages[1].role, "assistant");
+  assert.match(messages[1].content[0].text, /158 .*Turn 1 done\./s);
+  assert.equal(messages[1].content.length, 1);
+  assert.match(coordinator.executeCommand("overnight", "prune", { sessionContext }).summary, /无新增剪枝/);
+  const only = [checkpoint, ...resumed];
+  assert.equal(segmentHookMessages([checkpoint, notice, ...current]).realTurnCount, 1);
+  assert.equal(segmentHookMessages(only).realTurnCount, 1);
+  assert.deepEqual(pruneHookMessages(only, { pruneUpToTurn: 0 }).messages, only);
+  assert.equal(pruneHookMessages(only, { pruneUpToTurn: 1 }).stats.removedToolCalls, 158);
+});
+
 test("prune respects compaction, cached input, previous watermark and ignores UI metadata", () => {
   const active = [...makeSessionContextTurn(2), ...makeSessionContextTurn(3)];
   active.at(-1).tokens = { input: 123, cache: { read: 200, write: 10 } };

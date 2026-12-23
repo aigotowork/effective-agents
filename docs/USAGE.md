@@ -1,4 +1,4 @@
-# Effective Agents 使用指南（v1.3.1）
+# Effective Agents 使用指南（v1.3.2）
 
 Effective Agents 采用**三层正交设计**，层与层之间零重叠、零冲突：
 - **执行节奏（Profile，三选一）**：`standard` / `sprint` / `sprint-team` — 管“单阶段内怎么发力”
@@ -66,6 +66,8 @@ Effective Agents 采用**三层正交设计**，层与层之间零重叠、零�
 /ea-trace                          在终端打开当前会话按步/按轮轨迹浮层（快捷键 Ctrl+Shift+E）
 /ea-dashboard [stop | status]      启动/查看/停止面板（默认 4174），按步或按轮查看 Token 输入输出
 ```
+
+自动压缩后，Agent 在下一条用户请求前继续执行的过程单独算一个工作段。`/ea-prune` 保留最近一段，`/ea-prune all` 也会剪枝最近一段。两者均保留压缩摘要和系统指令，只修改发给模型的上下文，不改写会话历史。
 
 ### 终端 CLI
 

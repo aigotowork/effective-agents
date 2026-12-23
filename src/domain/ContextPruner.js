@@ -459,6 +459,7 @@ function summarizeSegmentMessages(segmentMessages, view = "hook") {
 /**
  * Single-source-of-truth segmentation engine shared by both `hook` and `session` views.
  * Segments active history (after latest compaction checkpoint) into deterministic Work Segments:
+ * - Work resumed directly after compaction without a new prompt (`kind: "continuation"`)
  * - Real user prompts (`kind: "user"`)
  * - Non-EA synthetic drivers like `goal` (`kind: "driver"`)
  * - Flow phase transition boundaries (`kind: "phase"`)
@@ -493,7 +494,7 @@ export function segmentMessages(messages, view = "hook") {
   }
 
   const prefix = messages.slice(0, startIdx);
-  /** @type {Array<{ isControl: boolean, kind: "user" | "driver" | "phase" | "control", realIndex: number, anchorID: string | null, userMessage: any, messages: any[] }>} */
+  /** @type {Array<{ isControl: boolean, kind: "user" | "driver" | "phase" | "control" | "continuation", realIndex: number, anchorID: string | null, userMessage: any, messages: any[] }>} */
   const turns = [];
   let currentTurn = null;
   let realTurnCount = 0;
@@ -502,6 +503,21 @@ export function segmentMessages(messages, view = "hook") {
     const msg = messages[i];
     const kind = classifyMessage(msg, view);
     if (kind === MESSAGE_KINDS.NON_CONTEXT) continue;
+
+    // Compaction may replace the original prompt while the agent is still running.
+    // The first assistant/tool message is work, not a prompt to replay verbatim.
+    if (checkpointCount && !currentTurn && kind === MESSAGE_KINDS.TOOL_CONTINUATION) {
+      currentTurn = {
+        isControl: false,
+        kind: "continuation",
+        realIndex: ++realTurnCount,
+        anchorID: compactionAnchorID,
+        userMessage: null,
+        messages: [msg],
+      };
+      turns.push(currentTurn);
+      continue;
+    }
 
     if (kind === MESSAGE_KINDS.WORK_TRIGGER || kind === MESSAGE_KINDS.PHASE_BOUNDARY) {
       realTurnCount += 1;
@@ -623,11 +639,11 @@ export function pruneHookMessages(messages, watermark, { language = "en" } = {})
     // Prune this historical work segment: keep trigger prompt (with verbose EA tags compressed)
     // + preserved system notices / flow-stop markers + 1-line footprint + final assistant text
     prunedTurns += 1;
-    output.push(stripEaTagsFromUserMessage(turn.userMessage));
+    if (turn.userMessage) output.push(stripEaTagsFromUserMessage(turn.userMessage));
 
     const summary = summarizeSegmentMessages(turn.messages, "hook");
     const preservedInline = [];
-    for (let mIdx = 1; mIdx < turn.messages.length; mIdx += 1) {
+    for (let mIdx = turn.userMessage ? 1 : 0; mIdx < turn.messages.length; mIdx += 1) {
       const m = turn.messages[mIdx];
       const k = classifyMessage(m, "hook");
       if (k === MESSAGE_KINDS.SYSTEM_NOTICE) {
@@ -770,7 +786,7 @@ export function analyzeSessionContext(sessionMessages, { keepRecent = 1, languag
 
     const footprint = formatFootprint(summary.toolCallCount, summary.modifiedFiles, language);
     const keptText = [footprint, summary.finalText].filter(Boolean).join("\n\n");
-    const keptUserTokens = estimateTokens(stripEaTagsFromText(extractMessageText(turn.userMessage)));
+    const keptUserTokens = turn.userMessage ? estimateTokens(stripEaTagsFromText(extractMessageText(turn.userMessage))) : 0;
     const kept = keptUserTokens + estimateTokens(keptText);
 
     if (turn.realIndex <= prior) beforeTokens += kept;
