@@ -7,6 +7,7 @@ import {
   formatTokenCount,
   isCheckpointMessage,
   pruneHookMessages,
+  safePruneLimit,
   segmentHookMessages,
 } from "../domain/ContextPruner.js";
 import { InterventionComposer } from "../domain/InterventionComposer.js";
@@ -442,6 +443,11 @@ export class EfficiencyCoordinator {
           toolNames: step.toolNames,
           finish: step.finish,
         });
+        const flat = entry => entry.toolCount > 0 && entry.totalInputTokens > 0 && entry.inputDeltaTokens === 0 && entry.turnIndex === Math.max(1, state.totalTurnsObserved);
+        const recent = state.traceHistory.slice(-4);
+        if (recent.length >= 3 && recent.slice(-3).every(flat) && (recent.length === 3 || !flat(recent[0]))) {
+          this.#emitGuardAlert({ sessionID, kind: "flat-input", totalInputTokens: step.totalInputTokens });
+        }
         this.emitHudUpdate(sessionID);
         return outcome;
       }
@@ -462,6 +468,7 @@ export class EfficiencyCoordinator {
       pruneUpToTurn: Math.max(0, Math.floor(Number(pruneState.pruneUpToTurn) || 0)),
       keepRecent: Math.max(0, Math.floor(Number(pruneState.keepRecent) || 0)),
       compactionAnchorID: typeof pruneState.compactionAnchorID === "string" ? pruneState.compactionAnchorID : null,
+      checkpointDigest: pruneState.checkpointDigest ?? null,
       ...(typeof pruneState.checkpointCount === "number" ? { checkpointCount: pruneState.checkpointCount } : {}),
       ...(typeof pruneState.pendingKeepRecent === "number" ? { pendingKeepRecent: pruneState.pendingKeepRecent } : {}),
       updatedAt: Number(pruneState.updatedAt) || Date.now(),
@@ -487,13 +494,21 @@ export class EfficiencyCoordinator {
       if (typeof state.pruneState.pendingKeepRecent === "number") {
         const keepRecent = Math.max(0, state.pruneState.pendingKeepRecent);
         state.pruneState = {
-          pruneUpToTurn: Math.max(state.pruneState.pruneUpToTurn, seg.realTurnCount - keepRecent),
+          pruneUpToTurn: safePruneLimit(seg, keepRecent),
+          compactionAnchorID: seg.compactionAnchorID,
+          checkpointDigest: seg.checkpointDigest,
           keepRecent,
           checkpointCount: seg.checkpointCount,
           updatedAt: Date.now(),
         };
       }
+      // Some hosts strip message IDs in the hook. Only accept the same checkpoint summary then.
+      const sameCheckpoint = seg.checkpointCount && !seg.compactionAnchorID
+        ? !!seg.checkpointDigest && seg.checkpointDigest === state.pruneState.checkpointDigest
+        : (state.pruneState.compactionAnchorID ?? null) === seg.compactionAnchorID &&
+          (seg.checkpointCount > 0 || !state.pruneState.checkpointDigest);
       const checkpointReset =
+        !sameCheckpoint ||
         (typeof state.pruneState.checkpointCount === "number" &&
           seg.checkpointCount > state.pruneState.checkpointCount) ||
         (seg.checkpointCount > 0 && seg.realTurnCount < state.pruneState.pruneUpToTurn);
@@ -505,11 +520,13 @@ export class EfficiencyCoordinator {
         if (typeof state.pruneState.checkpointCount !== "number") {
           state.pruneState.checkpointCount = seg.checkpointCount;
         }
-        const pruned = pruneHookMessages(event.messages, state.pruneState, {
+        const limit = safePruneLimit(seg, state.pruneState.keepRecent);
+        const pruneUpToTurn = Math.min(state.pruneState.pruneUpToTurn, limit);
+        const pruned = pruneHookMessages(event.messages, { pruneUpToTurn }, {
           language: this.config.language,
         });
         if (!state.lastPruneStats && state.pruneState.trackApplication) {
-          const prior = state.pruneState.preview?.prior || 0;
+          const prior = Math.min(state.pruneState.preview?.prior || 0, pruneUpToTurn);
           const previous = prior
             ? pruneHookMessages(event.messages, { pruneUpToTurn: prior }, { language: this.config.language }).stats
             : null;

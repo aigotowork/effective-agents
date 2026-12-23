@@ -321,6 +321,13 @@ export function buildSessionTracePayload({
  */
 export function buildGuardAlertPayload(info) {
   const ts = Date.now();
+  if (info.kind === "flat-input") {
+    return {
+      sessionID: info.sessionID, kind: info.kind, pattern: info.kind, level: 0,
+      title: "EA 输入量异常", message: "连续 3 个工具步骤的总输入量未变化，请检查工具结果及 /ea-prune status。",
+      variant: "warning", duration: 6000, totalInputTokens: info.totalInputTokens, ts,
+    };
+  }
   if (info.kind === "prune-reminder") {
     const tok = fmtCompactTokens(info.totalInputTokens || 0);
     const turns = info.unprunedOlderTurns || 0;

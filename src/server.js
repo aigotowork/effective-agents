@@ -129,7 +129,12 @@ export default {
           const page = await ctx.storage.scan({ prefix: "prune:", limit: 200 });
           for (const entry of page?.entries || []) {
             if (typeof entry?.key === "string" && entry.key.startsWith("prune:")) {
-              coordinator.setSessionPruneState(entry.key.slice(6), entry.value);
+              // An unresolved command belongs to the original request, never a future turn.
+              if (entry.value?.pendingKeepRecent != null) {
+                await ctx.storage.remove?.(entry.key);
+              } else {
+                coordinator.setSessionPruneState(entry.key.slice(6), entry.value);
+              }
             }
           }
         } catch {
@@ -156,8 +161,21 @@ export default {
       })();
 
       // 4. Context and prompt hooks
-      const contextReg = await ctx.session.hook("context", (event) => {
+      const contextReg = await ctx.session.hook("context", async (event) => {
+        const prior = coordinator.sessions.get(event.sessionID)?.pruneState;
         coordinator.handleContextHook(event);
+        const next = coordinator.sessions.get(event.sessionID)?.pruneState;
+        if (!prior || prior === next || !ctx.storage) return;
+        const key = `prune:${event.sessionID}`;
+        try {
+          const stored = await ctx.storage.get?.(key);
+          if (stored?.updatedAt != null && stored.updatedAt !== prior.updatedAt) return;
+          if (coordinator.sessions.get(event.sessionID)?.pruneState !== next) return;
+          if (next) await ctx.storage.set?.(key, next);
+          else await ctx.storage.remove?.(key);
+        } catch {
+          // A failed storage write cannot bypass checkpoint validation on reload.
+        }
       });
       if (contextReg) registrations.push(contextReg);
 

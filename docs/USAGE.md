@@ -1,4 +1,4 @@
-# Effective Agents 使用指南（v1.3.2）
+# Effective Agents 使用指南（v1.3.3）
 
 Effective Agents 采用**三层正交设计**，层与层之间零重叠、零冲突：
 - **执行节奏（Profile，三选一）**：`standard` / `sprint` / `sprint-team` — 管“单阶段内怎么发力”
@@ -13,7 +13,7 @@ Effective Agents 采用**三层正交设计**，层与层之间零重叠、零�
 | --- | --- | --- |
 | **日常开发 / Bug 修复 / 1~2 文件微调** | 无需操作（默认 `standard`） | 小改动 1~2 步直达；中大型任务自动批量读写、防死循环 |
 | **中小型 0→1 原型 / 单模块集中开发**（4~12 文件） | `/ea-sprint` | 单 Agent 10 步高密度冲刺，自动追踪节奏预算 |
-| **中大型 0→1 / 多模块并发开发**（10+ 文件） | `/ea-team` | 8 轮主从并发：先锁契约，再按互斥目录并发派 `subagent` |
+| **中大型 0→1 / 多模块并发开发**（10+ 文件） | `/ea-team` | 8 轮主从并发：先锁契约，再按业务领域并发派 `subagent` 自主重构 |
 | **严肃产品交付 / 需独立盲评与迭代演进** | `/ea-flow <目标>` | 启动软性交付流：设计 → 实现 → 禁源码盲评 → 归因收敛/范式实验 → 收口 |
 | **只观测不干预** | `/ea-mode shadow` | 不注入任何提示词，仅写本地 JSONL 遥测 |
 | **切回默认 / 临时关闭** | `/ea-standard` 或 `off` | 仅作用于当前会话，不影响其他并行会话 |
@@ -67,7 +67,7 @@ Effective Agents 采用**三层正交设计**，层与层之间零重叠、零�
 /ea-dashboard [stop | status]      启动/查看/停止面板（默认 4174），按步或按轮查看 Token 输入输出
 ```
 
-自动压缩后，Agent 在下一条用户请求前继续执行的过程单独算一个工作段。`/ea-prune` 保留最近一段，`/ea-prune all` 也会剪枝最近一段。两者均保留压缩摘要和系统指令，只修改发给模型的上下文，不改写会话历史。
+自动压缩后，旧剪枝规则失效，Agent 在下一条用户请求前继续执行的过程单独算一个工作段。`/ea-prune` 保留最近一段，`/ea-prune all` 可剪枝最近已完成的工作段。正在等待模型处理的工具结果始终保留。两者均保留压缩摘要和系统指令，只修改发给模型的上下文，不改写会话历史。连续三个工具步骤的总输入量不变时，终端会提醒一次。
 
 ### 终端 CLI
 
@@ -92,7 +92,7 @@ effective-agents uninstall        # 卸载插件
 
 ### 2. 可选冲刺 Profile（出站 `messages[tail]` 注入，不污染 System Prompt）
 - **`sprint`**（`prompts/en/sprint.md`）：单 Agent 高密度冲刺，**10 步为硬上限而非目标**（依赖允许时 2~4 步直接收口），合并全写、禁重读与中途碎测。
-- **`sprint-team`**（`prompts/en/sprint-team.md`，仅主会话）：主从并发冲刺，**8 轮主控为硬上限**（探查+锁契约 → 互斥目录并发派 `subagent` → 合并集成与统一验证）。
+- **`sprint-team`**（`prompts/en/sprint-team.md`，仅主会话）：主从并发冲刺，**8 轮主控为硬上限**（探查+锁契约 → 按业务领域并发派 `subagent` 自主重构并上报结构性问题 → 合并集成与统一验证）。
 
 ### 3. 软性交付流阶段提示词（随阶段变化写入主会话，以下路径相对于当前任务产物目录）
 
@@ -100,8 +100,8 @@ effective-agents uninstall        # 卸载插件
 
 | 阶段 | 模板 | 核心视角与硬红线 |
 | --- | --- | --- |
-| `DESIGN` | `prompts/zh-CN/flow-design.md` | 3 层溯源自主决策记 `decisions.md`；按需装配技能（**If 引入外部技能 → Then 仅装当前项目本地，严禁全局**）；冻结 `spec.md` 与互斥模块拆分。 |
-| `BUILD` | `prompts/zh-CN/flow-build.md` | 按互斥模块表并发施工与集成，最后统一全量验证（复杂项目优先用落盘验证脚本汇总结果）。 |
+| `DESIGN` | `prompts/zh-CN/flow-design.md` | 3 层溯源自主决策记 `decisions.md`；按需装配技能（**If 引入外部技能 → Then 仅装当前项目本地，严禁全局**）；冻结 `spec.md` 与领域职责拆分。 |
+| `BUILD` | `prompts/zh-CN/flow-build.md` | 按领域职责并发施工与自主重构，同步上报超出本阶段范围的结构性/效率问题，最后统一全量验证（复杂项目优先用落盘验证脚本汇总结果）。 |
 | `BLIND_AUDIT` | `prompts/zh-CN/flow-blind-audit.md` | **If 派盲评子 Agent → Then 禁透内部源码与理由**；从真实入口实测，按需记录 `rounds/r{n}/audit.md`。 |
 | `TRIAGE` | `prompts/zh-CN/flow-triage.md` | 禁表层打补丁，按根因归类；三路收敛：P0/P1 清零进 `SHIP`，常规回流下一轮 `DESIGN`，结构性天花板进 `SPIKE`。 |
 | `SPIKE` | `prompts/zh-CN/flow-spike.md` | **If 启动实验 → Then 必须在独立 `git worktree`**；6 步预算 + 胜出指标，赢则整块替换、输则删分支零残留。 |

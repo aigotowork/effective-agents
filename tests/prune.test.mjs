@@ -299,6 +299,39 @@ test("successive prune previews and outgoing history match a single prune agains
   assert.equal(outgoing.filter(m => m.role === "tool").length, 1);
 });
 
+test("ID-less hook checkpoints require matching summaries and super prune protects unfinished work", () => {
+  const c = new EfficiencyCoordinator();
+  const sessionID = "missing-id";
+  const sessionContext = [{ type: "compaction", id: "c1", summary: "alpha" }, ...makeSessionContextTurn(1), ...makeSessionContextTurn(2, { finalText: null })];
+  const result = c.executeCommand(sessionID, "prune all", { sessionContext });
+  assert.equal(result.persistPrune.value.pruneUpToTurn, 1);
+  for (const summary of ["alpha", "beta"]) {
+    const messages = [{ role: "user", content: `<conversation-checkpoint>\n${summary}\n</conversation-checkpoint>` }, ...makeHookTurn(1), ...makeHookTurn(2, { finalText: null })];
+    c.handleContextHook({ sessionID, messages });
+    assert.equal(messages.filter(m => m.role === "tool").length, summary === "alpha" ? 1 : 2);
+  }
+});
+
+test("stale checkpoint cannot prune a live second segment, even after a third starts", () => {
+  const c = new EfficiencyCoordinator();
+  const sessionID = "reload";
+  const checkpoint = { role: "user", id: "new", content: "<conversation-checkpoint>new</conversation-checkpoint>" };
+  const live = makeHookTurn(2, { extraReads: 151, finalText: null });
+  const history = [checkpoint, ...makeHookTurn(1, { extraReads: 123 }).slice(1), ...live];
+  for (const tail of [[], makeHookTurn(3)]) {
+    c.setSessionPruneState(sessionID, { pruneUpToTurn: 2, keepRecent: 1, compactionAnchorID: "old" });
+    const messages = [...history, ...tail];
+    c.handleContextHook({ sessionID, messages });
+    assert.deepEqual(messages, [...history, ...tail]);
+    assert.equal(c.sessions.get(sessionID).pruneState, null);
+  }
+  c.setSessionPruneState(sessionID, { pruneUpToTurn: 2, keepRecent: 0, compactionAnchorID: "new" });
+  const messages = [...history];
+  c.handleContextHook({ sessionID, messages });
+  assert.deepEqual(messages.slice(-live.length), live);
+  assert.equal(c.sessions.get(sessionID).lastPruneStats.removedToolCalls, 123);
+});
+
 test("native /ea prune, /ea prune all, /ea prune off, and ctx.storage persistence round-trip", async () => {
   const store = new Map();
   const sessionContext = [
@@ -388,6 +421,8 @@ test("native /ea prune, /ea prune all, /ea prune off, and ctx.storage persistenc
   }
 
   // 4. Simulate plugin reload / restart -> hydrates watermark from ctx.storage
+  store.set("prune:stale", { pruneUpToTurn: 1, keepRecent: 1, compactionAnchorID: "old" });
+  store.set("prune:pending", { pruneUpToTurn: 0, pendingKeepRecent: 0 });
   const hooks2 = {};
   const cmds2 = [];
   const prompts2 = [];
@@ -395,6 +430,13 @@ test("native /ea prune, /ea prune all, /ea prune off, and ctx.storage persistenc
   const cleanup2 = await plugin.setup(makeFakeCtx(hooks2, cmds2, prompts2, synthetics2));
   try {
     const pruneCmd2 = cmds2.find((c) => c.name === "ea-prune");
+    const history = [{ role: "user", content: "<conversation-checkpoint>new</conversation-checkpoint>" }, ...makeHookTurn(1), ...makeHookTurn(2)];
+    for (const sessionID of ["stale", "pending"]) {
+      const messages = history.slice();
+      await hooks2.context({ sessionID, messages });
+      assert.equal(store.has(`prune:${sessionID}`), false);
+      assert.deepEqual(messages, history);
+    }
     const ctxAfterReload = {
       sessionID: "ses_p1",
       system: [],

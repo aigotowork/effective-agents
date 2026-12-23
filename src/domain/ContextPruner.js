@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { WRITE_TOOLS } from "./EfficiencyPolicy.js";
 
 const CHECKPOINT_RE = /^\s*<conversation-checkpoint>[\s\S]*<\/conversation-checkpoint>\s*$/i;
@@ -560,7 +561,12 @@ export function segmentMessages(messages, view = "hook") {
     }
   }
 
-  return { prefix, turns, checkpointCount, compactionAnchorID, realTurnCount };
+  const checkpoint = startIdx ? messages[startIdx - 1] : null;
+  const summary = checkpoint?.summary ?? (checkpoint && extractMessageText(checkpoint).trim()
+    .replace(/^<conversation-checkpoint>|<\/conversation-checkpoint>$/gi, ""));
+  const checkpointDigest = typeof summary === "string" && summary.trim()
+    ? createHash("sha256").update(summary.trim()).digest("hex") : null;
+  return { prefix, turns, checkpointCount, compactionAnchorID, checkpointDigest, realTurnCount };
 }
 
 /**
@@ -569,6 +575,20 @@ export function segmentMessages(messages, view = "hook") {
  */
 export function segmentHookMessages(messages) {
   return segmentMessages(messages, "hook");
+}
+
+// A tool result needs a model response before its segment can become history.
+export function safePruneLimit(seg, keepRecent, view = "hook") {
+  const last = seg.turns.findLast(turn => !turn.isControl);
+  const tail = last?.messages.findLast(msg => {
+    if (classifyMessage(msg, view) !== MESSAGE_KINDS.TOOL_CONTINUATION) return false;
+    // Usage-only assistant records carry no new work.
+    return !(msg.type === "assistant" && !msg.finish && Array.isArray(msg.content) && !msg.content.length);
+  });
+  const assistant = view === "session" ? tail?.type === "assistant" : tail?.role === "assistant";
+  const complete = assistant && tail.finish !== "tool-calls" && extractMessageText(tail).trim() &&
+    !(Array.isArray(tail.content) && tail.content.some(part => TOOL_CALL_PART_TYPES.has(part?.type)));
+  return Math.max(0, seg.realTurnCount - Math.max(keepRecent, complete ? 0 : 1));
 }
 
 /**
@@ -723,7 +743,8 @@ function visibleTokens(msg) {
  */
 export function analyzeSessionContext(sessionMessages, { keepRecent = 1, language = "en", watermark, previous } = {}) {
   const list = Array.isArray(sessionMessages) ? sessionMessages : [];
-  const { turns, compactionAnchorID, realTurnCount } = segmentMessages(list, "session");
+  const seg = segmentMessages(list, "session");
+  const { turns, compactionAnchorID, realTurnCount } = seg;
 
   let startIdx = 0;
   for (let i = 0; i < list.length; i += 1) {
@@ -741,7 +762,8 @@ export function analyzeSessionContext(sessionMessages, { keepRecent = 1, languag
   const prior = sameHistory && base && base.measuredID === last?.id ? (base.prior ?? 0) : configured;
 
   const safeKeep = Math.max(0, Math.floor(Number(keepRecent) || 0));
-  const pruneUpToTurn = watermark ?? Math.max(0, realTurnCount - safeKeep);
+  const limit = safePruneLimit(seg, safeKeep, "session");
+  const pruneUpToTurn = Math.min(watermark ?? limit, limit);
 
   let beforeTokens = 0;
   let afterTokens = 0;
@@ -811,6 +833,7 @@ export function analyzeSessionContext(sessionMessages, { keepRecent = 1, languag
     prior,
     pruneUpToTurn,
     compactionAnchorID,
+    checkpointDigest: seg.checkpointDigest,
     prunedTurns,
     removedToolCalls,
     keptToolCalls,

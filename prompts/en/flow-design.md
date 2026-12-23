@@ -11,7 +11,7 @@ Research known questions together and batch follow-ups as new gaps emerge. Write
 2. **On-Demand Skill Assembly (Hard Rule)**: identify specialized domains needed this round and reuse project skills first; when genuine gaps exist, vet ecosystem skills (e.g. `npx skills`).
    - **If installing external skills → Then install ONLY into the current project directory (e.g. `.opencode/skills/`). NEVER install globally (no `-g`, no `~/.config/`), and attach them only to relevant specialist subagents.**
 3. **Phase Outputs (adapt to project type, zero boilerplate)**:
-   - `{{artifactDir}}/spec.md` (SSOT, updated in place): core human & collaborating-agent journeys, value anchors, scope boundaries, and a disjoint module table (exclusive writable paths + contract dependencies).
+   - `{{artifactDir}}/spec.md` (SSOT, updated in place): core human & collaborating-agent journeys, value anchors, design principles, and domain module responsibilities with contract dependencies and suggested entrypoints.
    - Domain models and interface contracts (plus core contract tests where applicable); for UI work, ground information and interaction design in the overall user experience.
    - If relooping (round > 1), resolve every P0/P1 from `{{prevAuditPath}}` or spike findings at the model/contract layer first.
 4. **Phase Transition (mode={{gateMode}})**: {{transitionInstruction}}

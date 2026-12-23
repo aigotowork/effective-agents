@@ -74,6 +74,18 @@ function feed(coordinator, events) {
   for (const ev of events) coordinator.handleEvent(ev);
 }
 
+test("unchanged total input during tool work alerts once per streak, including cache shifts", () => {
+  const c = new EfficiencyCoordinator();
+  const alerts = [];
+  c.setHudListener((name, data) => {
+    if (name === "guard_alert" && data.kind === "flat-input") alerts.push(data);
+  });
+  for (let i = 0; i < 10; i++) {
+    feed(c, makeStepEvents({ messageID: `flat_${i}`, input: (i < 6 ? 23017 : 25000) - i, cacheRead: i }));
+    assert.equal(alerts.length, i < 3 ? 0 : i < 9 ? 1 : 2);
+  }
+});
+
 test("injects static KV-cache-friendly English baseline by default (idempotent) and supports zh-CN", () => {
   const coordinator = new EfficiencyCoordinator({ enableBaseline: true, enableRuntimeGuard: false });
   assert.equal(coordinator.config.language, "en");

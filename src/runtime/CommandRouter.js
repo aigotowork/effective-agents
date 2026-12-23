@@ -591,6 +591,7 @@ function handlePruneCommand(coordinator, rawArgs, state = null, sessionContext =
       pruneUpToTurn: analysis.pruneUpToTurn,
       keepRecent,
       compactionAnchorID: analysis.compactionAnchorID,
+      checkpointDigest: analysis.checkpointDigest,
       preview: {
         prior: analysis.prior,
         removedFiles: analysis.removedFiles,
