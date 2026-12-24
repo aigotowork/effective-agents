@@ -125,6 +125,8 @@ export class DashboardServer {
           const overview = this.aggregator.getOverview({
             project: parsed.searchParams.get("project") || "",
             profile: parsed.searchParams.get("profile") || "",
+            model: parsed.searchParams.get("model") || "",
+            role: parsed.searchParams.get("role") || "",
             rangeHours: Number(parsed.searchParams.get("range")) || 0,
             query: parsed.searchParams.get("q") || "",
           });

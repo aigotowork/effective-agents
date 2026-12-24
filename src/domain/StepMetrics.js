@@ -26,11 +26,17 @@ export class StepMetrics {
    * @param {number} params.linesAdded
    * @param {number} params.linesDeleted
    * @param {number} params.timestamp
+   * @param {string | null} [params.model]
+   * @param {number | null} [params.durationMs]
    */
   constructor(params) {
     this.messageID = params.messageID;
     this.agent = params.agent;
     this.finish = params.finish;
+    this.model = typeof params.model === "string" && params.model.length > 0 ? params.model : null;
+    this.durationMs = Number.isFinite(Number(params.durationMs)) && Number(params.durationMs) >= 0
+      ? Math.round(Number(params.durationMs))
+      : null;
     this.outputTokens = params.outputTokens;
     this.reasoningTokens = params.reasoningTokens;
     this.rawInputTokens = params.rawInputTokens;
@@ -60,6 +66,8 @@ export class StepMetrics {
     messageID,
     agent = "unknown",
     finish = "unknown",
+    model = null,
+    durationMs = null,
     tokens = {},
     previousTotalInputTokens = null,
     includeReasoningInOutput = false,
@@ -105,6 +113,8 @@ export class StepMetrics {
       messageID,
       agent,
       finish,
+      model,
+      durationMs,
       outputTokens,
       reasoningTokens,
       rawInputTokens: rawInput,

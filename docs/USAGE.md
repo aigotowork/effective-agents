@@ -1,4 +1,4 @@
-# Effective Agents 使用指南（v1.4.0）
+# Effective Agents 使用指南（v1.5.0）
 
 Effective Agents 采用**三层正交设计**，层与层之间零重叠、零冲突：
 - **执行节奏（Profile，三选一）**：`standard` / `sprint` / `sprint-team` — 管“单阶段内怎么发力”

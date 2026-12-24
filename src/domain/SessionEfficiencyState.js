@@ -112,13 +112,16 @@ export class SessionEfficiencyState {
   /**
    * @param {string} messageID
    * @param {string} [agent]
+   * @param {string | null} [model]
    */
-  #ensureBucket(messageID, agent = "unknown") {
+  #ensureBucket(messageID, agent = "unknown", model = null) {
     this.lastActivityAt = Date.now();
     let bucket = this.inFlightSteps.get(messageID);
     if (!bucket) {
       bucket = {
         agent,
+        model: typeof model === "string" && model.length > 0 ? model : null,
+        startedAt: Date.now(),
         toolNames: [],
         targets: [],
         filesRead: new Set(),
@@ -133,15 +136,20 @@ export class SessionEfficiencyState {
         callCommands: new Map(),
       };
       this.inFlightSteps.set(messageID, bucket);
-    } else if (agent !== "unknown" && bucket.agent === "unknown") {
-      bucket.agent = agent;
+    } else {
+      if (agent !== "unknown" && bucket.agent === "unknown") {
+        bucket.agent = agent;
+      }
+      if (!bucket.model && typeof model === "string" && model.length > 0) {
+        bucket.model = model;
+      }
     }
     return bucket;
   }
 
-  beginStep(messageID, agent = "unknown") {
+  beginStep(messageID, agent = "unknown", model = null) {
     if (!messageID) return;
-    this.#ensureBucket(messageID, agent);
+    this.#ensureBucket(messageID, agent, model);
   }
 
   registerToolName(messageID, callID, toolName) {
@@ -299,14 +307,21 @@ export class SessionEfficiencyState {
     const prevStep = this.recentSteps.length > 0 ? this.recentSteps[this.recentSteps.length - 1] : null;
 
     const prevTotalInput = this.previousTotalInputTokens;
+    const nowTs = Date.now();
+    const durationMs = Number.isFinite(Number(stepPayload.durationMs))
+      ? Math.max(0, Math.round(Number(stepPayload.durationMs)))
+      : (bucket?.startedAt ? Math.max(0, nowTs - bucket.startedAt) : null);
     const step = StepMetrics.fromStepData({
       messageID: stepPayload.messageID,
       agent: stepPayload.agent || bucket?.agent || "unknown",
       finish: stepPayload.finish || "unknown",
+      model: stepPayload.model || bucket?.model || null,
+      durationMs,
       tokens: stepPayload.tokens,
       previousTotalInputTokens: this.previousTotalInputTokens,
       includeReasoningInOutput: policy.config.includeReasoningInOutput,
       toolActivity: bucket,
+      timestamp: nowTs,
     });
 
     if (step.totalInputTokens > 0) {

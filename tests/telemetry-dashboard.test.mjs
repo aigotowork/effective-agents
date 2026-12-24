@@ -127,7 +127,7 @@ test("EfficiencyCoordinator records file/line metrics, cache split, turns, and E
     coordinator.handlePromptHook({ sessionID: "ses_main", prompt: { text: "Implement billing" } });
     coordinator.executeCommand("ses_main", "sprint");
 
-    coordinator.handleEvent({ type: "session.step.started", data: { sessionID: "ses_main", assistantMessageID: "m1", agent: "build" } });
+    coordinator.handleEvent({ type: "session.step.started", data: { sessionID: "ses_main", assistantMessageID: "m1", agent: "build", model: { id: "gemini-4-neon" } } });
     coordinator.handleEvent({
       type: "session.tool.called",
       data: { sessionID: "ses_main", assistantMessageID: "m1", id: "c1", name: "read", input: { path: "src/a.js" } },
@@ -182,6 +182,7 @@ test("EfficiencyCoordinator records file/line metrics, cache split, turns, and E
 
     const detail = agg.getSessionDetail("ses_main");
     assert.equal(detail.steps.length, 1);
+    assert.equal(detail.steps[0].model, "gemini-4-neon");
     assert.equal(detail.markers.filter((m) => m.type === "ea").length, 1);
     assert.deepEqual(detail.filesWritten.sort(), ["src/a.js", "src/b.js"]);
   } finally {
@@ -280,6 +281,55 @@ test("DashboardServer serves UI, overview/session JSON, static HTML report, and 
       await stopSharedDashboard();
       await cleanup();
     }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("TelemetryAggregator supports model/role filtering, step-level distribution, filtered daily trend, and period comparison", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ea-cmp-"));
+  try {
+    const logPath = path.join(tmpDir, "effective-agents.jsonl");
+    const now = Date.now();
+    const dayMs = 86_400_000;
+    const lines = [
+      { ts: now - 2 * dayMs, kind: "session.meta", sessionID: "ses_main", projectDir: "/repo/app" },
+      { ts: now - 2 * dayMs + 1000, kind: "step.ended", sessionID: "ses_main", model: "gpt-6-astra", durationMs: 5000, agent: "build", finish: "tool-calls", totalInputTokens: 20000, cacheReadTokens: 10000, rawInputTokens: 10000, outputTokens: 200, reasoningTokens: 10, toolCount: 2, batched: true },
+      { ts: now - 2 * dayMs + 2000, kind: "step.ended", sessionID: "ses_main", model: "gemini-4-neon", durationMs: 12000, agent: "build", finish: "tool-calls", totalInputTokens: 25000, cacheReadTokens: 18000, rawInputTokens: 7000, outputTokens: 1200, reasoningTokens: 400, toolCount: 4, batched: true },
+      { ts: now - 3600_000, kind: "step.ended", sessionID: "ses_main", model: "gemini-4-neon", durationMs: 15000, agent: "build", finish: "stop", totalInputTokens: 30000, cacheReadTokens: 24000, rawInputTokens: 6000, outputTokens: 1500, reasoningTokens: 500, toolCount: 3, batched: true },
+      { ts: now - 3500_000, kind: "session.meta", sessionID: "ses_sub", projectDir: "/repo/app", parentID: "ses_main", isSubagent: true },
+      { ts: now - 3000_000, kind: "step.ended", sessionID: "ses_sub", model: "gemini-4-neon", durationMs: 8000, agent: "build", finish: "tool-calls", totalInputTokens: 15000, cacheReadTokens: 12000, rawInputTokens: 3000, outputTokens: 80, reasoningTokens: 320, toolCount: 5, batched: true },
+    ];
+    fs.writeFileSync(logPath, `${lines.map((l) => JSON.stringify(l)).join("\n")}\n`, "utf8");
+
+    const agg = new TelemetryAggregator(logPath, { dbPath: null });
+    const all = agg.getOverview();
+    assert.deepEqual(all.models, ["gemini-4-neon", "gpt-6-astra"]);
+    assert.equal(all.modelComparison.length, 2);
+    assert.equal(all.modelComparison[0].model, "gemini-4-neon");
+    assert.equal(all.modelComparison[0].steps, 3);
+    assert.equal(all.modelComparison[1].model, "gpt-6-astra");
+    assert.equal(all.modelComparison[1].steps, 1);
+
+    // Filter strictly to gemini-4-neon (excludes Astra even inside mixed ses_main)
+    const gem = agg.getOverview({ model: "gemini-4-neon" });
+    assert.equal(gem.kpis.totalSteps, 3);
+    assert.equal(gem.kpis.medianOutputPerStep, 1200);
+    assert.equal(gem.kpis.smallOutputPct, 33.3);
+    assert.equal(gem.kpis.largeOutputPct, 66.7);
+    assert.equal(gem.kpis.reasoningRatioPct, 30.5);
+    assert.equal(gem.kpis.medianDurationMs, 12000);
+    assert.equal(gem.dailyTrend.reduce((s, d) => s + d.steps, 0), 3);
+    assert.ok(gem.periodComparison);
+    assert.equal(gem.periodComparison.recent.steps, 2);
+    assert.equal(gem.periodComparison.prior.steps, 1);
+
+    // Filter to SUB only
+    const sub = agg.getOverview({ model: "gemini-4-neon", role: "sub" });
+    assert.equal(sub.sessions.length, 1);
+    assert.equal(sub.kpis.totalSteps, 1);
+    assert.equal(sub.kpis.smallOutputPct, 100);
+    assert.equal(sub.kpis.reasoningRatioPct, 80);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

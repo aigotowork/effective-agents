@@ -94,6 +94,9 @@ function ensureDayBucket(byDay, dayKey) {
       totalInputTokens: 0,
       cacheMeasuredInputTokens: 0,
       outputTokens: 0,
+      reasoningTokens: 0,
+      smallOutputSteps: 0,
+      largeOutputSteps: 0,
       linesAdded: 0,
       linesDeleted: 0,
       eaActionsCount: 0,
@@ -121,6 +124,9 @@ export function mergeDayBucket(target, src) {
     "totalInputTokens",
     "cacheMeasuredInputTokens",
     "outputTokens",
+    "reasoningTokens",
+    "smallOutputSteps",
+    "largeOutputSteps",
     "linesAdded",
     "linesDeleted",
     "eaActionsCount",
@@ -370,6 +376,9 @@ export function compactHotLogToRollup(logPath, rollupPath = deriveRollupPath(log
         day.totalInputTokens += totIn;
         if (hasCacheMeasure) day.cacheMeasuredInputTokens += totIn;
         day.outputTokens += outTok;
+        day.reasoningTokens += reasTok;
+        if (outTok < 100) day.smallOutputSteps += 1;
+        if (outTok >= 1000) day.largeOutputSteps += 1;
         day.linesAdded += added;
         day.linesDeleted += deleted;
       }

@@ -183,6 +183,18 @@
         <select id="projectSelect"><option value="">全部项目</option></select>
       </div>
       <div class="filter-group">
+        <span class="filter-label">模型</span>
+        <select id="modelSelect"><option value="">全部模型</option></select>
+      </div>
+      <div class="filter-group">
+        <span class="filter-label">角色</span>
+        <div class="seg" id="roleSeg">
+          <button data-val="" class="active">全部</button>
+          <button data-val="main">MAIN</button>
+          <button data-val="sub">SUB</button>
+        </div>
+      </div>
+      <div class="filter-group">
         <span class="filter-label">模式</span>
         <div class="seg" id="profileSeg">
           <button data-val="" class="active">全部</button>
@@ -216,16 +228,23 @@
       <div class="card">
         <div class="section-head">
           <div class="seg" id="breakdownTab">
-            <button data-tab="projects" class="active">项目级汇总</button>
+            <button data-tab="projects" class="active">项目汇总</button>
+            <button data-tab="models">模型对照</button>
+            <button data-tab="roles">MAIN vs SUB</button>
             <button data-tab="profiles">模式对照</button>
+            <button data-tab="period">时段对照</button>
           </div>
           <span style="font-size:11px;color:var(--ink-subtle);" id="breakdownHint">点击项目行可下钻筛选</span>
         </div>
-        <div style="overflow-x:auto;max-height:240px;overflow-y:auto;" id="breakdownWrap"></div>
+        <div style="overflow-x:auto;max-height:250px;overflow-y:auto;" id="breakdownWrap"></div>
       </div>
       <div class="card">
         <div class="section-head">
-          <span class="section-title">每日效能趋势（步数 / Tools·Step / Cache%）</span>
+          <div class="seg" id="trendTab">
+            <button data-tab="efficiency" class="active">效率趋势</button>
+            <button data-tab="output">输出 & 思考</button>
+            <button data-tab="table">每日明细表</button>
+          </div>
           <span style="font-size:11px;color:var(--ink-subtle);" id="trendMeta"></span>
         </div>
         <div id="trendWrap"></div>
@@ -251,7 +270,8 @@
     (function () {
       const STATIC = window.__EA_STATIC_SNAPSHOT__ || null;
       const state = {
-        project: "", profile: "", range: 0, query: "", breakdownTab: "projects",
+        project: "", model: "", role: "", profile: "", range: 0, query: "",
+        breakdownTab: "projects", trendTab: "efficiency",
         traceMode: "context", ioTableTab: "steps",
         overview: null, selectedSessionID: null, sessionDetail: null, selectedStepIndex: null,
       };
@@ -285,6 +305,12 @@
         if (m < 60) return m + "m " + (s % 60) + "s";
         return Math.floor(m / 60) + "h " + (m % 60) + "m";
       };
+      const fmtMs = (ms) => {
+        const v = Number(ms || 0);
+        if (!v || v <= 0) return "-";
+        if (v < 1000) return Math.round(v) + "ms";
+        return (v / 1000).toFixed(1) + "s";
+      };
       const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
       const displayTitle = (s) => (s && s.title) ? s.title : (s ? "未命名会话 (" + s.sessionID.slice(0, 12) + ")" : "");
 
@@ -297,16 +323,21 @@
           const sessions = all.sessions.filter((s) => {
             if (minTs > 0 && s.lastTs < minTs) return false;
             if (state.project && s.projectName !== state.project) return false;
+            if (state.model && s.model !== state.model && !(s.models || []).includes(state.model)) return false;
+            if (state.role === "main" && s.isSubagent) return false;
+            if (state.role === "sub" && !s.isSubagent) return false;
             if (state.profile && s.profile !== state.profile) return false;
             if (q && !(displayTitle(s) + " " + s.sessionID + " " + s.projectName + " " + s.profile + " " + (s.model || "")).toLowerCase().includes(q)) return false;
             return true;
           });
-          state.overview = { ...all, sessions, isFiltered: Boolean(state.project || state.profile || state.range || q) };
+          state.overview = { ...all, sessions, isFiltered: Boolean(state.project || state.model || state.role || state.profile || state.range || q) };
           renderAll();
           return;
         }
         const params = new URLSearchParams();
         if (state.project) params.set("project", state.project);
+        if (state.model) params.set("model", state.model);
+        if (state.role) params.set("role", state.role);
         if (state.profile) params.set("profile", state.profile);
         if (state.range) params.set("range", String(state.range));
         if (state.query) params.set("q", state.query);
@@ -351,9 +382,9 @@
         if (ov.isFiltered) {
           scopeEl.innerHTML = '当前筛选视图 · <button class="btn-ghost" id="resetFilterBtn" type="button">返回全局汇总 (' + fmtInt(g.projects) + " 项目 / " + fmtInt(g.sessions) + " 会话)</button>";
           document.getElementById("resetFilterBtn").addEventListener("click", () => {
-            state.project = ""; state.profile = ""; state.range = 0; state.query = "";
+            state.project = ""; state.model = ""; state.role = ""; state.profile = ""; state.range = 0; state.query = "";
             document.getElementById("searchInput").value = "";
-            document.querySelectorAll("#profileSeg button, #rangeSeg button").forEach((b) => b.classList.toggle("active", b.getAttribute("data-val") === "" || b.getAttribute("data-val") === "0"));
+            document.querySelectorAll("#roleSeg button, #profileSeg button, #rangeSeg button").forEach((b) => b.classList.toggle("active", b.getAttribute("data-val") === "" || b.getAttribute("data-val") === "0"));
             fetchOverview();
           });
         } else {
@@ -362,6 +393,9 @@
         const sel = document.getElementById("projectSelect");
         const prev = state.project;
         sel.innerHTML = '<option value="">全部项目</option>' + (ov.projects || []).map((p) => '<option value="' + esc(p) + '"' + (p === prev ? " selected" : "") + ">" + esc(p) + "</option>").join("");
+        const msel = document.getElementById("modelSelect");
+        const mprev = state.model;
+        msel.innerHTML = '<option value="">全部模型</option>' + (ov.models || []).map((m) => '<option value="' + esc(m) + '"' + (m === mprev ? " selected" : "") + ">" + esc(m) + "</option>").join("");
         renderKpis(ov.kpis);
         renderBreakdown();
         renderTrend(ov.dailyTrend || []);
@@ -377,12 +411,13 @@
       }
 
       function renderKpis(k) {
+        const durTxt = k.medianDurationMs > 0 ? " · 中位 " + fmtMs(k.medianDurationMs) : "";
         const cards = [
           { label: "项目 / 会话 / 步数", val: fmtInt(k.sessions), sub: fmtInt(k.projects || 0) + " 项目 · " + fmtInt(k.totalTurns) + " 轮 · " + fmtInt(k.totalSteps) + " 步", accent: "var(--indigo)" },
           { label: "批处理密度", val: k.avgToolsPerStep + " /step", sub: fmtInt(k.totalTools) + " tools · 批处理率 " + k.batchRatePct + "%", accent: "var(--forest)" },
-          { label: "KV-Cache 命中率", val: k.cacheHitRatePct + "%", sub: "Cache " + fmtTok(k.cacheReadTokens) + " · 失败率 " + k.toolFailRatePct + "%", accent: "var(--ochre)" },
-          { label: "单步 I/O 吞吐", val: fmtTok(k.avgOutputPerStep) + " / " + fmtTok(k.avgDeltaInPerStep), sub: "均输出/均ΔIn · 总出 " + fmtTok(k.outputTokens), accent: "var(--indigo)" },
-          { label: "文件与代码变更", val: "+" + fmtInt(k.linesAdded) + " / -" + fmtInt(k.linesDeleted), sub: "读 " + fmtInt(k.filesReadCount) + " · 写 " + fmtInt(k.filesWrittenCount) + " 次", accent: "var(--forest)" },
+          { label: "KV-Cache & 耗时", val: k.cacheHitRatePct + "%", sub: "Cache " + fmtTok(k.cacheReadTokens) + durTxt + " · 错 " + k.toolFailRatePct + "%", accent: "var(--ochre)" },
+          { label: "单步输出 (中位/均值)", val: fmtTok(k.medianOutputPerStep ?? k.avgOutputPerStep) + " / " + fmtTok(k.avgOutputPerStep), sub: "<100: " + (k.smallOutputPct ?? 0) + "% · >=1k: " + (k.largeOutputPct ?? 0) + "% · 思考 " + (k.reasoningRatioPct ?? 0) + "%", accent: "var(--indigo)" },
+          { label: "文件与代码变更", val: "+" + fmtInt(k.linesAdded) + " / -" + fmtInt(k.linesDeleted), sub: "均ΔIn +" + fmtTok(k.avgDeltaInPerStep) + " · 读 " + fmtInt(k.filesReadCount) + " 写 " + fmtInt(k.filesWrittenCount), accent: "var(--forest)" },
           { label: "EA 干预与剪枝收益", val: k.pruneSavedTokens > 0 ? "-" + fmtTok(k.pruneSavedTokens) : fmtInt(k.eaActionsCount + k.interventionsCount), sub: "EA " + fmtInt(k.eaActionsCount) + " · 守卫 " + fmtInt(k.interventionsCount) + " · 剪枝 " + fmtInt(k.pruneCount), accent: "var(--vermilion)" },
         ];
         document.getElementById("kpiGrid").innerHTML = cards.map((c) => '<div class="kpi" style="--accent:' + c.accent + '"><div class="kpi-label">' + c.label + '</div><div class="kpi-val num">' + c.val + '</div><div class="kpi-sub">' + c.sub + "</div></div>").join("");
@@ -415,6 +450,73 @@
               fetchOverview();
             });
           });
+        } else if (state.breakdownTab === "models") {
+          hint.textContent = "点击模型行按模型精确切片（步级归因），再次点击取消";
+          const rows = ov.modelComparison || [];
+          if (rows.length === 0) { wrap.innerHTML = '<div class="empty">暂无模型分布数据</div>'; return; }
+          wrap.innerHTML = '<table><thead><tr><th>模型</th><th>步数</th><th>中位/均出</th><th>&lt;100 / &gt;=1k</th><th>思考均值(占比)</th><th>Tools/Step</th><th>Cache%</th><th>中位耗时</th></tr></thead><tbody>' +
+            rows.map((r) => '<tr class="clickable' + (state.model === r.model ? " active-row" : "") + '" data-model="' + esc(r.model) + '">' +
+              '<td class="mono"><strong>' + esc(r.model) + '</strong></td>' +
+              '<td class="mono">' + fmtInt(r.steps) + '</td>' +
+              '<td class="mono"><strong>' + fmtTok(r.medianOutputPerStep) + '</strong> / ' + fmtTok(r.avgOutputPerStep) + '</td>' +
+              '<td class="mono">' + r.smallOutputPct + '% / ' + r.largeOutputPct + '%</td>' +
+              '<td class="mono">' + fmtTok(r.avgReasoningPerStep) + ' (' + r.reasoningRatioPct + '%)</td>' +
+              '<td class="mono">' + r.avgToolsPerStep + ' (' + r.batchRatePct + '%)</td>' +
+              '<td class="mono">' + r.cacheHitRatePct + '%</td>' +
+              '<td class="mono">' + fmtMs(r.medianDurationMs) + '</td>' +
+              '</tr>').join("") + "</tbody></table>";
+          wrap.querySelectorAll("tr[data-model]").forEach((tr) => {
+            tr.addEventListener("click", () => {
+              const m = tr.getAttribute("data-model");
+              state.model = state.model === m ? "" : m;
+              fetchOverview();
+            });
+          });
+        } else if (state.breakdownTab === "roles") {
+          hint.textContent = "主会话 vs 子 Agent 对比（点击行筛选角色）";
+          const rows = ov.roleComparison || [];
+          wrap.innerHTML = '<table><thead><tr><th>角色</th><th>会话/步</th><th>中位/均出</th><th>P90</th><th>&lt;100 / &gt;=1k</th><th>思考(占比)</th><th>Tools/Step</th><th>Cache%</th></tr></thead><tbody>' +
+            rows.map((r) => '<tr class="clickable' + (state.role === r.role ? " active-row" : "") + '" data-role="' + esc(r.role) + '">' +
+              '<td><strong>' + esc(r.label) + '</strong></td>' +
+              '<td class="mono">' + fmtInt(r.sessions) + '/' + fmtInt(r.steps) + '</td>' +
+              '<td class="mono"><strong>' + fmtTok(r.medianOutputPerStep) + '</strong> / ' + fmtTok(r.avgOutputPerStep) + '</td>' +
+              '<td class="mono">' + fmtTok(r.p90OutputPerStep) + '</td>' +
+              '<td class="mono">' + r.smallOutputPct + '% / ' + r.largeOutputPct + '%</td>' +
+              '<td class="mono">' + fmtTok(r.avgReasoningPerStep) + ' (' + r.reasoningRatioPct + '%)</td>' +
+              '<td class="mono">' + r.avgToolsPerStep + ' (' + r.batchRatePct + '%)</td>' +
+              '<td class="mono">' + r.cacheHitRatePct + '%</td>' +
+              '</tr>').join("") + "</tbody></table>";
+          wrap.querySelectorAll("tr[data-role]").forEach((tr) => {
+            tr.addEventListener("click", () => {
+              const rl = tr.getAttribute("data-role");
+              state.role = state.role === rl ? "" : rl;
+              document.querySelectorAll("#roleSeg button").forEach((b) => b.classList.toggle("active", (b.getAttribute("data-val") || "") === state.role));
+              fetchOverview();
+            });
+          });
+        } else if (state.breakdownTab === "period") {
+          const pc = ov.periodComparison;
+          hint.textContent = pc ? (pc.recentLabel + " vs " + pc.priorLabel + " 趋势漂移检查") : "近 24h vs 前 72h 对照";
+          if (!pc) { wrap.innerHTML = '<div class="empty">当前筛选范围内暂无足够时段对照数据</div>'; return; }
+          const r = pc.recent, p = pc.prior;
+          const diffFmt = (a, b, unit, invert) => {
+            if (!p.steps || !r.steps) return "-";
+            const d = +(a - b).toFixed(1);
+            const cls = d === 0 ? "" : ((d > 0) !== Boolean(invert) ? "pos" : "neg");
+            return '<span class="' + cls + '">' + (d > 0 ? "+" : "") + d + (unit || "") + "</span>";
+          };
+          const metrics = [
+            ["步数", fmtInt(p.steps), fmtInt(r.steps), "-"],
+            ["输出中位 / 均值", fmtTok(p.medianOutputPerStep) + " / " + fmtTok(p.avgOutputPerStep), fmtTok(r.medianOutputPerStep) + " / " + fmtTok(r.avgOutputPerStep), diffFmt(r.medianOutputPerStep, p.medianOutputPerStep, "", false)],
+            ["<100 tok 占比", p.smallOutputPct + "%", r.smallOutputPct + "%", diffFmt(r.smallOutputPct, p.smallOutputPct, "%", true)],
+            [">=1k tok 占比", p.largeOutputPct + "%", r.largeOutputPct + "%", diffFmt(r.largeOutputPct, p.largeOutputPct, "%", false)],
+            ["思考占比", p.reasoningRatioPct + "% (均" + fmtTok(p.avgReasoningPerStep) + ")", r.reasoningRatioPct + "% (均" + fmtTok(r.avgReasoningPerStep) + ")", diffFmt(r.reasoningRatioPct, p.reasoningRatioPct, "%", true)],
+            ["Tools/Step", p.avgToolsPerStep + " (" + p.batchRatePct + "%)", r.avgToolsPerStep + " (" + r.batchRatePct + "%)", diffFmt(r.avgToolsPerStep, p.avgToolsPerStep, "", false)],
+            ["Cache 命中率", p.cacheHitRatePct + "%", r.cacheHitRatePct + "%", diffFmt(r.cacheHitRatePct, p.cacheHitRatePct, "%", false)],
+            ["中位耗时", fmtMs(p.medianDurationMs), fmtMs(r.medianDurationMs), p.medianDurationMs && r.medianDurationMs ? diffFmt((r.medianDurationMs - p.medianDurationMs) / 1000, 0, "s", true) : "-"],
+          ];
+          wrap.innerHTML = '<table><thead><tr><th>指标</th><th>' + esc(pc.priorLabel) + '</th><th>' + esc(pc.recentLabel) + '</th><th>变化 Δ</th></tr></thead><tbody>' +
+            metrics.map((m) => '<tr><td><strong>' + m[0] + '</strong></td><td class="mono">' + m[1] + '</td><td class="mono"><strong>' + m[2] + '</strong></td><td class="mono">' + m[3] + '</td></tr>').join("") + "</tbody></table>";
         } else {
           hint.textContent = "standard vs sprint vs sprint-team 横向对比";
           const rows = ov.profileComparison || [];
@@ -436,25 +538,61 @@
           wrap.innerHTML = '<div class="empty">暂无每日趋势数据</div>';
           return;
         }
-        meta.textContent = "最近 " + days.length + " 天";
-        const W = 520, H = 190, padL = 36, padR = 36, padT = 18, padB = 26;
+        meta.textContent = "最近 " + days.length + " 天" + (state.overview?.isFiltered ? "（已按筛选联动）" : "");
+        if (state.trendTab === "table") {
+          wrap.innerHTML = '<div style="overflow-x:auto;max-height:220px;overflow-y:auto;"><table><thead><tr><th>日期</th><th>步数</th><th>中位/均出</th><th>&lt;100 / &gt;=1k</th><th>思考(占比)</th><th>Tools/Step</th><th>Cache%</th><th>耗时</th></tr></thead><tbody>' +
+            days.slice().reverse().map((d) => '<tr>' +
+              '<td class="mono"><strong>' + esc(d.day.slice(5)) + '</strong></td>' +
+              '<td class="mono">' + fmtInt(d.steps) + '</td>' +
+              '<td class="mono"><strong>' + fmtTok(d.medianOutputPerStep ?? d.avgOutputPerStep) + '</strong> / ' + fmtTok(d.avgOutputPerStep) + '</td>' +
+              '<td class="mono">' + (d.smallOutputPct ?? 0) + '% / ' + (d.largeOutputPct ?? 0) + '%</td>' +
+              '<td class="mono">' + fmtTok(d.avgReasoningPerStep ?? 0) + ' (' + (d.reasoningRatioPct ?? 0) + '%)</td>' +
+              '<td class="mono">' + d.avgToolsPerStep + '</td>' +
+              '<td class="mono">' + d.cacheHitRatePct + '%</td>' +
+              '<td class="mono">' + fmtMs(d.medianDurationMs) + '</td>' +
+              '</tr>').join("") + "</tbody></table></div>";
+          return;
+        }
+        const W = 520, H = 190, padL = 40, padR = 38, padT = 18, padB = 26;
         const plotW = W - padL - padR, plotH = H - padT - padB;
-        const maxSteps = Math.max(10, ...days.map((d) => d.steps));
-        const maxTps = Math.max(4, ...days.map((d) => d.avgToolsPerStep));
         const bw = Math.max(8, Math.min(24, (plotW / days.length) * 0.58));
         const xOf = (i) => padL + ((i + 0.5) / days.length) * plotW;
-        const bars = days.map((d, i) => {
-          const bh = Math.max(2, (d.steps / maxSteps) * plotH);
-          const x = xOf(i) - bw / 2, y = padT + plotH - bh;
-          return '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + bh.toFixed(1) + '" fill="rgba(22,33,73,0.22)">' +
-            '<title>' + d.day + ' · ' + d.steps + ' 步 · ' + d.avgToolsPerStep + ' tools/step · Cache ' + d.cacheHitRatePct + '%</title></rect>';
-        }).join("");
-        const tpsPts = days.map((d, i) => xOf(i).toFixed(1) + "," + (padT + plotH - (d.avgToolsPerStep / maxTps) * plotH).toFixed(1)).join(" ");
-        const cachePts = days.map((d, i) => xOf(i).toFixed(1) + "," + (padT + plotH - (d.cacheHitRatePct / 100) * plotH).toFixed(1)).join(" ");
         const labels = days.map((d, i) => {
           if (days.length > 8 && i % Math.ceil(days.length / 6) !== 0 && i !== days.length - 1) return "";
           return '<text x="' + xOf(i).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="middle" fill="var(--ink-subtle)" font-size="10" class="mono">' + d.day.slice(5) + "</text>";
         }).join("");
+        if (state.trendTab === "output") {
+          const maxOut = Math.max(200, ...days.map((d) => Math.max(d.avgOutputPerStep || 0, d.medianOutputPerStep || 0)));
+          const bars = days.map((d, i) => {
+            const avgH = Math.max(2, ((d.avgOutputPerStep || 0) / maxOut) * plotH);
+            const medH = Math.max(2, ((d.medianOutputPerStep || 0) / maxOut) * plotH);
+            const x = xOf(i) - bw / 2;
+            return '<rect x="' + x.toFixed(1) + '" y="' + (padT + plotH - avgH).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + avgH.toFixed(1) + '" fill="rgba(27,107,73,0.28)">' +
+              '<title>' + d.day + ' · 中位 ' + fmtTok(d.medianOutputPerStep) + ' / 均出 ' + fmtTok(d.avgOutputPerStep) + ' · 思考占比 ' + (d.reasoningRatioPct ?? 0) + '% · <100: ' + (d.smallOutputPct ?? 0) + '%</title></rect>' +
+              '<rect x="' + (x + bw * 0.22).toFixed(1) + '" y="' + (padT + plotH - medH).toFixed(1) + '" width="' + (bw * 0.56).toFixed(1) + '" height="' + medH.toFixed(1) + '" fill="var(--forest)" opacity="0.85"/>';
+          }).join("");
+          const reasPts = days.map((d, i) => xOf(i).toFixed(1) + "," + (padT + plotH - ((d.reasoningRatioPct || 0) / 100) * plotH).toFixed(1)).join(" ");
+          const lgPts = days.map((d, i) => xOf(i).toFixed(1) + "," + (padT + plotH - ((d.largeOutputPct || 0) / 100) * plotH).toFixed(1)).join(" ");
+          wrap.innerHTML = '<svg class="trend-svg" viewBox="0 0 ' + W + " " + H + '">' +
+            '<line x1="' + padL + '" y1="' + (padT + plotH) + '" x2="' + (W - padR) + '" y2="' + (padT + plotH) + '" stroke="var(--border-strong)"/>' +
+            '<text x="' + (padL - 4) + '" y="' + (padT + 8) + '" text-anchor="end" fill="var(--forest)" font-size="10" class="mono">' + fmtTok(maxOut) + '</text>' +
+            '<text x="' + (W - padR + 4) + '" y="' + (padT + 8) + '" text-anchor="start" fill="var(--vermilion)" font-size="10" class="mono">100%</text>' +
+            bars +
+            '<polyline points="' + reasPts + '" fill="none" stroke="var(--vermilion)" stroke-width="2"/>' +
+            '<polyline points="' + lgPts + '" fill="none" stroke="var(--ochre)" stroke-width="1.6" stroke-dasharray="3,2"/>' +
+            labels + '</svg><div style="display:flex;gap:12px;font-size:11px;color:var(--ink-subtle);margin-top:4px;"><span style="color:var(--forest);">■ 浅/深绿柱=均出/中位输出</span><span style="color:var(--vermilion);">— 红线=思考占比%</span><span style="color:var(--ochre);">-- 黄虚线=&gt;=1k输出占比%</span></div>';
+          return;
+        }
+        const maxSteps = Math.max(10, ...days.map((d) => d.steps));
+        const maxTps = Math.max(4, ...days.map((d) => d.avgToolsPerStep));
+        const bars = days.map((d, i) => {
+          const bh = Math.max(2, (d.steps / maxSteps) * plotH);
+          const x = xOf(i) - bw / 2, y = padT + plotH - bh;
+          return '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + bh.toFixed(1) + '" fill="rgba(22,33,73,0.22)">' +
+            '<title>' + d.day + ' · ' + d.steps + ' 步 · ' + d.avgToolsPerStep + ' tools/step · Cache ' + d.cacheHitRatePct + '% · 中位输出 ' + fmtTok(d.medianOutputPerStep) + '</title></rect>';
+        }).join("");
+        const tpsPts = days.map((d, i) => xOf(i).toFixed(1) + "," + (padT + plotH - (d.avgToolsPerStep / maxTps) * plotH).toFixed(1)).join(" ");
+        const cachePts = days.map((d, i) => xOf(i).toFixed(1) + "," + (padT + plotH - (d.cacheHitRatePct / 100) * plotH).toFixed(1)).join(" ");
         wrap.innerHTML = '<svg class="trend-svg" viewBox="0 0 ' + W + " " + H + '">' +
           '<line x1="' + padL + '" y1="' + (padT + plotH) + '" x2="' + (W - padR) + '" y2="' + (padT + plotH) + '" stroke="var(--border-strong)"/>' +
           '<text x="' + (padL - 4) + '" y="' + (padT + 8) + '" text-anchor="end" fill="var(--ink-subtle)" font-size="10" class="mono">' + maxSteps + 's</text>' +
@@ -563,18 +701,22 @@
         const padL = 56, padR = 24, topY = 26, topH = 98, midY = 196, posH = 56, negH = 52, H = 296;
         const plotW = W - padL - padR;
         const stepW = plotW / Math.max(1, steps.length);
-        const maxOut = Math.max(200, ...steps.map((s) => s.outputTokens || 0));
+        const maxOut = Math.max(200, ...steps.map((s) => (s.outputTokens || 0) + (s.reasoningTokens || 0)));
         const maxPosDelta = Math.max(500, ...steps.map((s) => (s.nextDeltaIn > 0 ? s.nextDeltaIn : 0)));
         const maxNegDelta = Math.max(500, ...steps.map((s) => (s.nextDeltaIn < 0 ? -s.nextDeltaIn : 0)));
         const xOf = (i) => padL + (i + 0.5) * stepW;
         const bw = Math.max(6, Math.min(18, stepW * 0.68));
 
         const outBars = steps.map((s, i) => {
-          const bh = Math.max(2, ((s.outputTokens || 0) / maxOut) * topH);
+          const outTok = s.outputTokens || 0;
+          const reasTok = s.reasoningTokens || 0;
+          const bh = Math.max(outTok > 0 ? 2 : 0, (outTok / maxOut) * topH);
+          const rh = reasTok > 0 ? Math.max(2, (reasTok / maxOut) * topH) : 0;
           const bx = xOf(i) - bw / 2, by = topY + topH - bh;
           const sel = state.selectedStepIndex === s.index ? ' stroke="#ffffff" stroke-width="2"' : "";
-          const tip = "Step #" + s.index + " · 总输入 " + fmtTok(s.totalInputTokens) + " → 输出 " + fmtTok(s.outputTokens) + " → 下步ΔIn " + fmtSignedTok(s.nextDeltaIn);
-          return '<rect class="step-bar" data-step="' + s.index + '" x="' + bx.toFixed(1) + '" y="' + by.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + bh.toFixed(1) + '" fill="#34d399"' + sel + '><title>' + tip + '</title></rect>';
+          const tip = "Step #" + s.index + (s.model ? " (" + s.model + ")" : "") + " · 总输入 " + fmtTok(s.totalInputTokens) + " → 输出 " + fmtTok(outTok) + (reasTok ? " + 思考 " + fmtTok(reasTok) : "") + " → 下步ΔIn " + fmtSignedTok(s.nextDeltaIn);
+          return '<rect class="step-bar" data-step="' + s.index + '" x="' + bx.toFixed(1) + '" y="' + by.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + bh.toFixed(1) + '" fill="#34d399"' + sel + '><title>' + tip + '</title></rect>' +
+            (rh > 0 ? '<rect class="step-bar" data-step="' + s.index + '" x="' + bx.toFixed(1) + '" y="' + Math.max(topY, by - rh).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + rh.toFixed(1) + '" fill="#818cf8" opacity="0.85"><title>' + tip + '</title></rect>' : "");
         }).join("");
 
         const deltaBars = steps.map((s, i) => {
@@ -633,7 +775,7 @@
 
         const deltaClass = selStep && selStep.nextDeltaIn !== null ? (selStep.nextDeltaIn < 0 ? "pos" : selStep.nextDeltaIn > 15000 ? "neg" : "") : "";
         const inspectorHtml = selStep
-          ? '<div class="inspector"><div class="section-head"><span class="section-title">Step #' + selStep.index + ' (Turn ' + (selStep.turnIndex || 1) + ') 明细（点击图表或下方流水行切换）</span><span class="mono" style="font-size:11px;color:var(--ink-subtle);">' + fmtTime(selStep.ts) + ' · ' + esc(selStep.finish) + '</span></div>' +
+          ? '<div class="inspector"><div class="section-head"><span class="section-title">Step #' + selStep.index + ' (Turn ' + (selStep.turnIndex || 1) + ') 明细（点击图表或下方流水行切换）</span><span class="mono" style="font-size:11px;color:var(--ink-subtle);">' + fmtTime(selStep.ts) + (selStep.model ? ' · ' + esc(selStep.model) : '') + (selStep.durationMs ? ' · ' + fmtMs(selStep.durationMs) : '') + ' · ' + esc(selStep.finish) + '</span></div>' +
             '<div class="inspector-grid">' +
               '<div class="mini-stat"><div class="k">本步输入 (Cache%)</div><div class="v num">' + fmtTok(selStep.totalInputTokens) + ' <span style="font-size:12px;color:var(--ink-muted);">(' + (selStep.cacheHitRatePct || 0) + '%)</span></div></div>' +
               '<div class="mini-stat"><div class="k">本步输出 (含推理)</div><div class="v num" style="color:var(--forest);">' + fmtTok(selStep.outputTokens) + (selStep.reasoningTokens ? ' <span style="font-size:12px;color:var(--ink-muted);">/' + fmtTok(selStep.reasoningTokens) + '</span>' : "") + '</div></div>' +
@@ -651,7 +793,7 @@
           ? '<div class="inspector"><div class="section-head"><span class="section-title">逐步 / 逐轮 Token 输入输出流水</span><div class="seg" id="ioTableSeg"><button data-tab="steps" class="' + (state.ioTableTab === "steps" ? "active" : "") + '">按步 (' + d.steps.length + ')</button><button data-tab="turns" class="' + (state.ioTableTab === "turns" ? "active" : "") + '">按轮 (' + (d.turns || []).length + ')</button></div></div>' +
             '<div style="max-height:260px;overflow-y:auto;">' +
             (state.ioTableTab === "steps"
-              ? '<table><thead><tr><th>Step</th><th>本步总输入</th><th>Cache%</th><th>本步输出</th><th>→ 下步新增 ΔIn</th><th>工具</th><th>代码行</th></tr></thead><tbody>' +
+              ? '<table><thead><tr><th>Step</th><th>本步总输入</th><th>Cache%</th><th>输出 / 思考</th><th>→ 下步新增 ΔIn</th><th>工具</th><th>代码行</th></tr></thead><tbody>' +
                 d.steps.slice().reverse().map((st) => {
                   const activeRow = state.selectedStepIndex === st.index ? " active-row" : "";
                   const dCls = st.nextDeltaIn === null ? "" : (st.nextDeltaIn < 0 ? "pos" : st.nextDeltaIn > 15000 ? "neg" : "");
@@ -659,7 +801,7 @@
                     '<td class="mono">#' + st.index + ' <span style="color:var(--ink-subtle);">T' + (st.turnIndex || 1) + '</span></td>' +
                     '<td class="mono">' + fmtTok(st.totalInputTokens) + '</td>' +
                     '<td class="mono">' + (st.cacheHitRatePct || 0) + '%</td>' +
-                    '<td class="mono"><strong>' + fmtTok(st.outputTokens) + '</strong></td>' +
+                    '<td class="mono"><strong>' + fmtTok(st.outputTokens) + '</strong>' + (st.reasoningTokens ? ' <span style="color:var(--ink-subtle);">/ ' + fmtTok(st.reasoningTokens) + '</span>' : '') + '</td>' +
                     '<td class="mono ' + dCls + '">' + fmtSignedTok(st.nextDeltaIn) + '</td>' +
                     '<td class="mono">' + st.toolCount + '</td>' +
                     '<td class="mono"><span class="pos">+' + st.linesAdded + '</span>/<span class="neg">-' + st.linesDeleted + '</span></td>' +
@@ -692,7 +834,7 @@
           '</div></div></div>';
 
         const legendHtml = state.traceMode === "io"
-          ? '<span><i class="sw" style="background:#34d399;"></i>上轨：本步输出 Output</span><span><i class="sw" style="background:#e8b243;"></i>下轨正柱：喂给下步新增输入 (+ΔIn)</span><span><i class="sw" style="background:#f26444;"></i>下轨负柱：剪枝/压缩回落 (-ΔIn)</span>'
+          ? '<span><i class="sw" style="background:#34d399;"></i>上轨绿：输出 Output</span><span><i class="sw" style="background:#818cf8;"></i>上轨紫：思考 Reasoning</span><span><i class="sw" style="background:#e8b243;"></i>下轨正柱：喂给下步 (+ΔIn)</span><span><i class="sw" style="background:#f26444;"></i>下轨负柱：剪枝/压缩回落 (-ΔIn)</span>'
           : '<span><i class="sw" style="background:#e8b243;"></i>上下文总 Token</span><span><i class="sw" style="background:#34d399;"></i>KV-Cache 命中 / 批处理步</span><span><i class="sw" style="background:#f26444;"></i>低效/失败步 / EA 命令时间点</span>';
         const chartSvg = state.traceMode === "io" ? buildIoSvg(d) : buildTraceSvg(d);
 
@@ -743,6 +885,15 @@
         });
       }
       document.getElementById("projectSelect").addEventListener("change", (e) => { state.project = e.target.value; fetchOverview(); });
+      document.getElementById("modelSelect").addEventListener("change", (e) => { state.model = e.target.value; fetchOverview(); });
+      document.getElementById("roleSeg").querySelectorAll("button").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.getElementById("roleSeg").querySelectorAll("button").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          state.role = btn.getAttribute("data-val") || "";
+          fetchOverview();
+        });
+      });
       document.getElementById("profileSeg").querySelectorAll("button").forEach((btn) => {
         btn.addEventListener("click", () => {
           document.getElementById("profileSeg").querySelectorAll("button").forEach((b) => b.classList.remove("active"));
@@ -765,6 +916,14 @@
           btn.classList.add("active");
           state.breakdownTab = btn.getAttribute("data-tab") || "projects";
           renderBreakdown();
+        });
+      });
+      document.getElementById("trendTab").querySelectorAll("button").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.getElementById("trendTab").querySelectorAll("button").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          state.trendTab = btn.getAttribute("data-tab") || "efficiency";
+          renderTrend(state.overview?.dailyTrend || []);
         });
       });
       let searchTimer = null;

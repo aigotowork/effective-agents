@@ -129,6 +129,10 @@ export class OpencodeDbReader {
     this._sig = null;
     /** @type {Map<string, any>} */
     this._cache = new Map();
+    this._stepSig = null;
+    this._stepMinTs = null;
+    /** @type {Map<string, { model: string | null, durationMs: number | null }>} */
+    this._stepCache = new Map();
   }
 
   async ready() {
@@ -173,5 +177,69 @@ export class OpencodeDbReader {
       }
     }
     return this._cache;
+  }
+
+  /**
+   * Load per-step model and duration metadata from `session_message` (for messages >= minTs).
+   * Enables accurate per-step model attribution even when a session switches models mid-flight.
+   * @param {number} [minTs]
+   * @returns {Map<string, { model: string | null, durationMs: number | null }>}
+   */
+  loadStepMetaMap(minTs = 0) {
+    if (!this.dbPath || !cachedDatabaseSync) return this._stepCache;
+    const sig = this.getSignature();
+    if (sig === "missing") {
+      this._stepSig = sig;
+      this._stepMinTs = minTs;
+      this._stepCache = new Map();
+      return this._stepCache;
+    }
+    if (this._stepSig === sig && this._stepMinTs !== null && minTs >= this._stepMinTs && this._stepCache.size > 0) {
+      return this._stepCache;
+    }
+    const map = new Map();
+    let db = null;
+    try {
+      db = new cachedDatabaseSync(this.dbPath, { readOnly: true });
+      const exists = db
+        .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name = 'session_message'")
+        .get();
+      if (exists) {
+        const floorTs = minTs > 0 ? Math.max(0, minTs - 60_000) : 0;
+        const rows = db.prepare(`
+          SELECT
+            id,
+            json_extract(data, '$.model.id') AS model_id,
+            json_extract(data, '$.time.created') AS t_created,
+            COALESCE(json_extract(data, '$.time.streamed'), json_extract(data, '$.time.completed')) AS t_end
+          FROM session_message
+          WHERE type = 'assistant' AND time_created >= ?
+        `).all(floorTs);
+        for (const r of rows) {
+          if (!r || typeof r.id !== "string") continue;
+          const model = parseModelName(r.model_id);
+          const t0 = Number(r.t_created);
+          const t1 = Number(r.t_end);
+          const durationMs = Number.isFinite(t0) && Number.isFinite(t1) && t1 >= t0 && (t1 - t0) < 600_000
+            ? Math.round(t1 - t0)
+            : null;
+          if (model || durationMs !== null) {
+            map.set(r.id, { model, durationMs });
+          }
+        }
+      }
+      this._stepSig = sig;
+      this._stepMinTs = minTs;
+      this._stepCache = map;
+    } catch {
+      // Keep last known good cache if DB is momentarily locked
+    } finally {
+      try {
+        db?.close();
+      } catch {
+        // ignore
+      }
+    }
+    return this._stepCache;
   }
 }

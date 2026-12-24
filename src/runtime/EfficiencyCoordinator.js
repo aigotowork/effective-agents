@@ -241,7 +241,10 @@ export class EfficiencyCoordinator {
       case "session.step.started": {
         if (!sessionID || !data.assistantMessageID) return null;
         const state = this.getOrCreateSession(sessionID);
-        state.beginStep(data.assistantMessageID, data.agent || "unknown");
+        const stepModel = typeof data.model === "string"
+          ? data.model
+          : (data.model?.id || data.model?.modelID || data.modelID || null);
+        state.beginStep(data.assistantMessageID, data.agent || "unknown", stepModel);
         this.registry.markStepStarted(sessionID, data.agent || null);
         return null;
       }
@@ -305,10 +308,15 @@ export class EfficiencyCoordinator {
         const sessionMode = this.getSessionMode(state);
         const sessionProfile = this.getSessionProfile(state);
         const flowSnap = !state.isSubagent && state.flow.active ? state.flow : null;
+        const stepModel = typeof data.model === "string"
+          ? data.model
+          : (data.model?.id || data.model?.modelID || data.modelID || null);
         const outcome = state.completeStep(
           {
             messageID: data.assistantMessageID,
             finish: data.finish,
+            model: stepModel,
+            durationMs: data.durationMs,
             tokens: data.tokens,
           },
           this.policy,
@@ -328,6 +336,8 @@ export class EfficiencyCoordinator {
           ...(flowSnap?.phase ? { flowPhase: flowSnap.phase } : {}),
           messageID: step.messageID,
           agent: step.agent,
+          ...(step.model ? { model: step.model } : {}),
+          ...(step.durationMs !== null && step.durationMs > 0 ? { durationMs: step.durationMs } : {}),
           finish: step.finish,
           outputTokens: step.outputTokens,
           ...(step.reasoningTokens > 0 ? { reasoningTokens: step.reasoningTokens } : {}),
