@@ -123,24 +123,9 @@ export default {
         }
       }
 
-      // 2. Hydrate persisted per-session prune watermarks from ctx.storage
-      if (ctx?.storage && typeof ctx.storage.scan === "function") {
-        try {
-          const page = await ctx.storage.scan({ prefix: "prune:", limit: 200 });
-          for (const entry of page?.entries || []) {
-            if (typeof entry?.key === "string" && entry.key.startsWith("prune:")) {
-              // An unresolved command belongs to the original request, never a future turn.
-              if (entry.value?.pendingKeepRecent != null) {
-                await ctx.storage.remove?.(entry.key);
-              } else {
-                coordinator.setSessionPruneState(entry.key.slice(6), entry.value);
-              }
-            }
-          }
-        } catch {
-          // Storage scan is best-effort
-        }
-      }
+      // 2. Attach storage and hydrate persisted per-session prune watermarks
+      coordinator.attachStorage(ctx?.storage || null);
+      await coordinator.hydrateFromStorage();
 
       // 3. Subscribe to location-scoped session/tool lifecycle events
       void (async () => {
@@ -151,9 +136,6 @@ export default {
           })) {
             if (!matchesLocation(event, ctx?.location)) continue;
             coordinator.handleEvent(event);
-            if (event?.type === "session.deleted" && event?.data?.sessionID && ctx?.storage?.remove) {
-              void Promise.resolve(ctx.storage.remove(`prune:${event.data.sessionID}`)).catch(() => {});
-            }
           }
         } catch {
           // Stream closed or aborted on plugin unload
@@ -162,20 +144,7 @@ export default {
 
       // 4. Context and prompt hooks
       const contextReg = await ctx.session.hook("context", async (event) => {
-        const prior = coordinator.sessions.get(event.sessionID)?.pruneState;
-        coordinator.handleContextHook(event);
-        const next = coordinator.sessions.get(event.sessionID)?.pruneState;
-        if (!prior || prior === next || !ctx.storage) return;
-        const key = `prune:${event.sessionID}`;
-        try {
-          const stored = await ctx.storage.get?.(key);
-          if (stored?.updatedAt != null && stored.updatedAt !== prior.updatedAt) return;
-          if (coordinator.sessions.get(event.sessionID)?.pruneState !== next) return;
-          if (next) await ctx.storage.set?.(key, next);
-          else await ctx.storage.remove?.(key);
-        } catch {
-          // A failed storage write cannot bypass checkpoint validation on reload.
-        }
+        await coordinator.handleContextHookAsync(event);
       });
       if (contextReg) registrations.push(contextReg);
 
@@ -270,15 +239,7 @@ export default {
               const sessionID = context?.sessionID || null;
               await identifyLead(sessionID);
               const res = coordinator.executeFlowAdvanceTool(sessionID, input || {});
-              if (sessionID && res.persistPrune && ctx?.storage) {
-                try {
-                  if (res.persistPrune.op === "set" && typeof ctx.storage.set === "function") {
-                    await ctx.storage.set(`prune:${sessionID}`, res.persistPrune.value);
-                  }
-                } catch {
-                  // Best-effort persistence
-                }
-              }
+              await coordinator.store.persistPruneAction(sessionID, res.persistPrune);
               await notifyFlow(sessionID, res.receipt, "flow-progress");
               return { content: res.text };
             },

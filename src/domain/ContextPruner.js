@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { computeCheckpointDigest, isSameEpoch } from "./EpochAnchor.js";
 import { WRITE_TOOLS } from "./EfficiencyPolicy.js";
 
 const CHECKPOINT_RE = /^\s*<conversation-checkpoint>[\s\S]*<\/conversation-checkpoint>\s*$/i;
@@ -564,8 +564,7 @@ export function segmentMessages(messages, view = "hook") {
   const checkpoint = startIdx ? messages[startIdx - 1] : null;
   const summary = checkpoint?.summary ?? (checkpoint && extractMessageText(checkpoint).trim()
     .replace(/^<conversation-checkpoint>|<\/conversation-checkpoint>$/gi, ""));
-  const checkpointDigest = typeof summary === "string" && summary.trim()
-    ? createHash("sha256").update(summary.trim()).digest("hex") : null;
+  const checkpointDigest = computeCheckpointDigest(summary);
   return { prefix, turns, checkpointCount, compactionAnchorID, checkpointDigest, realTurnCount };
 }
 
@@ -754,7 +753,13 @@ export function analyzeSessionContext(sessionMessages, { keepRecent = 1, languag
   const last = activeSlice.findLast((msg) => msg?.type === "assistant" && msg.tokens?.input != null);
   const usage = last?.tokens;
   const measuredInput = usage ? usage.input + (usage.cache?.read || 0) + (usage.cache?.write || 0) : null;
-  const sameHistory = previous?.compactionAnchorID === compactionAnchorID;
+  const sameHistory = previous
+    ? isSameEpoch(previous, {
+        anchorID: compactionAnchorID,
+        checkpointDigest: seg.checkpointDigest,
+        checkpointCount: seg.checkpointCount,
+      })
+    : false;
   const configured = sameHistory ? previous.pruneUpToTurn : 0;
   // Several synthetic commands can share one measured request. Only deduct
   // the watermark already reflected in that request, not the last preview.

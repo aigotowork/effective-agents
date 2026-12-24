@@ -64,16 +64,7 @@ export function createNativeCommandDispatcher({
   };
 
   const persistPruneState = async (targetSessionID, persistPrune) => {
-    if (!targetSessionID || !persistPrune || !ctx?.storage) return;
-    try {
-      if (persistPrune.op === "set" && typeof ctx.storage.set === "function") {
-        await ctx.storage.set(`prune:${targetSessionID}`, persistPrune.value);
-      } else if (persistPrune.op === "remove" && typeof ctx.storage.remove === "function") {
-        await ctx.storage.remove(`prune:${targetSessionID}`);
-      }
-    } catch {
-      // Best-effort persistence
-    }
+    await coordinator.store.persistPruneAction(targetSessionID, persistPrune);
   };
 
   const fetchSessionContext = async (targetSessionID) => {

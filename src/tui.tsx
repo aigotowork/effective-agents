@@ -81,7 +81,13 @@ export default Plugin.define({
 
     const upsertHud = (snap) => {
       if (!snap || typeof snap.sessionID !== "string" || !snap.sessionID) return;
-      setHudMap((prev) => ({ ...prev, [snap.sessionID]: snap }));
+      setHudMap((prev) => {
+        const existing = prev[snap.sessionID];
+        if (typeof snap.rev === "number" && typeof existing?.rev === "number" && snap.rev < existing.rev) {
+          return prev;
+        }
+        return { ...prev, [snap.sessionID]: snap };
+      });
     };
 
     const activeSessionID = createMemo(() => {
@@ -313,7 +319,7 @@ export default Plugin.define({
     const unsubHud = ea.events.on("hud_updated", (event) => {
       if (event?.data) {
         rememberLocation(event.data.sessionID, event.location);
-        for (const watcher of hudWatchers) watcher.pushed(event.data.sessionID);
+        for (const watcher of hudWatchers) watcher.pushed(event.data.sessionID, event.data.rev);
         upsertHud(event.data);
         if (traceOpenSid() && event.data.sessionID === traceOpenSid()) {
           void refreshTrace(traceOpenSid());

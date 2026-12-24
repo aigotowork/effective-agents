@@ -35,6 +35,14 @@ export {
   stripEaTagsFromUserMessage,
 } from "./domain/ContextPruner.js";
 export {
+  PRUNE_ENVELOPE_SCHEMA_VERSION,
+  computeCheckpointDigest,
+  createEpochAnchor,
+  isSameEpoch,
+  normalizePruneRecord,
+} from "./domain/EpochAnchor.js";
+export { normalizeTranscript, verifyPruneInvariants } from "./domain/TranscriptIR.js";
+export {
   EfficiencyPolicy,
   isBatchShellCommand,
   isReadOnlyShellCommand,
@@ -57,8 +65,10 @@ export {
   isImplicitExecFailure,
 } from "./domain/ToolMetricsExtractor.js";
 export { formatAgentsList, formatHelp, formatStatus, getCommandDefinitions, routeCommand } from "./runtime/CommandRouter.js";
+export { ContextPipeline, injectDirective } from "./runtime/ContextPipeline.js";
 export { EfficiencyCoordinator } from "./runtime/EfficiencyCoordinator.js";
 export { createNativeCommandDispatcher } from "./runtime/NativeCommandDispatcher.js";
+export { SessionStore } from "./runtime/SessionStore.js";
 export {
   LEAD_ONLY_SUBCOMMANDS,
   SubagentRegistry,

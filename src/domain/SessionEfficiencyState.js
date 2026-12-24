@@ -76,6 +76,8 @@ export class SessionEfficiencyState {
     this.lastGuardEvent = null;
     /** Whether the bottom-right TUI HUD status strip is visible for this session. */
     this.hudVisible = true;
+    /** Monotonic revision counter for HUD push/pull reconciliation. */
+    this.hudRev = 0;
     /**
      * Fixed context-pruning watermark for this session (persisted via `ctx.storage`).
      * @type {{

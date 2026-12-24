@@ -169,6 +169,7 @@ export function buildSessionHudSnapshot({
     guardLevel,
     guardPattern,
     guardReasons,
+    rev: state ? Math.max(0, state.hudRev || 0) : 0,
     updatedAt: Date.now(),
   };
 }

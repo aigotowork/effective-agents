@@ -1,22 +1,12 @@
-import { FLOW_PHASES, INJECTION_TARGETS, PROFILES, RUNTIME_MODES, normalizeConfig } from "../contracts.js";
+import { FLOW_PHASES, PROFILES, RUNTIME_MODES, normalizeConfig } from "../contracts.js";
 import { EXEC_TOOLS, EfficiencyPolicy, isBatchShellCommand } from "../domain/EfficiencyPolicy.js";
-import { FlowState, flowReceipt } from "../domain/FlowState.js";
-import {
-  estimateTokens,
-  extractMessageText,
-  formatTokenCount,
-  isCheckpointMessage,
-  pruneHookMessages,
-  safePruneLimit,
-  segmentHookMessages,
-} from "../domain/ContextPruner.js";
+import { flowReceipt } from "../domain/FlowState.js";
 import { InterventionComposer } from "../domain/InterventionComposer.js";
 import {
   buildGuardAlertPayload,
   buildSessionHudSnapshot,
   buildSessionTracePayload,
 } from "../domain/HudFormatter.js";
-import { SessionEfficiencyState } from "../domain/SessionEfficiencyState.js";
 import {
   extractToolFileMetrics,
   extractToolTarget,
@@ -28,48 +18,10 @@ import {
   formatStatus,
   routeCommand,
 } from "./CommandRouter.js";
+import { ContextPipeline } from "./ContextPipeline.js";
+import { SessionStore } from "./SessionStore.js";
 import { SubagentRegistry } from "./SubagentRegistry.js";
 import { TelemetryRecorder } from "./TelemetryRecorder.js";
-
-const MAX_TRACKED_SESSIONS = 200;
-
-function userTextMessage(text) {
-  return { role: "user", content: [{ type: "text", text }] };
-}
-
-/**
- * Inject a directive into an outgoing OpenCode V2 context hook event.
- * Prefers appending to the tail of `event.messages` to preserve KV prompt cache
- * on the entire static prefix.
- * @param {any} event
- * @param {string} directive
- * @param {"messages-tail"|"system"} target
- * @returns {"messages-tail"|"system"|"none"}
- */
-function injectDirective(event, directive, target) {
-  if (target === INJECTION_TARGETS.MESSAGES_TAIL && Array.isArray(event.messages)) {
-    const last = event.messages[event.messages.length - 1];
-    if (last && last.role === "user") {
-      if (typeof last.content === "string") {
-        last.content = `${last.content}\n\n${directive}`;
-        return INJECTION_TARGETS.MESSAGES_TAIL;
-      }
-      if (Array.isArray(last.content)) {
-        last.content.push({ type: "text", text: directive });
-        return INJECTION_TARGETS.MESSAGES_TAIL;
-      }
-    }
-    event.messages.push(userTextMessage(directive));
-    return INJECTION_TARGETS.MESSAGES_TAIL;
-  }
-
-  if (Array.isArray(event.system)) {
-    event.system.push({ type: "text", text: directive });
-    return INJECTION_TARGETS.SYSTEM;
-  }
-
-  return "none";
-}
 
 /**
  * Coordinates three-layer efficiency governance:
@@ -91,13 +43,29 @@ export class EfficiencyCoordinator {
     this.telemetry = new TelemetryRecorder(this.config.telemetryLogPath, {
       maxBytes: this.config.telemetryMaxBytes,
     });
-    /** @type {Map<string, SessionEfficiencyState>} */
-    this.sessions = new Map();
     this.registry = new SubagentRegistry();
+    this.store = new SessionStore({
+      config: this.config,
+      registry: this.registry,
+      getSessionEnabled: (s) => this.isSessionEnabled(s),
+      getSessionMode: (s) => this.getSessionMode(s),
+      getSessionProfile: (s) => this.getSessionProfile(s),
+    });
+    /** @type {Map<string, import("../domain/SessionEfficiencyState.js").SessionEfficiencyState>} */
+    this.sessions = this.store.sessions;
+    this.pipeline = new ContextPipeline(this);
     /** @type {((eventName: "hud_updated" | "guard_alert", payload: any) => void) | null} */
     this.hudListener = null;
     /** @type {((sessionID: string, directive: string, pending: any) => void) | null} */
     this.guardPersistListener = null;
+  }
+
+  attachStorage(storage) {
+    this.store.attachStorage(storage);
+  }
+
+  hydrateFromStorage() {
+    return this.store.hydrateFromStorage();
   }
 
   /**
@@ -163,7 +131,10 @@ export class EfficiencyCoordinator {
   }
 
   emitHudUpdate(sessionID) {
-    if (!this.hudListener || !sessionID) return;
+    if (!sessionID) return;
+    const state = this.sessions.get(sessionID);
+    if (state) state.hudRev = (state.hudRev || 0) + 1;
+    if (!this.hudListener) return;
     try {
       this.hudListener("hud_updated", this.getSessionHud(sessionID));
     } catch {
@@ -171,7 +142,7 @@ export class EfficiencyCoordinator {
     }
   }
 
-  #emitGuardAlert(info) {
+  emitGuardAlert(info) {
     if (!this.hudListener || !info?.sessionID) return;
     try {
       this.hudListener("guard_alert", buildGuardAlertPayload(info));
@@ -221,46 +192,7 @@ export class EfficiencyCoordinator {
    * @returns {SessionEfficiencyState}
    */
   getOrCreateSession(sessionID, options = {}) {
-    let state = this.sessions.get(sessionID);
-    if (!state) {
-      if (this.sessions.size >= MAX_TRACKED_SESSIONS) {
-        let oldestID = null;
-        let oldestTs = Infinity;
-        for (const [id, s] of this.sessions.entries()) {
-          if (s.lastActivityAt < oldestTs) {
-            oldestTs = s.lastActivityAt;
-            oldestID = id;
-          }
-        }
-        if (oldestID) this.sessions.delete(oldestID);
-      }
-      state = new SessionEfficiencyState(sessionID, options);
-      state.flow = new FlowState(this.config.projectDir, {
-        sessionID,
-        defaultGateMode: this.config.flowGateMode,
-      });
-      this.sessions.set(sessionID, state);
-    } else if (options.isSubagent) {
-      state.isSubagent = true;
-    }
-    const parentID = options.parentID || state.parentID || this.registry.getSession(sessionID)?.parentID;
-    if (parentID && !state.inheritedProfile) {
-      state.parentID = parentID;
-      state.isSubagent = true;
-      const parent = this.sessions.get(parentID);
-      const team =
-        !parent?.isSubagent &&
-        this.isSessionEnabled(parent) &&
-        this.getSessionMode(parent) === RUNTIME_MODES.ENFORCE &&
-        this.getSessionProfile(parent) === PROFILES.SPRINT_TEAM;
-      state.inheritedProfile = team
-        ? PROFILES.SPRINT
-        : this.profile === PROFILES.SPRINT_TEAM
-          ? PROFILES.STANDARD
-          : this.profile;
-    }
-    state.lastActivityAt = Date.now();
-    return state;
+    return this.store.getOrCreate(sessionID, options);
   }
 
   #recordSessionMeta(state) {
@@ -301,7 +233,7 @@ export class EfficiencyCoordinator {
       }
       case "session.deleted": {
         if (sessionID) {
-          this.sessions.delete(sessionID);
+          this.store.deleteSession(sessionID);
           this.registry.markDeleted(sessionID);
         }
         return null;
@@ -446,7 +378,7 @@ export class EfficiencyCoordinator {
         const flat = entry => entry.toolCount > 0 && entry.totalInputTokens > 0 && entry.inputDeltaTokens === 0 && entry.turnIndex === Math.max(1, state.totalTurnsObserved);
         const recent = state.traceHistory.slice(-4);
         if (recent.length >= 3 && recent.slice(-3).every(flat) && (recent.length === 3 || !flat(recent[0]))) {
-          this.#emitGuardAlert({ sessionID, kind: "flat-input", totalInputTokens: step.totalInputTokens });
+          this.emitGuardAlert({ sessionID, kind: "flat-input", totalInputTokens: step.totalInputTokens });
         }
         this.emitHudUpdate(sessionID);
         return outcome;
@@ -457,243 +389,41 @@ export class EfficiencyCoordinator {
   }
 
   /**
-   * Restore a persisted prune watermark (e.g. loaded from `ctx.storage` on plugin startup).
+   * Restore or set a prune watermark via SessionStore.
    * @param {string} sessionID
    * @param {any} pruneState
+   * @param {{ persist?: boolean, clearStats?: boolean }} [options]
    */
-  setSessionPruneState(sessionID, pruneState) {
-    if (!sessionID || !pruneState || typeof pruneState !== "object") return;
-    const state = this.getOrCreateSession(sessionID);
-    state.pruneState = {
-      pruneUpToTurn: Math.max(0, Math.floor(Number(pruneState.pruneUpToTurn) || 0)),
-      keepRecent: Math.max(0, Math.floor(Number(pruneState.keepRecent) || 0)),
-      compactionAnchorID: typeof pruneState.compactionAnchorID === "string" ? pruneState.compactionAnchorID : null,
-      checkpointDigest: pruneState.checkpointDigest ?? null,
-      ...(typeof pruneState.checkpointCount === "number" ? { checkpointCount: pruneState.checkpointCount } : {}),
-      ...(typeof pruneState.pendingKeepRecent === "number" ? { pendingKeepRecent: pruneState.pendingKeepRecent } : {}),
-      updatedAt: Number(pruneState.updatedAt) || Date.now(),
-      preview: pruneState.preview,
-    };
+  setSessionPruneState(sessionID, pruneState, options = {}) {
+    return this.store.setPruneState(sessionID, pruneState, options);
   }
 
   /**
-   * Handle `ctx.session.hook("context")` immediately before a model call.
-   * 0. If the user locked a `/ea-prune` watermark for this session, prune historical segments in-place.
-   * 1. In `enforce` mode with `enableBaseline`, pushes the static baseline into `event.system`.
-   * 2. If a runtime anti-pattern intervention is pending, injects it into `messages-tail` (or records in shadow).
+   * Clear a session's prune watermark via SessionStore.
+   * @param {string} sessionID
+   * @param {{ priorUpdatedAt?: number | null, persist?: boolean }} [options]
+   */
+  clearSessionPruneState(sessionID, options = {}) {
+    return this.store.clearPruneState(sessionID, options);
+  }
+
+  /**
+   * Handle `ctx.session.hook("context")` synchronously via ContextPipeline.
    * @param {any} event
    * @returns {string | null} The injected runtime intervention directive (null if none or shadow).
    */
   handleContextHook(event) {
-    if (!event || !event.sessionID) return null;
-    const state = this.getOrCreateSession(event.sessionID);
+    return this.pipeline.run(event).directive;
+  }
 
-    // Layer 0: user-requested deterministic context pruning (view-level, non-destructive)
-    if (state?.pruneState && Array.isArray(event.messages) && event.messages.length > 0) {
-      const seg = segmentHookMessages(event.messages);
-      if (typeof state.pruneState.pendingKeepRecent === "number") {
-        const keepRecent = Math.max(0, state.pruneState.pendingKeepRecent);
-        state.pruneState = {
-          pruneUpToTurn: safePruneLimit(seg, keepRecent),
-          compactionAnchorID: seg.compactionAnchorID,
-          checkpointDigest: seg.checkpointDigest,
-          keepRecent,
-          checkpointCount: seg.checkpointCount,
-          updatedAt: Date.now(),
-        };
-      }
-      // Some hosts strip message IDs in the hook. Only accept the same checkpoint summary then.
-      const sameCheckpoint = seg.checkpointCount && !seg.compactionAnchorID
-        ? !!seg.checkpointDigest && seg.checkpointDigest === state.pruneState.checkpointDigest
-        : (state.pruneState.compactionAnchorID ?? null) === seg.compactionAnchorID &&
-          (seg.checkpointCount > 0 || !state.pruneState.checkpointDigest);
-      const checkpointReset =
-        !sameCheckpoint ||
-        (typeof state.pruneState.checkpointCount === "number" &&
-          seg.checkpointCount > state.pruneState.checkpointCount) ||
-        (seg.checkpointCount > 0 && seg.realTurnCount < state.pruneState.pruneUpToTurn);
-      if (checkpointReset) {
-        this.telemetry.record({ kind: "prune.reset", sessionID: event.sessionID, reason: "compaction" });
-        state.pruneState = null;
-        state.lastPruneStats = null;
-      } else if (state.pruneState.pruneUpToTurn > 0 && seg.realTurnCount >= state.pruneState.pruneUpToTurn) {
-        if (typeof state.pruneState.checkpointCount !== "number") {
-          state.pruneState.checkpointCount = seg.checkpointCount;
-        }
-        const limit = safePruneLimit(seg, state.pruneState.keepRecent);
-        const pruneUpToTurn = Math.min(state.pruneState.pruneUpToTurn, limit);
-        const pruned = pruneHookMessages(event.messages, { pruneUpToTurn }, {
-          language: this.config.language,
-        });
-        if (!state.lastPruneStats && state.pruneState.trackApplication) {
-          const prior = Math.min(state.pruneState.preview?.prior || 0, pruneUpToTurn);
-          const previous = prior
-            ? pruneHookMessages(event.messages, { pruneUpToTurn: prior }, { language: this.config.language }).stats
-            : null;
-          const beforeTokens = previous?.afterTokens ?? pruned.stats.beforeTokens;
-          const savedTokens = Math.max(0, beforeTokens - pruned.stats.afterTokens);
-          this.recordCommandTelemetry(event.sessionID, "prune-set", {
-            keepRecent: state.pruneState.keepRecent,
-            prunedTurns: Math.max(0, pruned.stats.prunedTurns - (previous?.prunedTurns || 0)),
-            removedToolCalls: Math.max(0, pruned.stats.removedToolCalls - (previous?.removedToolCalls || 0)),
-            beforeTokens,
-            afterTokens: pruned.stats.afterTokens,
-            savedTokens,
-            savedPct: beforeTokens ? Math.round((savedTokens * 100) / beforeTokens) : 0,
-          });
-        }
-        event.messages.splice(0, event.messages.length, ...pruned.messages);
-        state.lastPruneStats = pruned.stats;
-      }
-    }
-
-    // Push live pending input-delta into the rolling 3-slot HUD queue before model call
-    if (Array.isArray(event.messages) && event.messages.length > 0) {
-      let curEst = 0;
-      for (const m of event.messages) curEst += estimateTokens(m?.content ?? m);
-      const pendingDelta = state.lastContextEstTokens !== null
-        ? curEst - state.lastContextEstTokens
-        : curEst;
-      state.lastContextEstTokens = curEst;
-      state.pushPendingInputIo(pendingDelta);
-      this.emitHudUpdate(event.sessionID);
-    }
-
-    if (!this.isSessionEnabled(state)) return null;
-    if (state && this.config.ignoreSubagents && state.isSubagent) return null;
-
-    const sessionMode = this.getSessionMode(state);
-    const isShadow = sessionMode === RUNTIME_MODES.SHADOW;
-
-    if (!isShadow && !state.isSubagent && state.flow.active && Array.isArray(event.messages)) {
-      this.#restorePhaseAfterHistoryLoss(state, event.messages);
-    }
-
-    // Layer 1: ONLY static KV-cache-friendly baseline goes into `event.system`.
-    if (!isShadow && this.config.enableBaseline && Array.isArray(event.system)) {
-      const baseline = this.composer.getBaseline();
-      const hasBaseline = event.system.some(
-        (part) => part && typeof part.text === "string" && part.text === baseline,
-      );
-      if (!hasBaseline) {
-        event.system.push({ type: "text", text: baseline });
-      }
-    }
-
-    if (!isShadow && this.config.enableBaseline && !state.flow.active && Array.isArray(event.messages)) {
-      const activeProfile = this.getSessionProfile(state);
-      const profilePrompt = this.composer.getProfilePrompt(activeProfile, state.isSubagent);
-      if (profilePrompt) {
-        const wrappedProfile = `<ea-profile name="${activeProfile}">\n${profilePrompt}\n</ea-profile>`;
-        injectDirective(event, wrappedProfile, INJECTION_TARGETS.MESSAGES_TAIL);
-      }
-    }
-
-    // Layer 2 & 3: runtime targeted intervention
-    if (!this.config.enableRuntimeGuard || !state) return null;
-
-    const curInputTokens = state.previousTotalInputTokens || 0;
-    if (this.config.pruneReminderTokens > 0 && curInputTokens > 0 && curInputTokens < this.config.pruneReminderTokens) {
-      state.pruneReminderArmed = true;
-    }
-
-    const pending = state.consumePendingIntervention({
-      shadow: isShadow,
-      cooldownSteps: this.config.cooldownSteps,
-      policy: this.policy,
-    });
-    if (!pending) {
-      if (
-        !isShadow &&
-        !state.isSubagent &&
-        this.config.pruneReminderTokens > 0 &&
-        state.pruneReminderArmed &&
-        Array.isArray(event.messages) &&
-        curInputTokens >= this.config.pruneReminderTokens
-      ) {
-        const seg = segmentHookMessages(event.messages);
-        const watermarkTurn = state.pruneState?.pruneUpToTurn || 0;
-        const unprunedOlderTurns = Math.max(0, seg.realTurnCount - 1 - watermarkTurn);
-        if (unprunedOlderTurns >= this.config.pruneReminderMinTurns) {
-          state.pruneReminderArmed = false;
-          const hint =
-            this.config.language === "en"
-              ? `<ea-prune-hint>Context is ~${formatTokenCount(state.previousTotalInputTokens)} tokens with ${unprunedOlderTurns} prunable historical turns. Mention briefly at the end of your reply that /ea-prune (or /ea-prune all) can trim old tool outputs.</ea-prune-hint>`
-              : `<ea-prune-hint>当前上下文约 ${formatTokenCount(state.previousTotalInputTokens)} tokens，有 ${unprunedOlderTurns} 个历史回合可无损剪枝。可在回复末尾简短提醒用户执行 /ea-prune（或 /ea-prune all）清理旧过程输出。</ea-prune-hint>`;
-          injectDirective(event, hint, INJECTION_TARGETS.MESSAGES_TAIL);
-          this.telemetry.record({
-            kind: "prune.reminder",
-            sessionID: event.sessionID,
-            totalInputTokens: state.previousTotalInputTokens,
-            unprunedOlderTurns,
-          });
-          this.#emitGuardAlert({
-            sessionID: event.sessionID,
-            kind: "prune-reminder",
-            stepIndex: state.totalStepsObserved,
-            totalInputTokens: state.previousTotalInputTokens,
-            unprunedOlderTurns,
-          });
-          return hint;
-        }
-      }
-      return null;
-    }
-
-    const directive = this.composer.compose(pending, state.isSubagent);
-    if (isShadow) {
-      this.telemetry.record({
-        kind: "intervention.shadow",
-        sessionID: event.sessionID,
-        level: pending.level,
-        pattern: pending.pattern,
-        consecutiveLowSteps: pending.consecutiveLowSteps,
-        reasons: pending.reasons,
-        structuralSignals: pending.structuralSignals,
-      });
-      this.emitHudUpdate(event.sessionID);
-      this.#emitGuardAlert({
-        sessionID: event.sessionID,
-        kind: "guard",
-        level: pending.level,
-        pattern: pending.pattern,
-        reasons: pending.reasons,
-        stepIndex: state.totalStepsObserved,
-        totalInputTokens: state.previousTotalInputTokens || 0,
-        shadow: true,
-      });
-      return null;
-    }
-
-    const injectedInto = injectDirective(event, directive, this.config.injectionTarget);
-    if (this.guardPersistListener && event.sessionID) {
-      try {
-        this.guardPersistListener(event.sessionID, directive, pending);
-      } catch {
-        // Best-effort persistence into session history
-      }
-    }
-    this.telemetry.record({
-      kind: "intervention.enforced",
-      sessionID: event.sessionID,
-      level: pending.level,
-      pattern: pending.pattern,
-      injectedInto,
-      consecutiveLowSteps: pending.consecutiveLowSteps,
-      reasons: pending.reasons,
-      structuralSignals: pending.structuralSignals,
-    });
-    this.emitHudUpdate(event.sessionID);
-    this.#emitGuardAlert({
-      sessionID: event.sessionID,
-      kind: "guard",
-      level: pending.level,
-      pattern: pending.pattern,
-      reasons: pending.reasons,
-      stepIndex: state.totalStepsObserved,
-      totalInputTokens: state.previousTotalInputTokens || 0,
-      shadow: false,
-    });
+  /**
+   * Handle `ctx.session.hook("context")` and await any atomic storage sync.
+   * @param {any} event
+   * @returns {Promise<string | null>}
+   */
+  async handleContextHookAsync(event) {
+    const { directive, storagePromise } = this.pipeline.run(event);
+    if (storagePromise) await storagePromise;
     return directive;
   }
 
@@ -792,9 +522,8 @@ export class EfficiencyCoordinator {
       pendingKeepRecent: 1,
       updatedAt: Date.now(),
     };
-    state.pruneState = pendingWatermark;
-    state.lastPruneStats = null;
-    return { op: "set", value: pendingWatermark };
+    this.store.setPruneState(state.sessionID, pendingWatermark, { persist: false, clearStats: true });
+    return { op: "set", value: state.pruneState };
   }
 
   /**
@@ -890,49 +619,6 @@ export class EfficiencyCoordinator {
         nextPrompt,
       ].join("\n"),
     };
-  }
-
-  // Anchor a lost handoff after older instructions, before the first unpruned
-  // user turn. A growing tool tail must never move the recovery point.
-  #restorePhaseAfterHistoryLoss(state, messages) {
-    const checkpoint = messages.findLastIndex(isCheckpointMessage);
-    if (checkpoint < 0 && !state.lastPruneStats) return;
-    const flow = state.flow;
-    const marker = `<ea-flow round="${flow.round}" phase="${flow.phase}">`;
-    let needsGoal = checkpoint >= 0 && !!flow.goal && !extractMessageText(messages[checkpoint]).includes(flow.goal);
-    let hasPhase = false;
-    let firstUser = -1;
-    let anchor = -1;
-    for (let i = checkpoint + 1; i < messages.length; i++) {
-      const msg = messages[i];
-      if (msg.role === "user") {
-        const text = extractMessageText(msg);
-        if (firstUser < 0 && text) firstUser = i;
-        if (needsGoal && text.includes(flow.goal)) needsGoal = false;
-        if (text.includes(marker)) hasPhase = true;
-        if (text.includes("<ea-flow ") || text.includes("[ea-flow:")) anchor = -1;
-        else if (anchor < 0 && text) anchor = i;
-      }
-      if (hasPhase && !needsGoal) return;
-      if (!Array.isArray(msg.content)) continue;
-      for (const part of msg.content) {
-        if ((part.toolName || part.name) !== "ea_flow_advance") continue;
-        const result = part.output ?? part.content ?? part.state?.content;
-        const text = typeof result === "string" ? result : result?.value ?? extractMessageText({ content: result });
-        if (typeof text === "string" && text.includes(marker)) {
-          hasPhase = true;
-          if (needsGoal && text.includes(flow.goal)) needsGoal = false;
-        }
-      }
-      if (hasPhase && !needsGoal) return;
-    }
-    if (hasPhase) {
-      if (needsGoal && firstUser >= 0) messages.splice(firstUser, 0, userTextMessage(flow.goal));
-      return;
-    }
-    if (anchor >= 0 && flow.sync().active) {
-      messages.splice(anchor, 0, userTextMessage(this.buildPhaseMessage(flow.getSnapshot(), needsGoal)));
-    }
   }
 
   buildPhaseMessage(snapshot, restoreGoal = false) {

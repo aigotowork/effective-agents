@@ -1,5 +1,6 @@
 import { FLOW_PHASES, PROFILES, RUNTIME_MODES } from "../contracts.js";
 import { analyzeSessionContext, formatTokenCount } from "../domain/ContextPruner.js";
+import { isSameEpoch } from "../domain/EpochAnchor.js";
 import { flowReceipt, modeReceipt } from "../domain/FlowState.js";
 
 /**
@@ -507,8 +508,7 @@ function handlePruneCommand(coordinator, rawArgs, state = null, sessionContext =
 
   if (arg === "off" || arg === "undo" || arg === "clear" || arg === "reset") {
     if (state) {
-      state.pruneState = null;
-      state.lastPruneStats = null;
+      coordinator.clearSessionPruneState(state.sessionID, { persist: false });
     }
     return syntheticReply(
       "prune-off",
@@ -529,7 +529,13 @@ function handlePruneCommand(coordinator, rawArgs, state = null, sessionContext =
         language: coordinator.config.language,
       });
       const base = ps.preview;
-      if (preview.compactionAnchorID !== (ps.compactionAnchorID ?? null)) {
+      if (
+        !isSameEpoch(ps, {
+          anchorID: preview.compactionAnchorID,
+          checkpointDigest: preview.checkpointDigest,
+          checkpointCount: preview.compactionAnchorID || preview.checkpointDigest ? 1 : 0,
+        })
+      ) {
         stale = true;
         result = "会话已压缩。";
       } else if (
@@ -604,11 +610,14 @@ function handlePruneCommand(coordinator, rawArgs, state = null, sessionContext =
       updatedAt: Date.now(),
     };
     if (state) {
-      state.pruneState = { ...watermark, trackApplication: true };
-      state.lastPruneStats = null;
+      coordinator.setSessionPruneState(
+        state.sessionID,
+        { ...watermark, trackApplication: true },
+        { persist: false, clearStats: true },
+      );
     }
     const summary = `[ea] ${describePrunePreview(analysis)} · 剪枝 ${analysis.prunedTurns} 轮 · 移除 ${analysis.removedToolCalls} 次工具调用`;
-    return syntheticReply("prune-set", summary, { persistPrune: { op: "set", value: watermark } });
+    return syntheticReply("prune-set", summary, { persistPrune: { op: "set", value: state ? state.pruneState : watermark } });
   }
 
   const pendingWatermark = {
@@ -618,10 +627,10 @@ function handlePruneCommand(coordinator, rawArgs, state = null, sessionContext =
     updatedAt: Date.now(),
   };
   if (state) {
-    state.pruneState = pendingWatermark;
+    coordinator.setSessionPruneState(state.sessionID, pendingWatermark, { persist: false });
   }
   const summary = `[ea] 已开启${modeLabel}，将在下一次请求时锁定固定水位线。撤销用 /ea-prune off。`;
-  return syntheticReply("prune-set", summary, { persistPrune: { op: "set", value: pendingWatermark } });
+  return syntheticReply("prune-set", summary, { persistPrune: { op: "set", value: state ? state.pruneState : pendingWatermark } });
 }
 
 export function formatAgentsList(coordinator, sessionID) {

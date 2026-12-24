@@ -42,6 +42,7 @@ const HUD_SNAPSHOT_SCHEMA = {
     guardLevel: { type: "integer" },
     guardPattern: { type: "string" },
     guardReasons: { type: "array", items: { type: "string" } },
+    rev: { type: "integer" },
     updatedAt: { type: "integer" },
   },
   required: [
