@@ -188,6 +188,28 @@ pre,
   border-color: rgba(242, 239, 233, 0.45);
 }
 
+.lang-switch {
+  height: 34px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(242, 239, 233, 0.24);
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #f2efe9;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.lang-switch:hover {
+  background: rgba(242, 239, 233, 0.1);
+  border-color: var(--ea-ochre);
+  color: var(--ea-ochre);
+}
+
 .icon-sun {
   display: none;
 }

@@ -1,14 +1,16 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="light">
+<html lang="en" data-theme="light">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Effective Agents — OpenCode V2 并行批处理、无损剪枝与效能观测台</title>
+    <title>Effective Agents — Parallel Batching, Lossless Pruning &amp; Telemetry Observatory for OpenCode V2</title>
     <meta
       name="description"
-      content="零依赖 OpenCode V2 插件：集并行批处理节奏（Profile）、软性交付流（Flow）、运行时守卫与纪元级无损剪枝（Guard + Prune）、北极星效能观测台（Observatory）于一体，保持 KV-Cache 友好。"
+      content="Zero-dependency OpenCode V2 plugin combining parallel execution profiles, soft delivery flow, runtime anti-pattern guards, epoch-safe lossless pruning, and a North Star Telemetry Observatory — all KV-cache friendly."
     />
     <link rel="canonical" href="https://effective-agents.aigotowork.work/" />
+    <link rel="alternate" hreflang="en" href="https://effective-agents.aigotowork.work/" />
+    <link rel="alternate" hreflang="zh-CN" href="https://effective-agents.aigotowork.work/zh/" />
     <link rel="icon" type="image/svg+xml" href="brand/mark.svg" />
     <link rel="stylesheet" href="styles.css" />
     <script>
@@ -27,28 +29,29 @@
 
     <header class="site-header">
       <div class="container header-inner">
-        <a class="brand-link" href="./" aria-label="Effective Agents 首页">
+        <a class="brand-link" href="./" aria-label="Effective Agents Home">
           <img class="brand-mark" src="brand/mark.svg" alt="" width="28" height="28" />
           <span>Effective Agents</span>
         </a>
 
         <div class="header-rail">
           <span class="loom-threads" aria-hidden="true"></span>
-          <nav class="nav-links" aria-label="主导航">
-            <a href="#architecture">四层架构</a>
-            <a href="#observatory">观测台</a>
-            <a href="#prune">无损剪枝</a>
-            <a href="#compare">轨迹对比</a>
-            <a href="#flow">交付流</a>
-            <a href="#guards">守卫</a>
-            <a href="#benchmarks">实测</a>
-            <a href="docs/">文档</a>
-            <a href="brand/">品牌</a>
+          <nav class="nav-links" aria-label="Primary Navigation">
+            <a href="#architecture">Architecture</a>
+            <a href="#observatory">Observatory</a>
+            <a href="#prune">Pruning</a>
+            <a href="#compare">Replay</a>
+            <a href="#flow">Flow</a>
+            <a href="#guards">Guards</a>
+            <a href="#benchmarks">Benchmarks</a>
+            <a href="docs/">Docs</a>
+            <a href="brand/">Brand</a>
           </nav>
         </div>
 
         <div class="header-actions">
-          <button id="theme-toggle" class="icon-btn" type="button" aria-label="切换亮暗主题" title="切换亮暗主题">
+          <a class="lang-switch mono" href="zh/" hreflang="zh-CN" aria-label="切换到简体中文">中文</a>
+          <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle theme" title="Toggle theme">
             <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <circle cx="12" cy="12" r="4" />
               <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41" />
@@ -68,33 +71,33 @@
 
     <main>
       <!-- Hero: Full-Bleed Loom Left × Deep Indigo Trace Stage Right -->
-      <section class="hero" aria-label="产品概览与批处理演示">
+      <section class="hero" aria-label="Product Overview and Batch Execution Trace">
         <div class="container hero-grid">
           <div class="hero-left">
             <div>
               <h1 class="hero-title">
-                一次<span class="accent">梭织</span>，并行交付
+                One <span class="accent">Shuttle</span>, Parallel Delivery
               </h1>
               <p class="hero-lead" style="margin-top:16px;">
-                Effective Agents v1.6.0 专为 OpenCode V2 打造。集<strong>并行批处理执行</strong>、<strong>纪元级无损剪枝</strong>与<strong>北极星效能观测台</strong>于一体：让 Agent 少走碎步、长会话不爆上下文，并把每一步的效率与成本看得一清二楚。
+                Effective Agents v1.6.0 is built for OpenCode V2. Combine <strong>parallel batch execution</strong>, <strong>epoch-safe lossless pruning</strong>, and a <strong>North Star Telemetry Observatory</strong> so coding agents stop micro-stepping, stay lean in long sessions, and keep every step's ROI transparent.
               </p>
             </div>
 
             <div class="install-wrap">
               <div class="install-box">
                 <div class="install-head">
-                  <div class="install-tabs" role="tablist" aria-label="选择安装方式">
+                  <div class="install-tabs" role="tablist" aria-label="Select install method">
                     <button class="install-tab" role="tab" type="button" aria-selected="true" data-install="curl">curl</button>
                     <button class="install-tab" role="tab" type="button" aria-selected="false" data-install="npx">npx</button>
-                    <button class="install-tab" role="tab" type="button" aria-selected="false" data-install="project">仅当前项目</button>
+                    <button class="install-tab" role="tab" type="button" aria-selected="false" data-install="project">project-only</button>
                   </div>
-                  <span class="install-hint">Node 20+ · 零依赖 · MIT</span>
+                  <span class="install-hint">Node 20+ · Zero deps · MIT</span>
                 </div>
                 <div class="install-body">
                   <code class="install-cmd" id="install-cmd">
                     <span class="sigil">$</span>curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh
                   </code>
-                  <button id="copy-install" aria-live="polite" class="copy-btn" type="button">复制命令</button>
+                  <button id="copy-install" aria-live="polite" class="copy-btn" type="button">Copy</button>
                 </div>
               </div>
             </div>
@@ -104,7 +107,7 @@
                 <div class="proof-card is-indigo">
                   <div class="proof-text">
                     <div class="proof-val">1.50 → 6.25<small>tools/step</small></div>
-                    <div class="proof-label">历史会话每步工具并发密度</div>
+                    <div class="proof-label">Parallel batch density in real sessions</div>
                   </div>
                   <svg class="proof-arrow" viewBox="0 0 32 40" fill="none" aria-hidden="true">
                     <path d="M16 4L28 17H21V26H11V17H4L16 4Z" fill="#D99B26"/>
@@ -115,7 +118,7 @@
                 <div class="proof-card is-ochre">
                   <div class="proof-text">
                     <div class="proof-val">84.87% → 19.61%</div>
-                    <div class="proof-label">25 个会话的离线提醒触发率</div>
+                    <div class="proof-label">Offline reminder trigger rate (25 sessions)</div>
                   </div>
                   <svg class="proof-arrow" viewBox="0 0 32 40" fill="none" aria-hidden="true">
                     <rect x="11" y="4" width="10" height="2" fill="#162149"/>
@@ -127,15 +130,15 @@
             </div>
           </div>
 
-          <!-- Right: Full-Bleed Deep Indigo Stage + OpenCode · 轨迹示例 Inspector -->
+          <!-- Right: Full-Bleed Deep Indigo Stage + OpenCode Trace Inspector -->
           <div class="hero-right-stage">
-            <aside class="trace-inspector" aria-label="OpenCode 批处理示例">
+            <aside class="trace-inspector" aria-label="OpenCode Batch Trace Demo">
               <div class="insp-chrome">
                 <div class="insp-title">
                   <span class="live-dot" aria-hidden="true"></span>
-                  <span>OpenCode · 轨迹示例</span>
+                  <span>OpenCode · Trace Inspector</span>
                 </div>
-                <div class="insp-tabs" role="tablist" aria-label="切换执行模式追踪">
+                <div class="insp-tabs" role="tablist" aria-label="Switch execution trace mode">
                   <button class="insp-tab" role="tab" type="button" aria-selected="true" data-trace="standard">standard</button>
                   <button class="insp-tab" role="tab" type="button" aria-selected="false" data-trace="sprint">sprint</button>
                   <button class="insp-tab" role="tab" type="button" aria-selected="false" data-trace="team">team</button>
@@ -158,7 +161,7 @@
                   </div>
                   <div class="m-card">
                     <div class="m-label">≡ T1+T4 Steps</div>
-                    <div class="m-num" id="m-steps">18 → <em>9 步</em></div>
+                    <div class="m-num" id="m-steps">18 → <em>9 steps</em></div>
                     <svg class="spark" viewBox="0 0 180 38" fill="none" aria-hidden="true">
                       <path d="M2 6 Q54 11 98 20 T178 31" stroke="#E8B243" stroke-width="2.2" stroke-linecap="round"/>
                       <path d="M2 6 Q54 11 98 20 T178 31 L178 38 L2 38 Z" fill="rgba(232,178,67,0.14)"/>
@@ -173,26 +176,26 @@
               </div>
 
               <div class="insp-foot">
-                <span>OpenCode V2 · <b>演示</b></span>
-                <span id="insp-foot-right">点击批次展开或折叠</span>
+                <span>OpenCode V2 · <b>Interactive Demo</b></span>
+                <span id="insp-foot-right">Click any batch to expand or collapse</span>
               </div>
             </aside>
           </div>
         </div>
       </section>
 
-      <!-- Loom Status Ledger Band (bridges Hero to Architecture) -->
-      <section class="loom-band" aria-label="四层正交执行状态带">
+      <!-- Loom Status Ledger Band -->
+      <section class="loom-band" aria-label="Four Orthogonal Execution Planes">
         <div class="loom-band-header">
           <div class="container">
-            <span>执行日志与四平面正交轨道</span>
+            <span>EXECUTION LEDGER · FOUR ORTHOGONAL PLANES</span>
             <span class="mono">PROFILE × FLOW × GUARD &amp; PRUNE × OBSERVATORY · KV CACHE FRIENDLY</span>
           </div>
         </div>
         <div class="container loom-band-tracks">
           <div class="loom-track">
             <span>PLANE 01</span>
-            <div class="loom-bar is-indigo"><span>Profile · standard / sprint (10步) / sprint-team (8轮) + /ea-agents 调度</span><span>会话级隔离</span></div>
+            <div class="loom-bar is-indigo"><span>Profile · standard / sprint (10 steps) / sprint-team (8 turns) + /ea-agents steering</span><span>Session-Scoped</span></div>
           </div>
           <div class="loom-track">
             <span>PLANE 02</span>
@@ -200,11 +203,11 @@
           </div>
           <div class="loom-track">
             <span>PLANE 03</span>
-            <div class="loom-bar is-forest"><span>Guard &amp; Prune · 反模式尾部熔断 + EpochAnchor 纪元无损剪枝</span><span>Fail-Safe 管线</span></div>
+            <div class="loom-bar is-forest"><span>Guard &amp; Prune · Anti-pattern tail breakers + EpochAnchor lossless pruning</span><span>Fail-Safe Pipeline</span></div>
           </div>
           <div class="loom-track">
             <span>PLANE 04</span>
-            <div class="loom-bar is-cyan"><span>Observatory &amp; HUD · 北极星 KPI · 5 类步态 · 6h 走势 · 运行态雷达</span><span>/ea-dashboard</span></div>
+            <div class="loom-bar is-cyan"><span>Observatory &amp; HUD · North Star KPIs · 5 Archetypes · 6h Trends · Live Radar</span><span>/ea-dashboard</span></div>
           </div>
         </div>
       </section>
@@ -214,10 +217,10 @@
         <div class="container">
           <div class="section-head">
             <div>
-              <h2 class="section-title">四平面架构，各管一件事</h2>
+              <h2 class="section-title">Four Orthogonal Planes, One Job Each</h2>
             </div>
             <p class="section-desc">
-              控制、交付、干预与观测彻底解耦：Profile 管节奏，Flow 管阶段，Guard 与 Prune 守住执行与上下文底线，Observatory 让效果一目了然。
+              Control, delivery, intervention, and observability are strictly decoupled: Profile governs pacing, Flow governs phases, Guard &amp; Prune protect execution and context integrity, and Observatory makes ROI unmistakable.
             </p>
           </div>
 
@@ -225,14 +228,14 @@
             <article class="layer-row is-vermilion">
               <div class="layer-slab">
                 <div class="layer-slab-top">
-                  <div class="layer-tag">01 · 执行节奏</div>
-                  <span class="layer-sub mono">Profile（会话级三选一）</span>
+                  <div class="layer-tag">01 · Execution Profile</div>
+                  <span class="layer-sub mono">Profile (3 session modes)</span>
                 </div>
                 <div class="layer-emblem"><img src="assets/plane-profile.webp" alt="" width="56" height="56" loading="lazy" /></div>
               </div>
               <div class="layer-body">
                 <p>
-                  控制单阶段内如何发力：日常默认 <code>standard</code>（合并优先，2~3 轮收口）；中小型 0→1 用 <code>sprint</code>（单 Agent 高密度冲刺，10 步上限）；多模块工程用 <code>sprint-team</code>（主控 8 轮，子 Agent 在互斥范围内并发冲刺），配合 <code>/ea-agents</code> 与 <code>/ea-send</code> 实时纠偏。
+                  Controls pacing within a phase: <code>standard</code> for daily balanced batching (2–3 turn closure), <code>sprint</code> for single-agent 10-step high-density builds, and <code>sprint-team</code> for 8-turn concurrent multi-module fan-out with <code>/ea-agents</code> and <code>/ea-send</code> live steering.
                 </p>
                 <div class="layer-specs">
                   <span class="spec-pill">/ea-standard</span>
@@ -243,152 +246,152 @@
                 </div>
               </div>
               <div class="layer-boundary">
-                <strong>作用域与隔离</strong>
-                仅对当前会话生效，以出站 <code>messages[tail]</code> 注入，不污染静态 System Prompt；<code>sprint-team</code> 派发出的直属子 Agent 使用 <code>sprint</code> 完成分工，不递归派发。
+                <strong>Scope &amp; Isolation</strong>
+                Session-local only, injected into outbound <code>messages[tail]</code> without mutating the static System Prompt. Direct <code>sprint-team</code> workers inherit scoped <code>sprint</code> without recursive fan-out.
               </div>
             </article>
 
             <article class="layer-row is-ochre">
               <div class="layer-slab">
                 <div class="layer-slab-top">
-                  <div class="layer-tag">02 · 软性交付流</div>
-                  <span class="layer-sub mono">Flow + SPIKE（会话级可选）</span>
+                  <div class="layer-tag">02 · Soft Delivery Flow</div>
+                  <span class="layer-sub mono">Flow + SPIKE (optional)</span>
                 </div>
                 <div class="layer-emblem"><img src="assets/plane-flow.webp" alt="" width="56" height="56" loading="lazy" /></div>
               </div>
               <div class="layer-body">
                 <p>
-                  用 <code>/ea-flow &lt;目标&gt;</code> 聚焦当前任务。Agent 自主通过 <code>ea_flow_advance</code> 推进阶段并在跨阶段边界自动剪枝，仅在关键取舍时停下请示；每个会话独立运行，阶段指引只在切换时写入一次。
+                  Anchor multi-round engineering with <code>/ea-flow &lt;goal&gt;</code>. The agent advances phases autonomously via <code>ea_flow_advance</code> with automatic cross-phase pruning, pausing only for irreversible decisions. Guidance is written once per phase transition.
                 </p>
                 <div class="layer-specs">
-                  <span class="spec-pill">/ea-flow &lt;目标&gt;</span>
+                  <span class="spec-pill">/ea-flow &lt;goal&gt;</span>
                   <span class="spec-pill">/ea-next</span>
                   <span class="spec-pill">/ea-audit 0 0</span>
-                  <span class="spec-pill">/ea-spike &lt;假设&gt;|&lt;指标&gt;</span>
+                  <span class="spec-pill">/ea-spike &lt;hyp&gt;|&lt;metric&gt;</span>
                 </div>
               </div>
               <div class="layer-boundary">
-                <strong>硬红线与边界</strong>
-                外部技能仅限安装到当前项目本地（严禁全局）；Flow 指令不注入子会话以减少盲评上下文污染；不做项目产物硬阻断。
+                <strong>Hard Red Lines</strong>
+                External skills must install project-locally only (never globally). Flow directives are withheld from subagents to keep blind audits unbiased; no brittle artifact blocking.
               </div>
             </article>
 
             <article class="layer-row is-forest">
               <div class="layer-slab">
                 <div class="layer-slab-top">
-                  <div class="layer-tag">03 · 守卫与无损剪枝</div>
-                  <span class="layer-sub mono">Guard &amp; Prune（Fail-Safe 管线）</span>
+                  <div class="layer-tag">03 · Guard &amp; Prune</div>
+                  <span class="layer-sub mono">Fail-Safe ContextPipeline</span>
                 </div>
                 <div class="layer-emblem"><img src="assets/plane-guard.webp" alt="" width="56" height="56" loading="lazy" /></div>
               </div>
               <div class="layer-body">
                 <p>
-                  基于工具拓扑识别 5 类低效反模式与 <code>flat-input</code> 上下文卡死哨兵，自动豁免 <code>&gt;=3</code> 并行工具与健康闭环；长会话通过 <code>/ea-prune</code> 在出站管线做纪元级无损剪枝，<code>EpochAnchor</code> 与活跃工具尾硬不变量确保永不误伤正在执行的任务。
+                  Classifies 5 anti-patterns plus the <code>flat-input</code> context-stall sentinel from tool topology, exempting <code>&gt;=3</code> parallel calls and healthy loops. <code>/ea-prune</code> runs deterministic view-level pruning bound to <code>EpochAnchor</code>, with hard active-tail invariants so live tool outputs are never dropped.
                 </p>
                 <div class="layer-specs">
                   <span class="spec-pill">/ea-prune [all|off]</span>
                   <span class="spec-pill">EpochAnchor</span>
-                  <span class="spec-pill">Fail-Open 守卫</span>
+                  <span class="spec-pill">Fail-Open Guard</span>
                   <span class="spec-pill">cooldown + L1→L2</span>
                 </div>
               </div>
               <div class="layer-boundary">
-                <strong>缓存与历史安全</strong>
-                固定水位线保持前缀字节不变（KV-Cache 持续命中）；原始 OpenCode 数据库零改动；内存与 <code>ctx.storage</code> 由 <code>SessionStore</code> 原子同步。
+                <strong>Cache &amp; History Safety</strong>
+                Fixed watermarks keep prefixes byte-identical for KV-Cache reuse. Zero mutation to OpenCode's SQLite DB; memory and <code>ctx.storage</code> sync atomically via <code>SessionStore</code>.
               </div>
             </article>
 
             <article class="layer-row is-cyan">
               <div class="layer-slab">
                 <div class="layer-slab-top">
-                  <div class="layer-tag">04 · 效能观测台</div>
-                  <span class="layer-sub mono">Observatory &amp; HUD（实时投影）</span>
+                  <div class="layer-tag">04 · Telemetry Observatory</div>
+                  <span class="layer-sub mono">Observatory &amp; HUD</span>
                 </div>
                 <div class="layer-emblem"><img src="assets/plane-observatory.webp" alt="" width="56" height="56" loading="lazy" /></div>
               </div>
               <div class="layer-body">
                 <p>
-                  终端右下角 HUD 按单调版本号 <code>rev</code> 实时对账（断流自动恢复）；<code>/ea-dashboard</code> 启动零依赖本地 Web 观测台，提供北极星 KPI、5 类执行步态、按天/6小时双粒度走势、运行态雷达与一键离线 HTML 报告导出。
+                  Terminal footer HUD reconciles via monotonic <code>rev</code> numbers with automatic reconnect recovery. <code>/ea-dashboard</code> launches a zero-dependency web observatory with North Star KPIs, 5-archetype morphology, daily/6h trends, live radar strips, and single-file HTML report export.
                 </p>
                 <div class="layer-specs">
                   <span class="spec-pill">/ea-dashboard</span>
                   <span class="spec-pill">/ea-hud</span>
                   <span class="spec-pill">/ea-trace</span>
-                  <span class="spec-pill">Live SSE + HTML 导出</span>
+                  <span class="spec-pill">Live SSE + HTML Export</span>
                 </div>
               </div>
               <div class="layer-boundary">
-                <strong>冷热分层与零负担</strong>
-                热层 JSONL 保留全量步级轨迹，达 10 MiB 自动压缩为永久冷归档汇总；只读关联 OpenCode SQLite 回填步级模型与耗时。
+                <strong>Hot/Cold Tiered Storage</strong>
+                Hot JSONL keeps full step traces and auto-rolls into compact cold summaries at 10 MiB; read-only SQLite joins backfill per-step model and latency.
               </div>
             </article>
           </div>
         </div>
       </section>
 
-      <!-- Section 2: Telemetry Observatory Interactive Showcase (NEW Flagship Deep Indigo Stage) -->
+      <!-- Section 2: Telemetry Observatory Interactive Showcase -->
       <section id="observatory" class="section section-dark">
         <div class="container">
           <div class="section-head">
             <div>
-              <h2 class="section-title">Telemetry Observatory · 3 秒看懂体系效果</h2>
+              <h2 class="section-title">Telemetry Observatory · Clarity in 3 Seconds</h2>
             </div>
             <p class="section-desc">
-              淘汰易受读步拉偏的“单步中位输出”，升级为<strong>北极星指标 × 5 类执行步态 × 双粒度走势 × 运行态雷达</strong>。以下为脱敏实盘量级交互展台，点击上方切片即时联动。
+              Retire noisy median step output. Upgrade to <strong>North Star KPIs × 5 Step Archetypes × Dual-Granularity Trends × Live Radar</strong>. Try the interactive showcase below with sanitized representative data.
             </p>
           </div>
 
           <!-- Editorial Artwork + 3 Design Principles -->
           <div class="obs-banner">
             <figure class="obs-art-frame">
-              <img src="assets/observatory-art.webp" alt="混乱的串行执行线程穿过精密架构闸门，收敛为三条并行彩色轨道汇入遥测雷达" width="1440" height="810" loading="lazy" />
+              <img src="assets/observatory-art.webp" alt="Tangled serial execution threads passing through an architectural gate and converging into three parallel colored tracks entering a telemetry radar dial" width="1440" height="810" loading="lazy" />
             </figure>
             <div class="obs-principles">
               <div class="obs-p-item">
                 <span class="mono obs-p-idx">01 · NORTH STAR</span>
-                <strong>把“并行读”与“真正写”拆开</strong>
-                <p>并行读 6 个文件只需 80 tok 参数，会拉低单步中位数。观测台改用 <code>Steps/Turn</code>、<code>单工具碎步率</code>、<code>写步均输出</code> 与 <code>RawIn/1kOut</code> 直击交付效率与成本。</p>
+                <strong>Separate Parallel Reads from Real Writes</strong>
+                <p>Reading 6 files in parallel takes ~80 output tokens and skews median output downward. Track <code>Steps/Turn</code>, <code>1-Tool Micro-Step %</code>, <code>Write-Step Avg</code>, and <code>RawIn/1kOut</code> instead.</p>
               </div>
               <div class="obs-p-item">
                 <span class="mono obs-p-idx">02 · MORPHOLOGY</span>
-                <strong>5 类步态色带，一眼识别退化</strong>
-                <p>每步归类为高效批处理（绿）、高产出写（青）、单工具碎步（黄）、失败重试（红）、轻交互（灰）。扫一眼堆叠图与会话色带，不用读数字就能发现卡顿。</p>
+                <strong>5-Archetype Strips Expose Drift Instantly</strong>
+                <p>Every step is classified as Parallel Batch (green), High-Output Write (cyan), 1-Tool Micro-Step (ochre), Retry/Fail (vermilion), or Light Chat (slate). Spot bottlenecks without reading raw tables.</p>
               </div>
               <div class="obs-p-item">
                 <span class="mono obs-p-idx">03 · 6H &amp; NOISE CONTROL</span>
-                <strong>6 小时拐点定位 + 自动任务降噪</strong>
-                <p>支持按天 / 6 小时双粒度切换，精准捕捉短周期波动；一键排除短会话与单工具自动巡检任务，确保开发效能指标不被批跑脚本拉偏。</p>
+                <strong>6-Hour Inflection Points &amp; Noise Filtering</strong>
+                <p>Switch between daily and 6-hour buckets to pinpoint short-window regressions, and filter out short or single-tool automation runs so dev metrics stay clean.</p>
               </div>
             </div>
           </div>
 
           <!-- Interactive Observatory Console -->
-          <div class="obs-shell" aria-label="Telemetry Observatory 交互预览">
+          <div class="obs-shell" aria-label="Interactive Telemetry Observatory Preview">
             <div class="obs-toolbar">
               <div class="obs-tool-group">
-                <span class="mono obs-tool-label">模型</span>
-                <div class="compare-tabs" role="tablist" aria-label="切换观测模型">
-                  <button class="seg-btn obs-model-btn" role="tab" type="button" aria-selected="true" data-model="all">全部模型</button>
-                  <button class="seg-btn obs-model-btn" role="tab" type="button" aria-selected="false" data-model="gemini">Model A (高并发)</button>
-                  <button class="seg-btn obs-model-btn" role="tab" type="button" aria-selected="false" data-model="astra">Model B (稳健型)</button>
+                <span class="mono obs-tool-label">MODEL</span>
+                <div class="compare-tabs" role="tablist" aria-label="Filter by model">
+                  <button class="seg-btn obs-model-btn" role="tab" type="button" aria-selected="true" data-model="all">All Models</button>
+                  <button class="seg-btn obs-model-btn" role="tab" type="button" aria-selected="false" data-model="gemini">Model A (Parallel)</button>
+                  <button class="seg-btn obs-model-btn" role="tab" type="button" aria-selected="false" data-model="astra">Model B (Steady)</button>
                 </div>
               </div>
               <div class="obs-tool-group">
-                <span class="mono obs-tool-label">角色</span>
-                <div class="compare-tabs" role="tablist" aria-label="切换会话角色">
-                  <button class="seg-btn obs-role-btn" role="tab" type="button" aria-selected="true" data-role="all">全部</button>
+                <span class="mono obs-tool-label">ROLE</span>
+                <div class="compare-tabs" role="tablist" aria-label="Filter by session role">
+                  <button class="seg-btn obs-role-btn" role="tab" type="button" aria-selected="true" data-role="all">All</button>
                   <button class="seg-btn obs-role-btn" role="tab" type="button" aria-selected="false" data-role="main">MAIN</button>
                   <button class="seg-btn obs-role-btn" role="tab" type="button" aria-selected="false" data-role="sub">SUB</button>
                 </div>
               </div>
               <div class="obs-tool-group">
-                <span class="mono obs-tool-label">粒度</span>
-                <div class="compare-tabs" role="tablist" aria-label="切换时间粒度">
-                  <button class="seg-btn obs-gran-btn" role="tab" type="button" aria-selected="true" data-gran="day">按天</button>
-                  <button class="seg-btn obs-gran-btn" role="tab" type="button" aria-selected="false" data-gran="6h">6小时</button>
+                <span class="mono obs-tool-label">BUCKET</span>
+                <div class="compare-tabs" role="tablist" aria-label="Switch time granularity">
+                  <button class="seg-btn obs-gran-btn" role="tab" type="button" aria-selected="true" data-gran="day">Daily</button>
+                  <button class="seg-btn obs-gran-btn" role="tab" type="button" aria-selected="false" data-gran="6h">6-Hour</button>
                 </div>
               </div>
-              <button class="seg-btn" id="obs-noise-btn" type="button" aria-pressed="true">✓ 已过滤自动/短任务</button>
+              <button class="seg-btn" id="obs-noise-btn" type="button" aria-pressed="true">✓ Auto/Short Filtered</button>
             </div>
 
             <div class="obs-insight" id="obs-insight"></div>
@@ -398,13 +401,13 @@
             <div class="obs-mid">
               <div class="obs-panel">
                 <div class="obs-panel-head">
-                  <span class="mono">5 类执行步态构成（100% 堆叠）</span>
+                  <span class="mono">5-ARCHETYPE STEP MORPHOLOGY (100% STACKED)</span>
                   <span class="obs-legend-mini">
-                    <i><em style="background:#34d399"></em>批处理</i>
-                    <i><em style="background:#22d3ee"></em>写入</i>
-                    <i><em style="background:#e8b243"></em>碎步</i>
-                    <i><em style="background:#f26444"></em>重试</i>
-                    <i><em style="background:#64748b"></em>轻交互</i>
+                    <i><em style="background:#34d399"></em>Batch</i>
+                    <i><em style="background:#22d3ee"></em>Write</i>
+                    <i><em style="background:#e8b243"></em>Micro</i>
+                    <i><em style="background:#f26444"></em>Retry</i>
+                    <i><em style="background:#64748b"></em>Light</i>
                   </span>
                 </div>
                 <div id="obs-arch"></div>
@@ -412,10 +415,10 @@
 
               <div class="obs-panel">
                 <div class="obs-panel-head">
-                  <span class="mono" id="obs-trend-title">节奏 &amp; 碎步走势</span>
+                  <span class="mono" id="obs-trend-title">PACING &amp; MICRO-STEP TREND</span>
                   <span class="obs-legend-mini">
                     <i><em style="background:#34d399"></em>Steps/Turn ↓</i>
-                    <i><em style="background:#e8b243"></em>碎步率% ↓</i>
+                    <i><em style="background:#e8b243"></em>Micro% ↓</i>
                     <i><em style="background:#22d3ee"></em>Cache% ↑</i>
                   </span>
                 </div>
@@ -425,73 +428,73 @@
 
             <div class="obs-radar-wrap">
               <div class="obs-panel-head">
-                <span class="mono">运行态雷达（状态灯 + 最近 40 步迷你步态色带）</span>
-                <span class="mono" style="color:#8f9bb8;font-size:11.5px;">🟢 运行中 · 🟡 近期 · 🔴 高重试/异常</span>
+                <span class="mono">RUNTIME RADAR (STATUS DOT + LAST 40-STEP MORPHOLOGY STRIP)</span>
+                <span class="mono" style="color:#8f9bb8;font-size:11.5px;">🟢 Live · 🟡 Recent · 🔴 High Retry / Alert</span>
               </div>
               <div class="obs-radar-grid" id="obs-radar"></div>
             </div>
 
             <div class="obs-foot">
-              <span>本地一键启动：<code>/ea-dashboard</code>（默认 4174 · 实时 SSE · 支持导出单文件 HTML 报告）</span>
-              <a href="docs/#observatory-guide">查看完整指标口径 →</a>
+              <span>Launch locally: <code>/ea-dashboard</code> (default :4174 · Live SSE · Single-file HTML report export)</span>
+              <a href="docs/#observatory-guide">Read full metric definitions →</a>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- Section 3: Epoch-Safe Lossless Pruning (NEW Warm Linen Section) -->
+      <!-- Section 3: Epoch-Safe Lossless Pruning -->
       <section id="prune" class="section section-alt">
         <div class="container">
           <div class="section-head">
             <div>
-              <h2 class="section-title">纪元级无损剪枝：省一半上下文，不断缓存、不丢现场</h2>
+              <h2 class="section-title">Epoch-Safe Lossless Pruning: Half the Context, Intact Cache</h2>
             </div>
             <p class="section-desc">
-              长会话 80% 以上的上下文消耗在旧工具读取输出。<code>/ea-prune</code> 在出站 <code>ContextPipeline</code> 做确定性视图级剪枝，原文保留每轮对话主干与 1 行变更足迹，原始历史零改动。
+              Over 80% of long-session context is stale tool output. <code>/ea-prune</code> performs deterministic view-level pruning inside <code>ContextPipeline</code>, preserving every turn's spine verbatim plus a 1-line file footprint with zero DB mutation.
             </p>
           </div>
 
           <div class="prune-grid">
             <figure class="prune-art-card">
-              <img src="assets/prune-art.webp" alt="深靛蓝与赭黄色精密卡尺将左侧杂乱的灰色历史纸带压缩为极细线条，同时完整保留右侧结构化彩色模块" width="1440" height="810" loading="lazy" />
+              <img src="assets/prune-art.webp" alt="Architectural caliper compressing tangled historical paper ribbons into a thin thread while keeping structured colored modules on the right intact" width="1440" height="810" loading="lazy" />
               <figcaption>
                 <span class="mono">VIEW-LEVEL PRUNING · ZERO DB MUTATION</span>
-                <span>旧过程压为 <code>[pruned: N tool calls | modified: ...]</code>，活跃工作段原样保留</span>
+                <span>Old tool runs collapse into <code>[pruned: N tool calls | modified: ...]</code> while the live tail stays intact</span>
               </figcaption>
             </figure>
 
             <div class="prune-panel">
               <div class="prune-diff">
                 <div class="prune-col is-muted">
-                  <div class="prune-col-tag mono">传统 compact（有损摘要）</div>
+                  <div class="prune-col-tag mono">Traditional compact (Lossy Summary)</div>
                   <ul>
-                    <li>调用模型重述全文，丢失精确路径、参数与细节</li>
-                    <li>改写前缀导致当步 KV-Cache 彻底失配</li>
-                    <li>无法撤销，丢失原始对话主干</li>
+                    <li>Rewrites history via LLM, losing exact paths, flags, and edge cases</li>
+                    <li>Mutates prefix and breaks KV-Cache reuse on the next step</li>
+                    <li>Irreversible — original dialogue spine is replaced</li>
                   </ul>
                 </div>
                 <div class="prune-col is-good">
-                  <div class="prune-col-tag mono">EA /ea-prune（纪元无损剪枝）</div>
+                  <div class="prune-col-tag mono">EA /ea-prune (Epoch-Safe Lossless)</div>
                   <ul>
-                    <li>100% 原文保留首轮 Prompt、用户输入与最终汇报</li>
-                    <li>固定水位线使后续多轮前缀字节不变，持续命中缓存</li>
-                    <li>随时 <code>/ea-prune off</code> 一键还原全量原始上下文</li>
+                    <li>Keeps initial prompt, every user message, and final answer verbatim</li>
+                    <li>Fixed watermark keeps prefixes byte-identical for continuous KV-Cache hits</li>
+                    <li>Instant undo anytime via <code>/ea-prune off</code></li>
                   </ul>
                 </div>
               </div>
 
               <div class="prune-guarantees">
                 <div class="pg-card">
-                  <strong class="mono">EpochAnchor 纪元绑定</strong>
-                  <p>每次自动压缩生成唯一检查点摘要；重启或跨压缩周期时旧水位线自动失效并清理存储，杜绝跨纪元误剪。</p>
+                  <strong class="mono">EpochAnchor Binding</strong>
+                  <p>Every compaction checkpoint gets a unique digest. Across restarts or new compactions, stale watermarks auto-invalidate and clear storage.</p>
                 </div>
                 <div class="pg-card">
-                  <strong class="mono">活跃工具尾硬不变量</strong>
-                  <p>即使执行 <code>/ea-prune all</code>，尚待模型消化的最新工具结果也受 <code>verifyPruneInvariants</code> 硬保护，异常自动 Fail-Open。</p>
+                  <strong class="mono">Active Tool Tail Invariant</strong>
+                  <p>Even with <code>/ea-prune all</code>, pending tool outputs awaiting the model are protected by <code>verifyPruneInvariants</code> with automatic fail-open fallback.</p>
                 </div>
                 <div class="pg-card">
-                  <strong class="mono">自动压缩续执行覆盖</strong>
-                  <p>压缩检查点后的自主续执行过程独立识别为工作段，跨天与长跑任务同样可精准减重，180k 自动单次提醒。</p>
+                  <strong class="mono">Post-Compaction Continuation</strong>
+                  <p>Autonomous tool runs after auto-compaction are recognized as their own work segment, with a one-time alert at 180k tokens.</p>
                 </div>
               </div>
             </div>
@@ -499,51 +502,51 @@
         </div>
       </section>
 
-      <!-- Section 4: Before / After Replay (Deep Indigo Console Stage) -->
+      <!-- Section 4: Before / After Replay -->
       <section id="compare" class="section section-dark">
         <div class="container">
           <div class="section-head">
             <div>
-              <h2 class="section-title">同一任务，执行轨迹对比</h2>
+              <h2 class="section-title">Same Task, Side-by-Side Execution Trace</h2>
             </div>
             <p class="section-desc">
-              选择场景，重播同一任务的两种处理方式。这里展示的是示例步骤，实测数据见下方评测。
+              Pick a scenario to replay how the same task runs without vs. with Effective Agents. Illustrative traces below; measured benchmarks follow.
             </p>
           </div>
 
           <div class="compare-shell">
             <div class="compare-bar">
-              <div class="compare-tabs" role="tablist" aria-label="切换执行对比场景">
-                <button class="seg-btn scenario-btn" role="tab" type="button" aria-selected="true" data-scenario="refactor">多文件重构</button>
-                <button class="seg-btn scenario-btn" role="tab" type="button" aria-selected="false" data-scenario="loop">交替报错死循环</button>
-                <button class="seg-btn scenario-btn" role="tab" type="button" aria-selected="false" data-scenario="sprint">Sprint 10 步冲刺</button>
-                <button class="seg-btn scenario-btn" role="tab" type="button" aria-selected="false" data-scenario="prune">长会话无损剪枝</button>
+              <div class="compare-tabs" role="tablist" aria-label="Select comparison scenario">
+                <button class="seg-btn scenario-btn" role="tab" type="button" aria-selected="true" data-scenario="refactor">Multi-File Refactor</button>
+                <button class="seg-btn scenario-btn" role="tab" type="button" aria-selected="false" data-scenario="loop">Alternating Retry Loop</button>
+                <button class="seg-btn scenario-btn" role="tab" type="button" aria-selected="false" data-scenario="sprint">10-Step Sprint</button>
+                <button class="seg-btn scenario-btn" role="tab" type="button" aria-selected="false" data-scenario="prune">Long-Session Pruning</button>
               </div>
-              <button id="replay-btn" class="btn btn-primary" type="button">重播步骤</button>
+              <button id="replay-btn" class="btn btn-primary" type="button">Replay</button>
             </div>
 
             <div class="compare-grid">
               <div class="compare-col">
                 <div class="compare-col-head">
-                  <span>默认 OpenCode（无插件）</span>
-                  <span id="before-badge" class="col-badge is-warn">逐文件处理</span>
+                  <span>Default OpenCode (No Plugin)</span>
+                  <span id="before-badge" class="col-badge is-warn">File-by-file</span>
                 </div>
                 <div id="before-steps" class="trace-list"></div>
                 <div class="compare-foot">
-                  <span id="before-summary">上下文反复重传，改漏关联依赖</span>
-                  <strong id="before-kv" class="mono">低批密度</strong>
+                  <span id="before-summary">Repeated context replay, missed callers</span>
+                  <strong id="before-kv" class="mono">Low Batching</strong>
                 </div>
               </div>
 
               <div class="compare-col">
                 <div class="compare-col-head">
-                  <span>开启 Effective Agents v1.6.0</span>
-                  <span id="after-badge" class="col-badge is-good">批量处理</span>
+                  <span>With Effective Agents v1.6.0</span>
+                  <span id="after-badge" class="col-badge is-good">Batched</span>
                 </div>
                 <div id="after-steps" class="trace-list"></div>
                 <div class="compare-foot">
-                  <span id="after-summary">并行读写 + 统一脚本验证一次通过</span>
-                  <strong id="after-kv" class="mono">KV 友好</strong>
+                  <span id="after-summary">Parallel reads/writes + single-pass verify</span>
+                  <strong id="after-kv" class="mono">KV Friendly</strong>
                 </div>
               </div>
             </div>
@@ -556,14 +559,14 @@
         <div class="container">
           <div class="section-head">
             <div>
-              <h2 class="section-title">从设计到交付，五个阶段</h2>
+              <h2 class="section-title">Five Phases from Design to Ship</h2>
             </div>
             <p class="section-desc">
-              默认由 Agent 通过 <code>ea_flow_advance</code> 自主推进并在跨阶段自动剪枝。用 <code>--manual</code> 逐步确认，或随时用 <code>/ea-flow stop</code> 停止。
+              The agent advances autonomously via <code>ea_flow_advance</code> with automatic cross-phase pruning. Use <code>--manual</code> for step-by-step gates, or <code>/ea-flow stop</code> anytime.
             </p>
           </div>
 
-          <div class="flow-rail" role="tablist" aria-label="交付工作流阶段">
+          <div class="flow-rail" role="tablist" aria-label="Delivery workflow phases">
             <button class="flow-node" role="tab" type="button" aria-selected="true" data-phase="design">
               <span class="mono">PHASE 01</span>
               <strong>DESIGN</strong>
@@ -592,7 +595,7 @@
 
           <div class="flow-detail">
             <div class="flow-detail-copy">
-              <h3 id="flow-title">DESIGN · 溯源决策与契约冻结</h3>
+              <h3 id="flow-title">DESIGN · Traced Decisions &amp; Frozen Contracts</h3>
               <p id="flow-desc"></p>
               <ul id="flow-rules" class="flow-rules"></ul>
             </div>
@@ -601,43 +604,43 @@
         </div>
       </section>
 
-      <!-- Section 6: Runtime Guard Inspector (Deep Indigo Console Stage) -->
+      <!-- Section 6: Runtime Guard Inspector -->
       <section id="guards" class="section section-dark is-vermilion-spine">
         <div class="container">
           <div class="section-head">
             <div>
-              <h2 class="section-title">运行时反模式守卫与异常哨兵</h2>
+              <h2 class="section-title">Runtime Anti-Pattern Guards &amp; Integrity Sentinels</h2>
             </div>
             <p class="section-desc">
-              只在连续低效、窗口交替失败、冲刺偏航或上下文异常卡死时于出站 <code>event.messages</code> 末尾追加短指令，内置冷却与 L1→L2 升级防骚扰。
+              Appends concise tail reminders to outbound <code>event.messages</code> only on sustained inefficiency, alternating failure loops, sprint drift, or stalled context input — with built-in cooldown and L1→L2 escalation.
             </p>
           </div>
 
           <div class="guard-shell">
-            <div class="guard-list" role="tablist" aria-label="反模式分类器">
+            <div class="guard-list" role="tablist" aria-label="Anti-pattern classifiers">
               <button class="guard-btn" role="tab" type="button" aria-selected="true" data-guard="serial">
                 <strong>serial-exploration</strong>
-                <span>L1 · 连续纯只读 / 重复读同一切片</span>
+                <span>L1 · Consecutive single-tool reads / repeated slices</span>
               </button>
               <button class="guard-btn" role="tab" type="button" aria-selected="false" data-guard="patch">
                 <strong>micro-patching</strong>
-                <span>L1/L2 · 碎片化小改与多步零散执行</span>
+                <span>L1/L2 · Fragmented micro-edits across turns</span>
               </button>
               <button class="guard-btn" role="tab" type="button" aria-selected="false" data-guard="retry">
                 <strong>retry-loop</strong>
-                <span>L2 · 连续失败 / 4 步内交替失败</span>
+                <span>L2 · Consecutive or alternating failures in window</span>
               </button>
               <button class="guard-btn" role="tab" type="button" aria-selected="false" data-guard="drift">
                 <strong>stalled-drift</strong>
-                <span>L2 · 连续 4+ 步低效且零写入</span>
+                <span>L2 · 4+ low-efficiency steps with zero writes</span>
               </button>
               <button class="guard-btn" role="tab" type="button" aria-selected="false" data-guard="pacing">
                 <strong>sprint-pacing</strong>
-                <span>L1/L2 · Sprint / Team / SPIKE 预算追踪</span>
+                <span>L1/L2 · Sprint / Team / SPIKE budget tracking</span>
               </button>
               <button class="guard-btn" role="tab" type="button" aria-selected="false" data-guard="flat">
                 <strong>flat-input</strong>
-                <span>L2 · 连续 3 步工具执行但输入零增长哨兵</span>
+                <span>L2 · 3 consecutive tool steps with zero input growth</span>
               </button>
             </div>
 
@@ -654,10 +657,10 @@
         <div class="container">
           <div class="section-head">
             <div>
-              <h2 class="section-title">实测回放与隔离 A/B 数据</h2>
+              <h2 class="section-title">Offline Replay &amp; Isolated A/B Data</h2>
             </div>
             <p class="section-desc">
-              离线回放统计的是提醒触发率，不是误报率。A/B 仅覆盖 T1 和 T4 各一次，三组均未触发守卫，不能把差异归因于守卫。
+              Offline replay measures reminder trigger rate, not false-positive rate. Isolated A/B covers single runs of T1 and T4 with zero guard triggers across arms, so differences should not be attributed to guards alone.
             </p>
           </div>
 
@@ -667,10 +670,10 @@
                 <table class="data-table">
                   <thead>
                     <tr>
-                      <th>离线回放策略（25 会话 / 357 步）</th>
-                      <th>批豁免</th>
-                      <th>冷却抑制</th>
-                      <th>触发率</th>
+                      <th>Offline Replay Policy (25 sessions / 357 steps)</th>
+                      <th>Batch Exempt</th>
+                      <th>Cooldown</th>
+                      <th>Trigger Rate</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -681,7 +684,7 @@
                       <td class="mono is-vermilion-text">84.87%</td>
                     </tr>
                     <tr class="is-emph">
-                      <td class="mono">default_calibrated（默认）</td>
+                      <td class="mono">default_calibrated (default)</td>
                       <td class="mono">63</td>
                       <td class="mono">51</td>
                       <td class="mono is-forest-text">19.61%</td>
@@ -695,7 +698,7 @@
                   </tbody>
                 </table>
               </div>
-              <p class="bench-note">复现命令：<code>npm run eval:compare</code>。健康 <code>edit → 通过测试</code> 闭环与 <code>&gt;=3</code> 并行工具自动豁免。</p>
+              <p class="bench-note">Reproduce: <code>npm run eval:compare</code>. Healthy <code>edit → pass test</code> loops and <code>&gt;=3</code> parallel calls are auto-exempted.</p>
             </div>
 
             <div>
@@ -703,16 +706,16 @@
                 <table class="data-table">
                   <thead>
                     <tr>
-                      <th>隔离 A/B（T1+T4 单次跑分）</th>
-                      <th>通过</th>
-                      <th>总步数</th>
-                      <th>总耗时</th>
-                      <th>输出 tok</th>
+                      <th>Isolated A/B (T1+T4 Single Run)</th>
+                      <th>Pass</th>
+                      <th>Steps</th>
+                      <th>Wall Time</th>
+                      <th>Output tok</th>
                     </tr>
                   </thead>
                   <tbody>
                     <tr>
-                      <td class="mono">control（无插件）</td>
+                      <td class="mono">control (no plugin)</td>
                       <td class="mono">2/2</td>
                       <td class="mono">18</td>
                       <td class="mono">107.5s</td>
@@ -726,7 +729,7 @@
                       <td class="mono">971</td>
                     </tr>
                     <tr class="is-emph">
-                      <td class="mono">full（基线 + 守卫）</td>
+                      <td class="mono">full (baseline + guard)</td>
                       <td class="mono">2/2</td>
                       <td class="mono is-forest-text">9</td>
                       <td class="mono is-forest-text">70.6s</td>
@@ -735,7 +738,7 @@
                   </tbody>
                 </table>
               </div>
-              <p class="bench-note">复现命令：<code>node evals/ab-bench.mjs --tasks T1,T4 --arms control,baseline-only,full</code>。</p>
+              <p class="bench-note">Reproduce: <code>node evals/ab-bench.mjs --tasks T1,T4 --arms control,baseline-only,full</code>.</p>
             </div>
           </div>
         </div>
@@ -746,9 +749,10 @@
       <div class="container footer-inner">
         <span>Effective Agents v1.6.0 · Zero-Dependency OpenCode V2 Plugin · MIT © 2026 aigotowork</span>
         <div class="footer-links">
-          <a href="#observatory">观测台</a>
-          <a href="docs/">使用文档</a>
-          <a href="brand/">品牌规范</a>
+          <a href="#observatory">Observatory</a>
+          <a href="docs/">Docs</a>
+          <a href="brand/">Brand</a>
+          <a href="zh/" hreflang="zh-CN">简体中文</a>
           <a href="https://github.com/aigotowork/effective-agents" target="_blank" rel="noreferrer">GitHub</a>
         </div>
       </div>

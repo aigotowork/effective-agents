@@ -1,9 +1,12 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="light">
+<html lang="en" data-theme="light">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>使用文档与命令速查 · Effective Agents v1.6.0</title>
+    <title>Documentation &amp; Command Reference · Effective Agents v1.6.0</title>
+    <link rel="canonical" href="https://effective-agents.aigotowork.work/docs/" />
+    <link rel="alternate" hreflang="en" href="https://effective-agents.aigotowork.work/docs/" />
+    <link rel="alternate" hreflang="zh-CN" href="https://effective-agents.aigotowork.work/zh/docs/" />
     <link rel="icon" type="image/svg+xml" href="../brand/mark.svg" />
     <link rel="stylesheet" href="../styles.css" />
     <script>
@@ -22,26 +25,27 @@
 
     <header class="site-header">
       <div class="container header-inner">
-        <a class="brand-link" href="../" aria-label="Effective Agents 首页">
+        <a class="brand-link" href="../" aria-label="Effective Agents Home">
           <img class="brand-mark" src="../brand/mark.svg" alt="" width="28" height="28" />
           <span>Effective Agents</span>
         </a>
         <div class="header-rail">
           <span class="loom-threads" aria-hidden="true"></span>
-          <nav class="nav-links" aria-label="主导航">
-            <a href="../#architecture">四层架构</a>
-            <a href="../#observatory">观测台</a>
-            <a href="../#prune">无损剪枝</a>
-            <a href="../#compare">轨迹对比</a>
-            <a href="../#flow">交付流</a>
-            <a href="../#guards">守卫</a>
-            <a href="../#benchmarks">实测</a>
-            <a href="./" aria-current="page">文档</a>
-            <a href="../brand/">品牌</a>
+          <nav class="nav-links" aria-label="Primary Navigation">
+            <a href="../#architecture">Architecture</a>
+            <a href="../#observatory">Observatory</a>
+            <a href="../#prune">Pruning</a>
+            <a href="../#compare">Replay</a>
+            <a href="../#flow">Flow</a>
+            <a href="../#guards">Guards</a>
+            <a href="../#benchmarks">Benchmarks</a>
+            <a href="./" aria-current="page">Docs</a>
+            <a href="../brand/">Brand</a>
           </nav>
         </div>
         <div class="header-actions">
-          <button id="theme-toggle" class="icon-btn" type="button" aria-label="切换亮暗主题">
+          <a class="lang-switch mono" href="../zh/docs/" hreflang="zh-CN" aria-label="切换到简体中文">中文</a>
+          <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle theme">
             <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <circle cx="12" cy="12" r="4" />
               <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41" />
@@ -61,9 +65,9 @@
       <section class="sub-hero">
         <div class="container sub-layout">
           <div>
-          <h1 class="sub-title">使用文档与命令速查</h1>
+          <h1 class="sub-title">Documentation &amp; Command Reference</h1>
           <p class="sub-lead">
-            零外部依赖，适配 OpenCode V2。包含一行安装、会话级执行节奏（Profile）、会话级软性交付流（Flow + SPIKE）以及 CLI 诊断与评测命令。
+            Zero external dependencies, built for OpenCode V2. Covers one-line installation, session-scoped execution profiles, soft delivery flow (Flow + SPIKE), epoch-safe pruning, Telemetry Observatory, and CLI diagnostics.
           </p>
           </div>
           <div class="sub-weave" aria-hidden="true"><img src="../brand/mark.svg" alt="" /></div>
@@ -72,88 +76,88 @@
 
       <div class="doc-wrap">
       <div class="container doc-grid">
-        <aside class="doc-toc" aria-label="文档目录">
-          <a href="#install">安装与卸载</a>
-          <a href="#slash">对话内斜杠命令</a>
-          <a href="#observatory-guide">效能观测台指标</a>
-          <a href="#prune-guide">无损上下文剪枝</a>
-          <a href="#flow-guide">Flow 交付流与红线</a>
-          <a href="#cli">终端 CLI 工具</a>
-          <a href="#evals">离线回放与 A/B 评测</a>
+        <aside class="doc-toc" aria-label="Table of contents">
+          <a href="#install">Install &amp; Uninstall</a>
+          <a href="#slash">Slash Commands</a>
+          <a href="#observatory-guide">Observatory Metrics</a>
+          <a href="#prune-guide">Lossless Pruning</a>
+          <a href="#flow-guide">Delivery Flow &amp; Red Lines</a>
+          <a href="#cli">Terminal CLI</a>
+          <a href="#evals">Offline Replay &amp; A/B</a>
         </aside>
 
         <div>
           <section id="install" class="doc-section">
-            <h2>安装与卸载</h2>
-            <p>要求 Node.js 20+ 与 OpenCode V2。安装脚本仅复制零依赖源码与中英文提示词模板至 OpenCode 插件目录。</p>
-            <pre class="code-frame"># 全局安装（推荐）
+            <h2>Install &amp; Uninstall</h2>
+            <p>Requires Node.js 20+ and OpenCode V2. The installer copies zero-dependency plugin source and English/Chinese prompt templates into your OpenCode plugins directory.</p>
+            <pre class="code-frame"># Global install (recommended)
 curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh
 
-# 仅安装到当前项目（./.opencode/plugins/effective-agents）
+# Project-only install (./.opencode/plugins/effective-agents)
 curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh -s -- --project
 
-# 卸载当前项目中的插件
+# Uninstall from current project
 curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh -s -- --project --uninstall
 
-# 卸载全局插件
+# Uninstall globally
 curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh -s -- --uninstall</pre>
           </section>
 
           <section id="slash" class="doc-section">
-            <h2>对话内斜杠命令</h2>
-            <p>输入 <code>/ea-</code> 即可在 OpenCode 命令面板中直接发现全部子命令（同时向后兼容 <code>/ea &lt;子命令&gt;</code>）。模型提示词默认英文（<code>language: "en"</code>，可选 <code>zh-CN</code>），用户回执保持中文；纯控制命令走 <code>synthetic(resume: false)</code> 零模型消耗；Profile 按需追加到出站消息，Flow 指引在阶段变化时写入会话历史。</p>
-            <pre class="code-frame">/ea                           # 查看当前状态与活跃 Flow（/ea help 查速查）
-/ea-agents                    # 查看子 Agent 编号和运行状态
-/ea-send #1 先验证接口         # 直接指导子 Agent，可指定 #all 或 #running
-/ea-prune [all | N | off]     # 无损剪枝历史过程（默认留近1轮 / all全压 / off撤销）
-/ea-sprint [任务]             # 单 Agent 10 步冲刺（附任务则切换并立即执行）
-/ea-team [任务]               # 8 轮主从并发冲刺（附任务则切换并立即执行）
-/ea-standard                  # 切回默认日常平衡态
+            <h2>In-Session Slash Commands</h2>
+            <p>Type <code>/ea-</code> in the OpenCode command palette to discover every subcommand (backward compatible with <code>/ea &lt;subcommand&gt;</code>). Model prompts default to English (<code>language: "en"</code>, optional <code>zh-CN</code>). Pure control commands use <code>synthetic(resume: false)</code> with zero model inference cost.</p>
+            <pre class="code-frame">/ea                           # Inspect current mode, profile, counters, and active Flow
+/ea-agents                    # List direct child subagents with #index and #alias
+/ea-send #1 verify API first  # Steer running or idle subagents (#all or #running supported)
+/ea-prune [all | N | off]     # Lossless pruning of old tool runs (default keeps latest 1 turn)
+/ea-sprint [task]             # 10-step single-agent high-density sprint
+/ea-team [task]               # 8-turn concurrent lead/worker sprint
+/ea-standard                  # Return to default balanced profile
 
-/ea-flow [--gates|--manual] &lt;目标&gt;  # 启动交付流并立即执行 DESIGN（mode|status|stop）
-/ea-next [--force] [补充指令]       # 推进下一阶段并立即执行
-/ea-audit &lt;p0&gt; &lt;p1&gt; [p2]           # 手动记录本轮盲评 P0/P1 计数
-/ea-spike &lt;假设&gt; [| 指标]          # 启动 6 步隔离 worktree 实验并立即执行
+/ea-flow [--gates|--manual] &lt;goal&gt;  # Start delivery flow in DESIGN (mode|status|stop)
+/ea-next [--force] [note]           # Advance to next phase and execute
+/ea-audit &lt;p0&gt; &lt;p1&gt; [p2]            # Manually record blind-audit P0/P1 counts
+/ea-spike &lt;hypothesis&gt; [| metric]   # Launch a 6-step isolated worktree experiment
 
-/ea-mode enforce|shadow|off   # 全量治理 / 仅观测 / 临时关闭 / reset（当前会话）
-/ea-hud [on | off | status]   # 终端会话底部工具调用与 Token 实时统计
-/ea-trace                     # 打开逐步、逐轮明细（也可点击统计或按 Ctrl+Shift+E）
-/ea-dashboard [stop | status] # 手动启动/停止本地效能遥测 Web 面板（默认 4174，支持导出 HTML 报告）</pre>
-            <p>打开会话，在输入输出图上点击任一步，查看缓存命中、输出量、工具调用和代码改动。明细表可按步或按轮切换。ΔIn 表示相邻两步的总输入差值，可为负数；均 ΔIn 只统计正增长。默认监听所有网卡，局域网内可访问。日志默认达到 10 MiB 后定期压缩为汇总数据。用 <code>/ea-dashboard --port 4175</code> 指定端口，使用完执行 <code>/ea-dashboard stop</code>。</p>
+/ea-mode enforce|shadow|off   # Full guard / observe-only / disable / reset (session-scoped)
+/ea-hud [on | off | status]   # Live terminal footer stats (monotonic rev sync)
+/ea-trace                     # Open step/turn detail inspector (or press Ctrl+Shift+E)
+/ea-dashboard [stop | status] # Launch local Telemetry Observatory web panel (default :4174)</pre>
+            <p>Open any session in the dashboard and click a step on the I/O chart to inspect cache hits, output volume, tool calls, and code diffs. <code>ΔIn</code> is the step-over-step input delta (can be negative after pruning); <code>Avg ΔIn</code> averages positive growth only. Hot logs auto-compact at 10 MiB. Pass <code>/ea-dashboard --port 4175</code> for a custom port and <code>/ea-dashboard stop</code> when finished.</p>
           </section>
 
           <section id="observatory-guide" class="doc-section">
-            <h2>效能观测台与北极星指标（/ea-dashboard）</h2>
-            <p>Agent 的单步输出天然呈双峰分布（并行读文件参数极短，写代码输出极长），单纯看“单步中位输出”容易误判。v1.6.0 观测台围绕 4 组北极星指标与 5 类执行步态建模，并支持按天 / 6 小时双粒度走势与自动/短任务降噪。</p>
+            <h2>Telemetry Observatory &amp; North Star Metrics (/ea-dashboard)</h2>
+            <p>Agent step output is naturally bimodal (parallel read calls take ~80 tokens, while code writes take thousands), so raw median step output is misleading. v1.6.0 models execution around 4 North Star pillars, 5 step archetypes, daily/6h dual-granularity trends, and auto/short-task noise filtering.</p>
             <div class="table-shell">
               <table class="data-table">
                 <thead>
                   <tr>
-                    <th>维度 / 步态</th>
-                    <th>核心指标与判定规则</th>
-                    <th>优化方向</th>
+                    <th>Pillar / Archetype</th>
+                    <th>Core Metrics &amp; Classification Rules</th>
+                    <th>Target Direction</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr>
-                    <td class="mono">交付节奏</td>
-                    <td><code>Steps/Turn</code>（每轮步数）、<code>Lines/Turn</code>（每轮代码净变更）与写步骤均出 / P90。</td>
-                    <td class="mono">步/轮 ↓ · 写步 ↑</td>
+                    <td class="mono">Delivery Pacing</td>
+                    <td><code>Steps/Turn</code>, <code>Lines/Turn</code> (net code delta per turn), and Write-Step Avg / P90 output.</td>
+                    <td class="mono">Steps/Turn ↓ · Write ↑</td>
                   </tr>
                   <tr>
-                    <td class="mono">执行形态</td>
-                    <td>5 类步态：高效批处理（绿）、高产出写/交付（青）、单工具碎步（黄，<code>toolCount=1</code> 且输出 <code>&lt;300</code>）、失败重试（红）、轻交互（灰）。</td>
-                    <td class="mono">碎步% ↓ · 批处理 ↑</td>
+                    <td class="mono">Step Morphology</td>
+                    <td>5 archetypes: Parallel Batch (green), High-Output Write (cyan), 1-Tool Micro-Step (ochre, <code>toolCount=1</code> &amp; output <code>&lt;300</code>), Retry/Fail (vermilion), Light Chat (slate).</td>
+                    <td class="mono">Micro% ↓ · Batch ↑</td>
                   </tr>
                   <tr>
-                    <td class="mono">成本杠杆</td>
-                    <td><code>Raw Input / 1k Output</code>（单位产出非缓存输入成本）与 <code>KV-Cache 命中率</code>。</td>
-                    <td class="mono">单位成本 ↓ · Cache ↑</td>
+                    <td class="mono">Cost Leverage</td>
+                    <td><code>Raw Input / 1k Output</code> (uncached input cost per 1k output tokens) and <code>KV-Cache Hit %</code>.</td>
+                    <td class="mono">Unit Cost ↓ · Cache ↑</td>
                   </tr>
                   <tr>
-                    <td class="mono">自愈与收益</td>
-                    <td><code>MTTR</code>（报错后平均收敛步数）、<code>Guard Uplift</code>（守卫后 3 步改善率）与剪枝节省 Token。</td>
-                    <td class="mono">MTTR ↓ · 改善率 ↑</td>
+                    <td class="mono">Recovery &amp; ROI</td>
+                    <td><code>MTTR</code> (average steps to recover after tool failure), <code>Guard Uplift</code> (3-step post-guard improvement), and Prune Saved Tokens.</td>
+                    <td class="mono">MTTR ↓ · Uplift ↑</td>
                   </tr>
                 </tbody>
               </table>
@@ -161,82 +165,82 @@ curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh -s -- --unin
           </section>
 
           <section id="prune-guide" class="doc-section">
-            <h2>无损上下文剪枝（/ea-prune）</h2>
-            <p>长会话里 80%–90% 的上下文消耗在历史工具读取与命令输出。与有损重述的 <code>compact</code> 不同，<code>/ea-prune</code> 在出站 <code>context</code> 钩子层做<strong>视图级确定性剪枝</strong>：不修改 OpenCode 原始数据库，100% 原文保留首轮 Prompt、每轮用户输入与每轮最终汇报，仅压缩历史回合的中间工具过程。</p>
+            <h2>Epoch-Safe Lossless Pruning (/ea-prune)</h2>
+            <p>80%–90% of long-session context is stale tool reads and shell output. Unlike lossy <code>compact</code>, <code>/ea-prune</code> performs <strong>deterministic view-level pruning</strong> inside the outbound <code>context</code> hook: OpenCode's original SQLite DB is untouched, and the initial prompt, every user message, and every final answer stay 100% verbatim.</p>
             <div class="table-shell">
               <table class="data-table">
                 <thead>
                   <tr>
-                    <th>命令</th>
-                    <th>剪枝策略与效果</th>
+                    <th>Command</th>
+                    <th>Strategy &amp; Effect</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr>
                     <td class="mono">/ea-prune</td>
-                    <td><strong>常规模式（默认）</strong>：锁定固定水位线，完整保留最近 1 轮工具现场，之前所有回合压缩为「用户输入 + 1 行变更足迹 + 最终汇报」。</td>
+                    <td><strong>Standard (default)</strong>: locks a fixed watermark, keeps the latest 1 turn's tool outputs verbatim, and collapses earlier turns into user prompt + 1-line file footprint + final answer.</td>
                   </tr>
                   <tr>
                     <td class="mono">/ea-prune all</td>
-                    <td><strong>超级模式</strong>：连最近 1 轮中间过程一并压缩，只留全程对话主干与变更坐标，适合阶段收口后切新需求。</td>
+                    <td><strong>Super mode</strong>: compresses intermediate tool runs including the latest completed turn while keeping the full dialogue spine and active tool tail intact.</td>
                   </tr>
                   <tr>
                     <td class="mono">/ea-prune &lt;N&gt;</td>
-                    <td>自定义保留最近 N 轮完整过程（如 <code>/ea-prune 2</code>）。</td>
+                    <td>Keep the latest N turns verbatim (for example <code>/ea-prune 2</code>).</td>
                   </tr>
                   <tr>
                     <td class="mono">/ea-prune off</td>
-                    <td>撤销水位线，下一次请求立即恢复全量原始上下文（TUI 历史始终完整无损）。</td>
+                    <td>Clear the watermark and restore the full original context on the very next request.</td>
                   </tr>
                 </tbody>
               </table>
             </div>
-            <p>核心保障：固定水位线保证后续多轮前缀字节不变（KV-Cache 持续命中）；水位线封装为 <code>EpochAnchor</code> 纪元信封并由 <code>SessionStore</code> 原子同步至 <code>ctx.storage</code>，跨自动压缩周期自动失效；<code>verifyPruneInvariants</code> 强制保护压缩检查点与活跃工具尾（异常自动 Fail-Open）；每个被剪枝回合保留 1 行 <code>[pruned: N tool calls | modified: ...]</code> 足迹防遗忘；上下文达 180k tokens 时单次提醒。</p>
+            <p>Core guarantees: fixed watermarks preserve prefix bytes for continuous KV-Cache reuse; watermarks are wrapped in an <code>EpochAnchor</code> envelope synced atomically via <code>SessionStore</code> to <code>ctx.storage</code> and auto-invalidate across auto-compaction epochs; <code>verifyPruneInvariants</code> enforces fail-open protection for compaction checkpoints and live tool tails; each pruned turn retains <code>[pruned: N tool calls | modified: ...]</code>; one-time alert triggers at 180k tokens.</p>
           </section>
 
           <section id="flow-guide" class="doc-section">
-            <h2>Flow 交付流与安全红线</h2>
-            <p>每个会话独立管理自己的目标、阶段与产物。用 <code>/ea-flow</code> 查看当前状态和实际路径。新目标不读取旧任务的盲评报告。</p>
-            <p><strong>相信 Agent，优化执行。</strong>减少 Agent 往返：同轮调研，同批写完相关文档，一次调用测试套件收集结果。阶段指引仅在启动和切换时写入历史。Agent 默认自主推进，盲评报告和计数可选。需要人工确认时选择 <code>--manual</code> 或 <code>--gates</code>。</p>
+            <h2>Delivery Flow &amp; Safety Red Lines</h2>
+            <p>Each session owns its own goal, phase, and artifacts. Run <code>/ea-flow</code> to inspect current status and paths. New goals never read stale audit reports from previous tasks.</p>
+            <p><strong>Trust the agent, optimize execution.</strong> Minimize agent round trips: read in parallel, write related modules together, and verify in a single script pass. Phase directives are injected once per transition. The agent advances autonomously by default; use <code>--manual</code> or <code>--gates</code> for human checkpoints.</p>
             <div class="table-shell">
               <table class="data-table">
                 <thead>
                   <tr>
-                    <th>阶段</th>
-                    <th>核心动作与硬红线</th>
-                    <th>产物路径</th>
+                    <th>Phase</th>
+                    <th>Key Actions &amp; Red Lines</th>
+                    <th>Artifacts</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr>
                     <td class="mono">DESIGN</td>
-                    <td>3 层溯源自主决策；引入外部技能（如 <code>npx skills</code>）<strong>仅限当前项目本地安装，严禁全局</strong>；冻结契约与互斥模块表。</td>
+                    <td>3-layer traced decisions; external skills (e.g. <code>npx skills</code>) must install <strong>project-locally only, never globally</strong>; freeze contracts and disjoint write scopes.</td>
                     <td class="mono">decisions.md<br/>spec.md</td>
                   </tr>
                   <tr>
                     <td class="mono">BUILD</td>
-                    <td>按互斥目录并发施工（可叠加 <code>sprint</code> 或 <code>team</code>），复杂项目优先用落盘验证脚本汇总全量结果。</td>
-                    <td class="mono">项目源码与验证脚本</td>
+                    <td>Parallel implementation across disjoint modules (stack with <code>sprint</code> or <code>team</code>); prefer file-backed verification scripts to collect full results in one pass.</td>
+                    <td class="mono">Source &amp; verify scripts</td>
                   </tr>
                   <tr>
                     <td class="mono">BLIND_AUDIT</td>
-                    <td>先从人和 Agent 的入口做盲评，再由主控复核技术实现。盲评者不接收源码、实现理由或主控的 Flow 指令。</td>
+                    <td>Audit from user and agent entrypoints first, then technical review. Blind auditors receive no source code, rationale, or Flow directives.</td>
                     <td class="mono">rounds/r{n}/audit.md</td>
                   </tr>
                   <tr>
                     <td class="mono">TRIAGE</td>
-                    <td>合并根因，按需记录阻断项。已记录的 P0/P1 引导下一轮设计，未提供计数也可以继续。</td>
-                    <td class="mono">会话内决策</td>
+                    <td>Consolidate root causes and record blockers as needed. Recorded P0/P1 counts route the next DESIGN round, or proceed directly when clean.</td>
+                    <td class="mono">In-session decision</td>
                   </tr>
                   <tr>
                     <td class="mono">SPIKE</td>
-                    <td>可选实验分支。<code>/ea-spike</code> 记录假设与指标，Agent 负责创建独立 worktree。默认预算 6 步，<code>/ea-next</code> 返回下一轮 DESIGN。</td>
+                    <td>Optional isolated experiment. <code>/ea-spike</code> records hypothesis &amp; win metric; the agent creates an isolated worktree (default 6-step budget) and returns to DESIGN via <code>/ea-next</code>.</td>
                     <td class="mono">spikes/s{n}.md</td>
                   </tr>
                   <tr>
                     <td class="mono">SHIP</td>
-                    <td>清理临时脚本与死代码，同步对外文档，完成最终验证交付。</td>
-                    <td class="mono">仓库最终态</td>
+                    <td>Remove temporary scripts and dead code, sync documentation, and run final verification.</td>
+                    <td class="mono">Clean repo state</td>
                   </tr>
                 </tbody>
               </table>
@@ -244,24 +248,25 @@ curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh -s -- --unin
           </section>
 
           <section id="cli" class="doc-section">
-            <h2>终端 CLI 工具</h2>
-            <p>安装脚本只安装插件。若终端找不到 <code>effective-agents</code>，请用 <code>npx github:aigotowork/effective-agents</code>，或在仓库根目录运行 <code>node bin/effective-agents.mjs status</code>。检查项目安装时追加 <code>--project</code>。</p>
-            <pre class="code-frame">effective-agents status           # 查看已安装版本与本地遥测摘要
-effective-agents doctor           # 检查 Node 20+、入口文件、模板与日志权限
-effective-agents observe          # 分析 ~/.local/share/opencode/effective-agents.jsonl
-effective-agents replay --compare # 对比多组阈值在历史会话上的触发率</pre>
+            <h2>Terminal CLI</h2>
+            <p>The install script copies the plugin only. If <code>effective-agents</code> is not on your PATH, use <code>npx github:aigotowork/effective-agents</code> or run <code>node bin/effective-agents.mjs status</code> from the repo root. Append <code>--project</code> to inspect project-local installs.</p>
+            <pre class="code-frame">effective-agents status           # Installed version + local telemetry summary
+effective-agents doctor           # Verify Node 20+, plugin files, templates, log permissions
+effective-agents observe          # Analyze ~/.local/share/opencode/effective-agents.jsonl
+effective-agents replay --compare # Compare trigger rates across threshold policies
+effective-agents dashboard        # Launch local Telemetry Observatory (:4174)</pre>
           </section>
 
           <section id="evals" class="doc-section">
-            <h2>离线回放与隔离 A/B 评测</h2>
-            <p>在仓库根目录执行。回放需要本地会话记录，A/B 需要已配置模型的 OpenCode。超时结果不用于性能对比。</p>
-            <pre class="code-frame"># 插件、官网资源与安装示例回归测试
+            <h2>Offline Replay &amp; Isolated A/B Evals</h2>
+            <p>Run from the repository root. Replay uses local OpenCode session history; A/B requires a configured OpenCode model. Timed-out runs are excluded from comparisons.</p>
+            <pre class="code-frame"># Plugin, site assets, architecture &amp; install-command test suite
 npm test
 
-# 历史会话离线回放
+# Historical session offline replay
 npm run eval:compare
 
-# 隔离 A/B 基准（支持 control / baseline-only / runtime-only / full / sprint）
+# Isolated A/B benchmark (control / baseline-only / runtime-only / full / sprint)
 node evals/ab-bench.mjs --tasks T1,T4 --arms control,baseline-only,full --timeout 120000</pre>
           </section>
         </div>
@@ -273,8 +278,9 @@ node evals/ab-bench.mjs --tasks T1,T4 --arms control,baseline-only,full --timeou
       <div class="container footer-inner">
         <span>Effective Agents v1.6.0 · Zero-Dependency OpenCode V2 Plugin · MIT © 2026 aigotowork</span>
         <div class="footer-links">
-          <a href="../">首页</a>
-          <a href="../brand/">品牌规范</a>
+          <a href="../">Home</a>
+          <a href="../brand/">Brand</a>
+          <a href="../zh/docs/" hreflang="zh-CN">简体中文</a>
           <a href="https://github.com/aigotowork/effective-agents" target="_blank" rel="noreferrer">GitHub</a>
         </div>
       </div>

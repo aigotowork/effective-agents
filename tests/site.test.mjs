@@ -35,7 +35,7 @@ test("site links, anchors and assets resolve without orphaned public files", () 
 });
 
 test("published curl examples contain executable shell syntax and target the installer", () => {
-  for (const path of ["README.md", "README.zh-CN.md", "docs/launch-copy.md", "site/docs/index.html"]) {
+  for (const path of ["README.md", "README.zh-CN.md", "docs/launch-copy.md", "site/docs/index.html", "site/zh/docs/index.html"]) {
     const commands = read(new URL(path, root)).match(/^curl .*$/gm) ?? [];
     assert.ok(commands.length, `Missing install command: ${path}`);
     for (const line of commands) {

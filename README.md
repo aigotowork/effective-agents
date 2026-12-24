@@ -1,10 +1,10 @@
 # Effective Agents
 
-Stop micro-stepping. Compress fragmented coding agent turns into high-density parallel batches.
+Stop micro-stepping. Compress fragmented coding agent turns into high-density parallel batches, epoch-safe lossless pruning, and real-time telemetry observability.
 
-**Effective Agents** is a zero-dependency OpenCode V2 server plugin that helps reduce fragmented tool probing and patch-retry loops. It keeps runtime reminders out of the static system prefix and persisted history.
+**Effective Agents (v1.6.0)** is a zero-dependency OpenCode V2 server plugin that keeps coding agents fast, focused, and KV-cache friendly across long sessions—without mutating the static system prefix or persisted database history.
 
-[Website](https://effective-agents.aigotowork.work/) · [Usage Guide (中文)](docs/USAGE.md) · [Methodology](docs/METHODOLOGY.md) · [Brand Kit](https://effective-agents.aigotowork.work/brand/) · [Design System](DESIGN.md) · [简体中文](README.zh-CN.md)
+[Website (EN)](https://effective-agents.aigotowork.work/) · [中文官网](https://effective-agents.aigotowork.work/zh/) · [Docs](https://effective-agents.aigotowork.work/docs/) · [Usage Guide (中文)](docs/USAGE.md) · [Methodology](docs/METHODOLOGY.md) · [Brand Kit](https://effective-agents.aigotowork.work/brand/) · [简体中文](README.zh-CN.md)
 
 ## One-Line Install
 
@@ -28,20 +28,20 @@ curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh -s -- --proj
 
 ## Why This Exists
 
-Coding agents rarely waste turns because they lack intelligence; they waste turns because they fall into two execution pathologies:
+Coding agents rarely waste turns because they lack intelligence; they waste turns because they fall into three execution pathologies:
 
 1. **Fragmented micro-stepping**: reading one file, editing two lines, running one check, repeating ten times.
 2. **Patch-retry thrashing**: repeatedly editing around a failing test or error instead of auditing the broken domain model or contract.
+3. **Unbounded long-session bloat**: replaying hundreds of stale tool outputs until lossy auto-compaction wipes out critical details.
 
-A naive `< 2k tokens` alarm fails in production — on 25 real OpenCode sessions it fires on **84.87%** of tool steps, can reduce prefix reuse when appended to `system`, and encourages prose padding.
+A naive `< 2k tokens` alarm fails in production — on 25 real OpenCode sessions it fires on **84.87%** of tool steps, breaks prefix reuse when appended to `system`, and encourages prose padding.
 
-## Execution profiles, delivery flow and runtime guards
+## Four Orthogonal Planes
 
-The plugin implements these controls through three steps:
-
-1. **Static baseline and session-local flow** — Keep the baseline in `event.system`. Profiles use the outgoing message tail. Flow adds guidance once per transition to the conversation. Trust the agent to judge readiness; reports and counts are optional.
-2. **Runtime Anti-Pattern Classifier (`src/domain/`)** — Tracks `output`, `input_delta`, parallel/compound/file-backed script batching (`>= 3` tools, `compoundBatchTools`, or failure-free batch scripts exempted), implicit non-zero shell exit codes & tracebacks in `session.tool.success`, read/write-scoped target tracking with full-command SHA-1 hashing, and cooldown with strict L1→L2 escalation across five patterns: `serial-exploration`, `micro-patching`, `retry-loop`, `stalled-drift`, and `sprint-pacing`.
-3. **KV-Cache-Friendly Tail Circuit Breakers (`prompts/<lang>/<pattern>.md`)** — Appends a concise 80–150 token `<system-reminder>` to `event.messages` tail (`messages-tail`), never mutating the static system prefix or persisted session history.
+1. **Execution Profiles (`standard` / `sprint` / `sprint-team`)** — Keep the static baseline in `event.system`. Session-scoped profiles inject into the outgoing message tail without polluting system prefixes. Coordinate concurrent workers with `/ea-agents` and `/ea-send`.
+2. **Soft Delivery Flow (`Flow + SPIKE`)** — `DESIGN → BUILD → BLIND_AUDIT → TRIAGE → SHIP` with optional isolated `SPIKE` worktrees. The agent advances autonomously via `ea_flow_advance` with automatic cross-phase pruning; use `--gates` or `--manual` for explicit checkpoints.
+3. **Runtime Guards & Epoch-Safe Lossless Pruning (`Guard + Prune`)** — Tracks 5 anti-patterns (`serial-exploration`, `micro-patching`, `retry-loop`, `stalled-drift`, `sprint-pacing`) plus the `flat-input` context-integrity sentinel via `messages-tail` reminders. `/ea-prune` performs deterministic view-level pruning bound to `EpochAnchor` with `verifyPruneInvariants` fail-open protection and zero DB mutation.
+4. **Telemetry Observatory & TUI HUD (`Observatory + HUD`)** — Live terminal footer synced via monotonic `rev` reconciliation. `/ea-dashboard` launches a zero-dependency web observatory with North Star KPIs (`Steps/Turn`, `Tools/Step`, 1-Tool Micro-Step %, Write-Step Avg/P90, `RawIn/1kOut`, Cache %), 5-archetype step morphology, daily/6h dual-granularity trends, live session radar strips, and single-file HTML report export.
 
 ## Measured Results
 
@@ -63,6 +63,7 @@ effective-agents status     # Installed version + live telemetry summary
 effective-agents doctor     # Verify Node 20+, plugin files, OpenCode CLI, log permissions
 effective-agents observe    # Analyze ~/.local/share/opencode/effective-agents.jsonl
 effective-agents replay --compare
+effective-agents dashboard  # Launch the local Telemetry Observatory (default :4174)
 effective-agents uninstall
 ```
 
@@ -71,16 +72,15 @@ Inside any OpenCode session:
 - `/ea [#target ...]` — inspect current or targeted subagent mode, profile, counters, and active flow
 - `/ea-agents` — list direct child subagents with stable `#index` and `#alias`
 - `/ea-send #1 [#2|#all|#running] <guidance>` — steer running or idle subagents directly (zero lead-model turn)
+- `/ea-prune [all | N | off]` — epoch-safe lossless pruning of historical tool outputs (default keeps latest 1 turn; `off` restores full view)
 - `/ea-sprint [#target] [task]` — 10-step single-agent high-density sprint
 - `/ea-team` — 8-turn concurrent sprint (lead-owned contracts + scoped `sprint` workers)
 - `/ea-standard [#target]` — switch back to the default balanced profile
-- `/ea-flow <goal>` — let the agent advance within this session. Use `--manual` for step-by-step control or `--gates` for selected decisions. See [design principles](docs/METHODOLOGY.md).
-- `/ea-hud [on|off|status]` — display live tool and token stats in the terminal session footer. The footer refreshes on session switches and every 15 seconds without a live update. Click the stats or use `/ea-trace` (Ctrl+Shift+E) for step and turn details.
-- `/ea-dashboard [status|stop|--port 4174]` — start the LAN dashboard, inspect token output and input changes by step or turn and export HTML reports.
+- `/ea-flow <goal>` — autonomous delivery flow in this session (`--gates` or `--manual` for explicit checkpoints; see [methodology](docs/METHODOLOGY.md))
+- `/ea-hud [on|off|status]` — live tool/token stats in the terminal footer with monotonic `rev` reconciliation; click or run `/ea-trace` (`Ctrl+Shift+E`) for step/turn details
+- `/ea-dashboard [status|stop|--port 4174]` — launch the Telemetry Observatory web panel and export offline HTML reports
 - `/ea-next [note]` / `/ea-flow mode <gates|auto|manual>` / `/ea-audit <p0> <p1>` / `/ea-spike <hypothesis> | <winMetric>` / `/ea-flow stop`
 - `/ea-mode [#target] shadow` / `enforce` / `off` / `on` / `reset` — session- or subagent-scoped controls
-
-SPIKE is optional. The agent sets up the worktree; `/ea-next` after SPIKE returns to DESIGN in the next round.
 
 ## License
 
