@@ -1279,3 +1279,21 @@ test("enforced guard reminder persists into session history via synthetic(resume
     await cleanup();
   }
 });
+
+test("retry-loop caps cooldown at 3 steps even when default cooldownSteps is 12", () => {
+  const coordinator = new EfficiencyCoordinator({ enableBaseline: false, cooldownSteps: 12 });
+  const failStep = (id, inp) =>
+    makeStepEvents({
+      messageID: id,
+      input: inp,
+      output: 500,
+      tools: [{ callID: `c_${id}`, name: "edit", input: { path: "sdk/docs/design.md" } }],
+      failedTools: [{ callID: `c_${id}` }],
+    });
+  feed(coordinator, failStep("f1", 10000));
+  feed(coordinator, failStep("f2", 10800));
+  const first = coordinator.handleContextHook({ sessionID: "ses_1", system: [], messages: [{ role: "user", content: "go" }] });
+  assert.match(first, /pattern="retry-loop"/);
+  assert.match(first, /switch to `shell`/);
+  assert.equal(coordinator.sessions.get("ses_1").cooldownRemaining, 3);
+});

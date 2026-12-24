@@ -680,7 +680,10 @@ export class SessionEfficiencyState {
       reasons: current.reasons,
       ts: Date.now(),
     };
-    this.cooldownRemaining = cooldownSteps;
+    this.cooldownRemaining =
+      current.pattern === ANTI_PATTERNS.RETRY_LOOP
+        ? Math.min(cooldownSteps, 3)
+        : cooldownSteps;
     for (const msgID of this.inFlightSteps.keys()) {
       this.preInterventionMessageIDs.add(msgID);
     }
