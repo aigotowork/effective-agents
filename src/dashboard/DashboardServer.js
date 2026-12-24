@@ -129,6 +129,10 @@ export class DashboardServer {
             role: parsed.searchParams.get("role") || "",
             rangeHours: Number(parsed.searchParams.get("range")) || 0,
             query: parsed.searchParams.get("q") || "",
+            excludeNoise: parsed.searchParams.get("excludeNoise") === "1",
+            granularity: parsed.searchParams.get("granularity") || "day",
+            archetype: parsed.searchParams.get("archetype") || "",
+            onlyAlert: parsed.searchParams.get("onlyAlert") === "1",
           });
           return sendJson(res, 200, overview);
         }

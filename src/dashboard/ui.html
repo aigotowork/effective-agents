@@ -13,9 +13,11 @@
       --vermilion: #d94426; --vermilion-soft: rgba(217, 68, 38, 0.12);
       --ochre: #d99b26; --ochre-soft: rgba(217, 155, 38, 0.14);
       --forest: #1b6b49; --forest-soft: rgba(27, 107, 73, 0.12);
-      --emerald: #34d399;
+      --cyan: #0e7490; --cyan-soft: rgba(14, 116, 144, 0.12);
+      --emerald: #34d399; --slate: #94a3b8;
       --border: rgba(22, 33, 73, 0.14); --border-strong: rgba(22, 33, 73, 0.28);
       --shadow: 0 4px 14px rgba(16, 23, 51, 0.08);
+      --c-batch: #1b6b49; --c-write: #0e7490; --c-micro: #d99b26; --c-retry: #d94426; --c-light: #94a3b8;
     }
     [data-theme="dark"] {
       --bg: #0e1428; --surface: #151d38; --surface-2: #1c2647;
@@ -24,9 +26,11 @@
       --vermilion: #f26444; --vermilion-soft: rgba(242, 100, 68, 0.16);
       --ochre: #e8b243; --ochre-soft: rgba(232, 178, 67, 0.16);
       --forest: #34d399; --forest-soft: rgba(52, 211, 153, 0.14);
-      --emerald: #34d399;
+      --cyan: #22d3ee; --cyan-soft: rgba(34, 211, 238, 0.14);
+      --emerald: #34d399; --slate: #64748b;
       --border: rgba(242, 239, 233, 0.12); --border-strong: rgba(242, 239, 233, 0.24);
       --shadow: 0 6px 18px rgba(0, 0, 0, 0.32);
+      --c-batch: #34d399; --c-write: #22d3ee; --c-micro: #e8b243; --c-retry: #f26444; --c-light: #64748b;
     }
     * { box-sizing: border-box; }
     body {
@@ -50,8 +54,13 @@
       display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 2px;
       font-size: 12px; border: 1px solid rgba(242, 236, 224, 0.2); background: rgba(255, 255, 255, 0.06); color: #f2ece0;
     }
-    .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--emerald); }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--emerald); display: inline-block; flex-shrink: 0; }
     .dot.offline { background: var(--ochre); }
+    .dot.live { background: #22c55e; box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.25); }
+    .dot.recent { background: var(--ochre); }
+    .dot.alert { background: var(--vermilion); box-shadow: 0 0 0 3px rgba(217, 68, 38, 0.25); }
+    .dot.idle { background: var(--slate); }
+    .dot.archived { background: transparent; border: 1.5px dashed var(--slate); }
     .btn {
       cursor: pointer; border: 1px solid rgba(242, 236, 224, 0.24); background: rgba(255, 255, 255, 0.08);
       color: #f2ece0; padding: 5px 11px; border-radius: 2px; font-size: 12px; font-weight: 500;
@@ -63,80 +72,125 @@
       padding: 2px 7px; border-radius: 2px; font-size: 11px;
     }
     .btn-ghost:hover { background: var(--surface-2); color: var(--ink); }
-    main { max-width: 1540px; margin: 0 auto; padding: 16px 20px 44px; }
-    .filters {
-      display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-      margin-bottom: 14px; padding: 10px 14px; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow);
+    .toggle-pill {
+      cursor: pointer; display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px;
+      border: 1px solid var(--border-strong); border-radius: 2px; background: var(--bg);
+      color: var(--ink-muted); font-size: 12px; user-select: none;
     }
-    .filter-group { display: flex; align-items: center; gap: 6px; }
+    .toggle-pill.active { background: var(--indigo); color: #f2ece0; border-color: var(--indigo); font-weight: 600; }
+    [data-theme="dark"] .toggle-pill.active { background: var(--vermilion); border-color: var(--vermilion); color: #fff; }
+    main { max-width: 1580px; margin: 0 auto; padding: 14px 20px 44px; }
+    .filters {
+      display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap;
+      margin-bottom: 10px; padding: 9px 12px; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow);
+    }
+    .filter-group { display: flex; align-items: center; gap: 5px; }
     .filter-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-subtle); font-weight: 600; }
     select, input[type="search"] {
       background: var(--bg); color: var(--ink); border: 1px solid var(--border-strong);
-      padding: 5px 9px; border-radius: 2px; font-size: 12px; outline: none;
+      padding: 4px 8px; border-radius: 2px; font-size: 12px; outline: none;
     }
-    input[type="search"] { width: 240px; }
+    input[type="search"] { width: 200px; }
     .seg { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 2px; overflow: hidden; }
     .seg button {
       cursor: pointer; border: 0; border-right: 1px solid var(--border); background: transparent;
-      color: var(--ink-muted); padding: 4px 9px; font-size: 12px;
+      color: var(--ink-muted); padding: 4px 8px; font-size: 11.5px; white-space: nowrap;
     }
     .seg button:last-child { border-right: 0; }
     .seg button.active { background: var(--indigo); color: #f2ece0; font-weight: 600; }
     [data-theme="dark"] .seg button.active, .trace-console .seg button.active { background: var(--vermilion); color: #fff; }
+    .insight-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+      padding: 9px 14px; margin-bottom: 12px; background: var(--surface); border: 1px solid var(--border);
+      border-left: 4px solid var(--forest); box-shadow: var(--shadow); font-size: 12.5px;
+    }
+    .insight-bar.warn { border-left-color: var(--ochre); }
+    .insight-bar.danger { border-left-color: var(--vermilion); }
+    .insight-bar.info { border-left-color: var(--indigo); }
+    .insight-text { font-weight: 500; color: var(--ink); }
+    .insight-chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .scope-bar {
       display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
-      margin-bottom: 10px; font-size: 12px; color: var(--ink-muted);
+      margin-bottom: 8px; font-size: 12px; color: var(--ink-muted);
     }
-    .kpi-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
-    @media (max-width: 1160px) { .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    .kpi-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+    @media (max-width: 1240px) { .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
     @media (max-width: 680px) { .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-    .kpi { background: var(--surface); border: 1px solid var(--border); padding: 12px 14px; position: relative; box-shadow: var(--shadow); }
+    .kpi { background: var(--surface); border: 1px solid var(--border); padding: 10px 12px; position: relative; box-shadow: var(--shadow); }
     .kpi::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 2px; background: var(--accent, var(--indigo)); }
-    .kpi-label { font-size: 11px; color: var(--ink-subtle); text-transform: uppercase; letter-spacing: 0.06em; font-weight: 600; }
-    .kpi-val { font-size: 28px; font-weight: 700; line-height: 1.1; margin: 5px 0 4px; }
-    .kpi-sub { font-size: 11.5px; color: var(--ink-muted); }
-    .overview-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(320px, 1fr); gap: 14px; margin-bottom: 14px; }
-    @media (max-width: 1080px) { .overview-grid { grid-template-columns: 1fr; } }
+    .kpi-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .kpi-label { font-size: 11px; color: var(--ink-subtle); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; }
+    .kpi-delta { font-size: 10.5px; font-weight: 700; padding: 1px 5px; border-radius: 2px; }
+    .kpi-delta.good { background: var(--forest-soft); color: var(--forest); }
+    .kpi-delta.bad { background: var(--vermilion-soft); color: var(--vermilion); }
+    .kpi-mid { display: flex; align-items: flex-end; justify-content: space-between; gap: 6px; margin: 4px 0; }
+    .kpi-val { font-size: 25px; font-weight: 700; line-height: 1.05; }
+    .kpi-spark { width: 64px; height: 22px; flex-shrink: 0; }
+    .kpi-sub { font-size: 11px; color: var(--ink-muted); }
+    .mid-grid { display: grid; grid-template-columns: minmax(340px, 1fr) minmax(0, 1.35fr); gap: 14px; margin-bottom: 14px; }
+    @media (max-width: 1100px) { .mid-grid { grid-template-columns: 1fr; } }
     .card { background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow); padding: 12px 14px; }
+    .lab-card { margin-bottom: 14px; }
     .section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
     .section-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.07em; color: var(--ink-muted); }
-    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-    th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
-    th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-subtle); font-weight: 600; }
+    .arch-legend { display: flex; gap: 8px; flex-wrap: wrap; font-size: 11px; margin-bottom: 8px; }
+    .arch-pill {
+      cursor: pointer; display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px;
+      border: 1px solid var(--border); border-radius: 2px; background: var(--bg); color: var(--ink-muted);
+    }
+    .arch-pill.active { border-color: var(--ink); color: var(--ink); font-weight: 700; background: var(--surface-2); }
+    .arch-row { display: grid; grid-template-columns: 112px minmax(0, 1fr) 54px; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 11.5px; }
+    .arch-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: 500; }
+    .arch-bar { display: flex; height: 16px; width: 100%; border-radius: 2px; overflow: hidden; background: var(--surface-2); }
+    .arch-seg { height: 100%; cursor: pointer; transition: opacity 0.12s; }
+    .arch-seg:hover { opacity: 0.78; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { text-align: left; padding: 5px 7px; border-bottom: 1px solid var(--border); }
+    th { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-subtle); font-weight: 600; white-space: nowrap; }
     tr:last-child td { border-bottom: 0; }
     tr.clickable { cursor: pointer; transition: background 0.12s; }
     tr.clickable:hover { background: var(--surface-2); }
     tr.clickable.active-row { background: var(--vermilion-soft); }
-    .workspace { display: grid; grid-template-columns: 380px minmax(0, 1fr); gap: 14px; align-items: start; }
+    .workspace { display: grid; grid-template-columns: 390px minmax(0, 1fr); gap: 14px; align-items: start; }
     @media (max-width: 1020px) { .workspace { grid-template-columns: 1fr; } }
     .panel { background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow); }
     .panel-head { padding: 10px 14px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-    .session-list { max-height: 780px; overflow-y: auto; }
-    .session-item { padding: 10px 14px; border-bottom: 1px solid var(--border); cursor: pointer; transition: background 0.12s; border-left: 3px solid transparent; }
+    .session-list { max-height: 820px; overflow-y: auto; }
+    .session-item { padding: 9px 13px; border-bottom: 1px solid var(--border); cursor: pointer; transition: background 0.12s; border-left: 3px solid transparent; }
     .session-item:hover { background: var(--surface-2); }
     .session-item.active { background: var(--surface-2); border-left-color: var(--vermilion); }
-    .session-item.subagent { padding-left: 24px; }
-    .session-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
-    .session-title { font-size: 13px; font-weight: 600; line-height: 1.3; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-    .session-meta { display: flex; flex-wrap: wrap; gap: 7px; font-size: 11.5px; color: var(--ink-muted); align-items: center; }
+    .session-item.subagent { padding-left: 22px; }
+    .session-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 7px; margin-bottom: 4px; }
+    .session-title-wrap { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .session-title { font-size: 12.5px; font-weight: 600; line-height: 1.3; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+    .session-meta { display: flex; flex-wrap: wrap; gap: 6px; font-size: 11px; color: var(--ink-muted); align-items: center; }
+    .mini-strip { display: flex; width: 100%; height: 6px; gap: 1px; margin-top: 5px; border-radius: 1px; overflow: hidden; background: var(--surface-2); }
+    .mini-cell { flex: 1; min-width: 2px; height: 100%; }
     .tag { display: inline-block; padding: 1px 6px; border-radius: 2px; font-size: 10.5px; font-weight: 600; background: var(--surface-2); color: var(--ink-muted); border: 1px solid var(--border); white-space: nowrap; }
     .tag.sprint { background: var(--vermilion-soft); color: var(--vermilion); border-color: rgba(217,68,38,0.3); }
     .tag.team { background: var(--ochre-soft); color: var(--ochre); border-color: rgba(217,155,38,0.35); }
     .tag.ea { background: var(--forest-soft); color: var(--forest); border-color: rgba(27,107,73,0.3); }
+    .tag.alert { background: var(--vermilion-soft); color: var(--vermilion); border-color: rgba(217,68,38,0.35); }
+    .tag.live { background: var(--forest-soft); color: var(--forest); border-color: rgba(27,107,73,0.35); }
     .tag.archived { background: transparent; color: var(--ink-subtle); border-style: dashed; }
     .pos { color: var(--forest); font-weight: 600; }
     .neg { color: var(--vermilion); font-weight: 600; }
     .trace-console { background: var(--indigo-deep); color: #f2ece0; padding: 14px 16px; border-bottom: 1px solid var(--border); }
-    .trace-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+    .trace-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
     .trace-title { font-size: 16px; font-weight: 700; line-height: 1.3; }
     .trace-sub { font-size: 11.5px; color: #8b96b0; margin-top: 2px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .trace-badges { display: flex; gap: 10px; flex-wrap: wrap; font-size: 11.5px; color: #aeb7cc; margin-top: 6px; }
-    .legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 11px; color: #aeb7cc; margin-bottom: 8px; }
+    .value-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 10px 0 8px; }
+    @media (max-width: 720px) { .value-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .value-box { background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(242, 236, 224, 0.12); padding: 6px 9px; border-radius: 2px; }
+    .value-box .vk { font-size: 10px; color: #8b96b0; text-transform: uppercase; }
+    .value-box .vv { font-size: 14px; font-weight: 700; color: #f2ece0; margin-top: 2px; }
+    .legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 11px; color: #aeb7cc; margin-bottom: 6px; }
     .legend span { display: inline-flex; align-items: center; gap: 5px; }
     .sw { width: 10px; height: 10px; display: inline-block; border-radius: 1px; }
     .chart-wrap { width: 100%; overflow-x: auto; padding-bottom: 4px; }
-    svg.trace-svg { display: block; min-width: 100%; height: 296px; }
-    svg.trend-svg { display: block; width: 100%; height: 190px; }
+    svg.trace-svg { display: block; min-width: 100%; height: 312px; }
+    svg.trend-svg { display: block; width: 100%; height: 196px; }
     .step-bar { cursor: pointer; transition: opacity 0.12s; }
     .step-bar:hover { opacity: 0.82; }
     .detail-body { padding: 14px 16px; display: grid; gap: 14px; }
@@ -148,8 +202,8 @@
     .mini-stat .v { font-size: 15px; font-weight: 700; margin-top: 2px; }
     .chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
     .chip { font-size: 11px; padding: 2px 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 2px; }
-    .empty { padding: 32px 20px; text-align: center; color: var(--ink-muted); }
-    .archived-banner { padding: 10px 12px; background: rgba(232, 178, 67, 0.14); border: 1px solid rgba(232, 178, 67, 0.35); color: #f2ece0; font-size: 12px; margin-top: 8px; }
+    .empty { padding: 28px 20px; text-align: center; color: var(--ink-muted); }
+    .archived-banner { padding: 9px 12px; background: rgba(232, 178, 67, 0.14); border: 1px solid rgba(232, 178, 67, 0.35); color: #f2ece0; font-size: 12px; margin-top: 8px; }
   </style>
 </head>
 <body>
@@ -164,8 +218,8 @@
         <path fill="#F2ECE0" d="M42 10H51L61 54H52.5L45.5 22L36.5 54H28Z"/>
       </svg>
       <div>
-        <div class="brand-title">Effective Agents · Telemetry</div>
-        <div class="brand-sub">Loom × Trace · Global → Project → Session Observatory</div>
+        <div class="brand-title">Effective Agents · Telemetry Observatory</div>
+        <div class="brand-sub">North Star Metrics · Execution Morphology · Live Session Radar</div>
       </div>
     </div>
     <div class="top-actions">
@@ -208,10 +262,13 @@
         <div class="seg" id="rangeSeg">
           <button data-val="0" class="active">全部</button>
           <button data-val="24">24h</button>
+          <button data-val="72">3d</button>
           <button data-val="168">7d</button>
           <button data-val="720">30d</button>
         </div>
       </div>
+      <button class="toggle-pill" id="noiseBtn" type="button" title="排除短会话及低输出单工具自动任务">过滤自动/短任务</button>
+      <button class="toggle-pill" id="alertBtn" type="button" title="仅查看存在连续重试或高碎步的异常会话">仅看异常</button>
       <div class="filter-group" style="margin-left:auto;">
         <input type="search" id="searchInput" placeholder="搜索会话标题 / 项目 / 模型 / ID…">
       </div>
@@ -222,40 +279,67 @@
       <span class="mono" style="font-size:11px;" id="updatedAt"></span>
     </div>
 
+    <section class="insight-bar info" id="insightBar">
+      <div class="insight-text" id="insightText">正在加载观测指标…</div>
+      <div class="insight-chips" id="insightChips"></div>
+    </section>
+
     <section class="kpi-grid" id="kpiGrid"></section>
 
-    <section class="overview-grid">
+    <section class="mid-grid">
       <div class="card">
         <div class="section-head">
-          <div class="seg" id="breakdownTab">
-            <button data-tab="projects" class="active">项目汇总</button>
-            <button data-tab="models">模型对照</button>
-            <button data-tab="roles">MAIN vs SUB</button>
-            <button data-tab="profiles">模式对照</button>
-            <button data-tab="period">时段对照</button>
+          <div class="seg" id="archTab">
+            <button data-tab="byDay" class="active">近7天形态</button>
+            <button data-tab="byModel">按模型</button>
+            <button data-tab="byRole">MAIN/SUB</button>
+            <button data-tab="byProfile">按模式</button>
           </div>
-          <span style="font-size:11px;color:var(--ink-subtle);" id="breakdownHint">点击项目行可下钻筛选</span>
+          <span style="font-size:11px;color:var(--ink-subtle);" id="archHint">点击色块按步态筛选会话</span>
         </div>
-        <div style="overflow-x:auto;max-height:250px;overflow-y:auto;" id="breakdownWrap"></div>
+        <div class="arch-legend" id="archLegend"></div>
+        <div id="archWrap"></div>
       </div>
+
       <div class="card">
         <div class="section-head">
           <div class="seg" id="trendTab">
-            <button data-tab="efficiency" class="active">效率趋势</button>
-            <button data-tab="output">输出 & 思考</button>
-            <button data-tab="table">每日明细表</button>
+            <button data-tab="rhythm" class="active">节奏 & 碎步</button>
+            <button data-tab="output">写步产出 & 思考</button>
+            <button data-tab="cost">成本 & 缓存</button>
+            <button data-tab="table">明细表</button>
           </div>
-          <span style="font-size:11px;color:var(--ink-subtle);" id="trendMeta"></span>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <div class="seg" id="granSeg">
+              <button data-val="day" class="active">按天</button>
+              <button data-val="6h">6小时</button>
+            </div>
+            <span style="font-size:11px;color:var(--ink-subtle);" id="trendMeta"></span>
+          </div>
         </div>
         <div id="trendWrap"></div>
       </div>
     </section>
 
+    <section class="card lab-card">
+      <div class="section-head">
+        <div class="seg" id="breakdownTab">
+          <button data-tab="models" class="active">模型对照</button>
+          <button data-tab="roles">MAIN vs SUB</button>
+          <button data-tab="period">时段漂移对照</button>
+          <button data-tab="projects">项目汇总</button>
+          <button data-tab="profiles">模式对照</button>
+        </div>
+        <span style="font-size:11px;color:var(--ink-subtle);" id="breakdownHint">点击行下钻筛选</span>
+      </div>
+      <div style="overflow-x:auto;max-height:240px;overflow-y:auto;" id="breakdownWrap"></div>
+    </section>
+
     <section class="workspace">
       <aside class="panel">
         <div class="panel-head">
-          <span class="section-title">会话列表 (<span id="sessionCount">0</span>)</span>
-          <span style="font-size:11px;color:var(--ink-subtle);">按最近活跃排序</span>
+          <span class="section-title">运行态雷达 (<span id="sessionCount">0</span>)</span>
+          <span style="font-size:11px;color:var(--ink-subtle);">🟢运行 🟡近期 🔴异常 · 底部为近40步步态</span>
         </div>
         <div class="session-list" id="sessionList"></div>
       </aside>
@@ -269,9 +353,19 @@
   <script>
     (function () {
       const STATIC = window.__EA_STATIC_SNAPSHOT__ || null;
+      const ARCH_META = [
+        { key: "batch", code: "B", label: "高效批处理", color: "var(--c-batch)", hex: "#34d399" },
+        { key: "write", code: "W", label: "高产出写入", color: "var(--c-write)", hex: "#22d3ee" },
+        { key: "micro", code: "M", label: "单工具碎步", color: "var(--c-micro)", hex: "#e8b243" },
+        { key: "retry", code: "R", label: "失败/重试", color: "var(--c-retry)", hex: "#f26444" },
+        { key: "light", code: "L", label: "轻交互", color: "var(--c-light)", hex: "#64748b" },
+      ];
+      const CODE_TO_HEX = { B: "#34d399", W: "#22d3ee", M: "#e8b243", R: "#f26444", L: "#64748b" };
+      const ARCH_LABEL = { batch: "高效批处理", write: "高产出写入", micro: "单工具碎步", retry: "失败/重试", light: "轻交互" };
       const state = {
         project: "", model: "", role: "", profile: "", range: 0, query: "",
-        breakdownTab: "projects", trendTab: "efficiency",
+        excludeNoise: false, onlyAlert: false, archetype: "", granularity: "day",
+        archTab: "byDay", trendTab: "rhythm", breakdownTab: "models",
         traceMode: "context", ioTableTab: "steps",
         overview: null, selectedSessionID: null, sessionDetail: null, selectedStepIndex: null,
       };
@@ -314,6 +408,28 @@
       const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
       const displayTitle = (s) => (s && s.title) ? s.title : (s ? "未命名会话 (" + s.sessionID.slice(0, 12) + ")" : "");
 
+      function buildSparkline(values, color) {
+        if (!values || values.length < 2) return "";
+        const max = Math.max(...values, 1);
+        const min = Math.min(...values, 0);
+        const span = Math.max(1e-6, max - min);
+        const pts = values.map((v, i) => {
+          const x = (i / (values.length - 1)) * 60 + 2;
+          const y = 20 - ((v - min) / span) * 16;
+          return x.toFixed(1) + "," + y.toFixed(1);
+        }).join(" ");
+        return '<svg class="kpi-spark" viewBox="0 0 64 22"><polyline points="' + pts + '" fill="none" stroke="' + color + '" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+      }
+
+      function deltaBadge(recent, prior, unit, lowerIsBetter) {
+        if (recent === null || prior === null || recent === undefined || prior === undefined) return "";
+        if (!prior && !recent) return "";
+        const d = +(recent - prior).toFixed(1);
+        if (d === 0) return "";
+        const good = lowerIsBetter ? d < 0 : d > 0;
+        return '<span class="kpi-delta ' + (good ? "good" : "bad") + ' mono">' + (d > 0 ? "+" : "") + d + (unit || "") + "</span>";
+      }
+
       async function fetchOverview() {
         if (STATIC) {
           const all = STATIC.overview;
@@ -327,10 +443,12 @@
             if (state.role === "main" && s.isSubagent) return false;
             if (state.role === "sub" && !s.isSubagent) return false;
             if (state.profile && s.profile !== state.profile) return false;
+            if (state.excludeNoise && s.isNoisyAuto) return false;
+            if (state.onlyAlert && s.status !== "alert") return false;
             if (q && !(displayTitle(s) + " " + s.sessionID + " " + s.projectName + " " + s.profile + " " + (s.model || "")).toLowerCase().includes(q)) return false;
             return true;
           });
-          state.overview = { ...all, sessions, isFiltered: Boolean(state.project || state.model || state.role || state.profile || state.range || q) };
+          state.overview = { ...all, sessions, isFiltered: Boolean(state.project || state.model || state.role || state.profile || state.range || q || state.excludeNoise || state.onlyAlert || state.archetype) };
           renderAll();
           return;
         }
@@ -341,6 +459,10 @@
         if (state.profile) params.set("profile", state.profile);
         if (state.range) params.set("range", String(state.range));
         if (state.query) params.set("q", state.query);
+        if (state.excludeNoise) params.set("excludeNoise", "1");
+        if (state.onlyAlert) params.set("onlyAlert", "1");
+        if (state.archetype) params.set("archetype", state.archetype);
+        if (state.granularity === "6h") params.set("granularity", "6h");
         const res = await fetch("/api/overview?" + params.toString());
         state.overview = await res.json();
         renderAll();
@@ -371,6 +493,16 @@
         renderDetail();
       }
 
+      function resetAllFilters() {
+        state.project = ""; state.model = ""; state.role = ""; state.profile = "";
+        state.range = 0; state.query = ""; state.excludeNoise = false; state.onlyAlert = false; state.archetype = "";
+        document.getElementById("searchInput").value = "";
+        document.getElementById("noiseBtn").classList.remove("active");
+        document.getElementById("alertBtn").classList.remove("active");
+        document.querySelectorAll("#roleSeg button, #profileSeg button, #rangeSeg button").forEach((b) => b.classList.toggle("active", b.getAttribute("data-val") === "" || b.getAttribute("data-val") === "0"));
+        fetchOverview();
+      }
+
       function renderAll() {
         const ov = state.overview;
         if (!ov) return;
@@ -380,25 +512,21 @@
         const g = ov.globalKpis || ov.kpis;
         const scopeEl = document.getElementById("scopeText");
         if (ov.isFiltered) {
-          scopeEl.innerHTML = '当前筛选视图 · <button class="btn-ghost" id="resetFilterBtn" type="button">返回全局汇总 (' + fmtInt(g.projects) + " 项目 / " + fmtInt(g.sessions) + " 会话)</button>";
-          document.getElementById("resetFilterBtn").addEventListener("click", () => {
-            state.project = ""; state.model = ""; state.role = ""; state.profile = ""; state.range = 0; state.query = "";
-            document.getElementById("searchInput").value = "";
-            document.querySelectorAll("#roleSeg button, #profileSeg button, #rangeSeg button").forEach((b) => b.classList.toggle("active", b.getAttribute("data-val") === "" || b.getAttribute("data-val") === "0"));
-            fetchOverview();
-          });
+          const archBadge = state.archetype ? ' · 步态: <strong>' + esc(ARCH_LABEL[state.archetype] || state.archetype) + '</strong>' : "";
+          scopeEl.innerHTML = '当前筛选视图' + archBadge + ' · <button class="btn-ghost" id="resetFilterBtn" type="button">返回全局汇总 (' + fmtInt(g.projects) + " 项目 / " + fmtInt(g.sessions) + " 会话)</button>";
+          document.getElementById("resetFilterBtn").addEventListener("click", resetAllFilters);
         } else {
           scopeEl.textContent = "全局汇总：" + fmtInt(g.projects) + " 个项目 · " + fmtInt(g.sessions) + " 个会话" + (st.archivedSessionsCount > 0 ? "（含 " + st.archivedSessionsCount + " 个冷归档汇总）" : "");
         }
         const sel = document.getElementById("projectSelect");
-        const prev = state.project;
-        sel.innerHTML = '<option value="">全部项目</option>' + (ov.projects || []).map((p) => '<option value="' + esc(p) + '"' + (p === prev ? " selected" : "") + ">" + esc(p) + "</option>").join("");
+        sel.innerHTML = '<option value="">全部项目</option>' + (ov.projects || []).map((p) => '<option value="' + esc(p) + '"' + (p === state.project ? " selected" : "") + ">" + esc(p) + "</option>").join("");
         const msel = document.getElementById("modelSelect");
-        const mprev = state.model;
-        msel.innerHTML = '<option value="">全部模型</option>' + (ov.models || []).map((m) => '<option value="' + esc(m) + '"' + (m === mprev ? " selected" : "") + ">" + esc(m) + "</option>").join("");
-        renderKpis(ov.kpis);
+        msel.innerHTML = '<option value="">全部模型</option>' + (ov.models || []).map((m) => '<option value="' + esc(m) + '"' + (m === state.model ? " selected" : "") + ">" + esc(m) + "</option>").join("");
+        renderInsights(ov.insights);
+        renderKpis(ov.kpis, ov.periodComparison, ov.sparklines || {});
+        renderArchetypes(ov.archetypeComposition || {});
+        renderTrend(ov.trendSeries || ov.dailyTrend || []);
         renderBreakdown();
-        renderTrend(ov.dailyTrend || []);
         renderSessionList();
         if (!state.selectedSessionID && ov.sessions.length > 0) {
           selectSession(ov.sessions[0].sessionID);
@@ -410,17 +538,204 @@
         }
       }
 
-      function renderKpis(k) {
-        const durTxt = k.medianDurationMs > 0 ? " · 中位 " + fmtMs(k.medianDurationMs) : "";
+      function renderInsights(ins) {
+        const bar = document.getElementById("insightBar");
+        const txt = document.getElementById("insightText");
+        const chips = document.getElementById("insightChips");
+        if (!ins) { bar.className = "insight-bar info"; txt.textContent = "暂无洞察数据"; chips.innerHTML = ""; return; }
+        bar.className = "insight-bar " + (ins.level || "info");
+        txt.textContent = ins.headline || "";
+        chips.innerHTML = (ins.chips || []).map((c) => '<span class="tag ' + esc(c.kind || "") + '">' + esc(c.text) + "</span>").join("");
+      }
+
+      function renderKpis(k, pc, sp) {
+        const hasPc = pc && pc.recent?.steps > 0 && pc.prior?.steps > 0;
         const cards = [
-          { label: "项目 / 会话 / 步数", val: fmtInt(k.sessions), sub: fmtInt(k.projects || 0) + " 项目 · " + fmtInt(k.totalTurns) + " 轮 · " + fmtInt(k.totalSteps) + " 步", accent: "var(--indigo)" },
-          { label: "批处理密度", val: k.avgToolsPerStep + " /step", sub: fmtInt(k.totalTools) + " tools · 批处理率 " + k.batchRatePct + "%", accent: "var(--forest)" },
-          { label: "KV-Cache & 耗时", val: k.cacheHitRatePct + "%", sub: "Cache " + fmtTok(k.cacheReadTokens) + durTxt + " · 错 " + k.toolFailRatePct + "%", accent: "var(--ochre)" },
-          { label: "单步输出 (中位/均值)", val: fmtTok(k.medianOutputPerStep ?? k.avgOutputPerStep) + " / " + fmtTok(k.avgOutputPerStep), sub: "<100: " + (k.smallOutputPct ?? 0) + "% · >=1k: " + (k.largeOutputPct ?? 0) + "% · 思考 " + (k.reasoningRatioPct ?? 0) + "%", accent: "var(--indigo)" },
-          { label: "文件与代码变更", val: "+" + fmtInt(k.linesAdded) + " / -" + fmtInt(k.linesDeleted), sub: "均ΔIn +" + fmtTok(k.avgDeltaInPerStep) + " · 读 " + fmtInt(k.filesReadCount) + " 写 " + fmtInt(k.filesWrittenCount), accent: "var(--forest)" },
-          { label: "EA 干预与剪枝收益", val: k.pruneSavedTokens > 0 ? "-" + fmtTok(k.pruneSavedTokens) : fmtInt(k.eaActionsCount + k.interventionsCount), sub: "EA " + fmtInt(k.eaActionsCount) + " · 守卫 " + fmtInt(k.interventionsCount) + " · 剪枝 " + fmtInt(k.pruneCount), accent: "var(--vermilion)" },
+          {
+            label: "交付节奏 (Steps/Turn ↓)",
+            val: (k.stepsPerTurn || 0) + " 步/轮",
+            delta: hasPc ? deltaBadge(pc.recent.stepsPerTurn, pc.prior.stepsPerTurn, "", true) : "",
+            spark: buildSparkline(sp.stepsPerTurn, "var(--indigo)"),
+            sub: fmtInt(k.sessions) + " 会话 · " + fmtInt(k.totalTurns) + " 轮 · " + fmtInt(k.linesPerTurn || 0) + " 行/轮",
+            accent: "var(--indigo)",
+          },
+          {
+            label: "批处理密度 (Tools/Step ↑)",
+            val: k.avgToolsPerStep + " /step",
+            delta: hasPc ? deltaBadge(pc.recent.avgToolsPerStep, pc.prior.avgToolsPerStep, "", false) : "",
+            spark: buildSparkline(sp.avgToolsPerStep, "var(--forest)"),
+            sub: "批处理率 " + k.batchRatePct + "% · 共 " + fmtInt(k.totalTools) + " tools",
+            accent: "var(--forest)",
+          },
+          {
+            label: "单工具碎步率 (↓)",
+            val: (k.microStepPct ?? 0) + "%",
+            delta: hasPc ? deltaBadge(pc.recent.microStepPct, pc.prior.microStepPct, "%", true) : "",
+            spark: buildSparkline(sp.microStepPct, "var(--ochre)"),
+            sub: "失败/重试 " + (k.retryStepPct ?? 0) + "% · 止损 " + (k.mttrSteps || 0) + " 步",
+            accent: "var(--ochre)",
+          },
+          {
+            label: "写步均输出 / P90 (↑)",
+            val: fmtTok(k.writeAvgOutput || k.avgOutputPerStep) + " / " + fmtTok(k.writeP90Output || k.p90OutputPerStep),
+            delta: hasPc ? deltaBadge(pc.recent.writeAvgOutput, pc.prior.writeAvgOutput, "", false) : "",
+            spark: buildSparkline(sp.writeAvgOutput, "var(--cyan)"),
+            sub: "写步 " + fmtInt(k.writeStepCount || 0) + " · 思考占比 " + (k.reasoningRatioPct ?? 0) + "%",
+            accent: "var(--cyan)",
+          },
+          {
+            label: "缓存 & 单位成本 (↓)",
+            val: k.cacheHitRatePct + "%",
+            delta: hasPc ? deltaBadge(pc.recent.cacheHitRatePct, pc.prior.cacheHitRatePct, "%", false) : "",
+            spark: buildSparkline(sp.cacheHitRatePct, "var(--forest)"),
+            sub: fmtTok(k.rawInputPer1kOut || 0) + " RawIn/1kOut · 耗时 " + fmtMs(k.medianDurationMs),
+            accent: "var(--forest)",
+          },
+          {
+            label: "EA 体系收益",
+            val: k.pruneSavedTokens > 0 ? "-" + fmtTok(k.pruneSavedTokens) : ((k.guardUpliftPct || 0) + "%"),
+            delta: k.guardTotal > 0 ? '<span class="kpi-delta good mono">改善 ' + k.guardUpliftPct + "%</span>" : "",
+            spark: "",
+            sub: "剪枝 " + fmtInt(k.pruneCount) + " · 守卫 " + fmtInt(k.interventionsCount) + " · 代码 +" + fmtInt(k.linesAdded) + "/-" + fmtInt(k.linesDeleted),
+            accent: "var(--vermilion)",
+          },
         ];
-        document.getElementById("kpiGrid").innerHTML = cards.map((c) => '<div class="kpi" style="--accent:' + c.accent + '"><div class="kpi-label">' + c.label + '</div><div class="kpi-val num">' + c.val + '</div><div class="kpi-sub">' + c.sub + "</div></div>").join("");
+        document.getElementById("kpiGrid").innerHTML = cards.map((c) =>
+          '<div class="kpi" style="--accent:' + c.accent + '">' +
+            '<div class="kpi-top"><span class="kpi-label">' + c.label + "</span>" + (c.delta || "") + "</div>" +
+            '<div class="kpi-mid"><div class="kpi-val num">' + c.val + "</div>" + (c.spark || "") + "</div>" +
+            '<div class="kpi-sub">' + c.sub + "</div></div>"
+        ).join("");
+      }
+
+      function renderArchetypes(comp) {
+        const legendEl = document.getElementById("archLegend");
+        legendEl.innerHTML = ARCH_META.map((m) =>
+          '<button type="button" class="arch-pill' + (state.archetype === m.key ? " active" : "") + '" data-arch="' + m.key + '">' +
+            '<i class="sw" style="background:' + m.color + ';"></i>' + m.label + "</button>"
+        ).join("");
+        legendEl.querySelectorAll("button[data-arch]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const a = btn.getAttribute("data-arch");
+            state.archetype = state.archetype === a ? "" : a;
+            fetchOverview();
+          });
+        });
+        const rows = comp[state.archTab] || [];
+        const wrap = document.getElementById("archWrap");
+        if (rows.length === 0) { wrap.innerHTML = '<div class="empty">暂无执行形态数据</div>'; return; }
+        wrap.innerHTML = rows.map((r) => {
+          const segs = ARCH_META.map((m) => {
+            const pct = r[m.key] || 0;
+            if (pct <= 0) return "";
+            return '<div class="arch-seg" data-arch="' + m.key + '" style="width:' + pct + '%;background:' + m.color + ';" title="' + esc(r.label) + " · " + m.label + " " + pct + '%"></div>';
+          }).join("");
+          return '<div class="arch-row">' +
+            '<div class="arch-label mono" title="' + esc(r.label) + '">' + esc(r.label) + "</div>" +
+            '<div class="arch-bar">' + segs + "</div>" +
+            '<div class="mono" style="text-align:right;color:var(--ink-subtle);font-size:11px;">' + fmtInt(r.steps) + "步</div></div>";
+        }).join("");
+        wrap.querySelectorAll(".arch-seg").forEach((el) => {
+          el.addEventListener("click", () => {
+            const a = el.getAttribute("data-arch");
+            state.archetype = state.archetype === a ? "" : a;
+            fetchOverview();
+          });
+        });
+      }
+
+      function renderTrend(series) {
+        const wrap = document.getElementById("trendWrap");
+        const meta = document.getElementById("trendMeta");
+        if (!series || series.length === 0) {
+          meta.textContent = "";
+          wrap.innerHTML = '<div class="empty">暂无趋势数据</div>';
+          return;
+        }
+        meta.textContent = series.length + (state.granularity === "6h" ? " 个 6h 时段" : " 天") + (state.overview?.isFiltered ? " · 已联动" : "");
+        if (state.trendTab === "table") {
+          wrap.innerHTML = '<div style="overflow-x:auto;max-height:215px;overflow-y:auto;"><table><thead><tr><th>时段</th><th>步数</th><th>步/轮</th><th>碎步%</th><th>写步均出</th><th>思考%</th><th>Tools/Step</th><th>Cache%</th><th>RawIn/1kOut</th><th>耗时</th></tr></thead><tbody>' +
+            series.slice().reverse().map((d) => '<tr>' +
+              '<td class="mono"><strong>' + esc(d.label || d.day.slice(5)) + '</strong></td>' +
+              '<td class="mono">' + fmtInt(d.steps) + '</td>' +
+              '<td class="mono"><strong>' + (d.stepsPerTurn || 0) + '</strong></td>' +
+              '<td class="mono">' + (d.microStepPct ?? 0) + '%</td>' +
+              '<td class="mono">' + fmtTok(d.writeAvgOutput || d.avgOutputPerStep) + '</td>' +
+              '<td class="mono">' + (d.reasoningRatioPct ?? 0) + '%</td>' +
+              '<td class="mono">' + d.avgToolsPerStep + '</td>' +
+              '<td class="mono">' + d.cacheHitRatePct + '%</td>' +
+              '<td class="mono">' + fmtTok(d.rawInputPer1kOut || 0) + '</td>' +
+              '<td class="mono">' + fmtMs(d.medianDurationMs) + '</td>' +
+              '</tr>').join("") + "</tbody></table></div>";
+          return;
+        }
+        const W = 560, H = 196, padL = 42, padR = 40, padT = 18, padB = 26;
+        const plotW = W - padL - padR, plotH = H - padT - padB;
+        const bw = Math.max(6, Math.min(22, (plotW / series.length) * 0.56));
+        const xOf = (i) => padL + ((i + 0.5) / series.length) * plotW;
+        const labels = series.map((d, i) => {
+          if (series.length > 8 && i % Math.ceil(series.length / 6) !== 0 && i !== series.length - 1) return "";
+          return '<text x="' + xOf(i).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="middle" fill="var(--ink-subtle)" font-size="9.5" class="mono">' + esc(d.label || d.day.slice(5)) + "</text>";
+        }).join("");
+
+        if (state.trendTab === "output") {
+          const maxOut = Math.max(500, ...series.map((d) => Math.max(d.writeAvgOutput || 0, d.p90OutputPerStep || 0)));
+          const bars = series.map((d, i) => {
+            const v = d.writeAvgOutput || d.avgOutputPerStep || 0;
+            const bh = Math.max(2, (v / maxOut) * plotH);
+            const x = xOf(i) - bw / 2, y = padT + plotH - bh;
+            return '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + bh.toFixed(1) + '" fill="rgba(14,116,144,0.34)">' +
+              '<title>' + esc(d.label || d.day) + ' · 写步均出 ' + fmtTok(v) + ' · P90 ' + fmtTok(d.p90OutputPerStep) + ' · 思考 ' + (d.reasoningRatioPct ?? 0) + '%</title></rect>';
+          }).join("");
+          const p90Pts = series.map((d, i) => xOf(i).toFixed(1) + "," + (padT + plotH - ((d.p90OutputPerStep || 0) / maxOut) * plotH).toFixed(1)).join(" ");
+          const reasPts = series.map((d, i) => xOf(i).toFixed(1) + "," + (padT + plotH - ((d.reasoningRatioPct || 0) / 100) * plotH).toFixed(1)).join(" ");
+          wrap.innerHTML = '<svg class="trend-svg" viewBox="0 0 ' + W + " " + H + '">' +
+            '<line x1="' + padL + '" y1="' + (padT + plotH) + '" x2="' + (W - padR) + '" y2="' + (padT + plotH) + '" stroke="var(--border-strong)"/>' +
+            '<text x="' + (padL - 4) + '" y="' + (padT + 8) + '" text-anchor="end" fill="var(--cyan)" font-size="10" class="mono">' + fmtTok(maxOut) + '</text>' +
+            '<text x="' + (W - padR + 4) + '" y="' + (padT + 8) + '" text-anchor="start" fill="var(--vermilion)" font-size="10" class="mono">100%</text>' +
+            bars + '<polyline points="' + p90Pts + '" fill="none" stroke="var(--cyan)" stroke-width="1.8"/>' +
+            '<polyline points="' + reasPts + '" fill="none" stroke="var(--vermilion)" stroke-width="1.8" stroke-dasharray="3,2"/>' +
+            labels + '</svg><div style="display:flex;gap:12px;font-size:11px;color:var(--ink-subtle);margin-top:4px;"><span style="color:var(--cyan);">■ 柱=写步均输出</span><span style="color:var(--cyan);">— 实线=P90输出</span><span style="color:var(--vermilion);">-- 红虚线=思考占比%</span></div>';
+          return;
+        }
+        if (state.trendTab === "cost") {
+          const maxCost = Math.max(2000, ...series.map((d) => d.rawInputPer1kOut || 0));
+          const cachePts = series.map((d, i) => xOf(i).toFixed(1) + "," + (padT + plotH - ((d.cacheHitRatePct || 0) / 100) * plotH).toFixed(1)).join(" ");
+          const cacheArea = xOf(0).toFixed(1) + "," + (padT + plotH) + " " + cachePts + " " + xOf(series.length - 1).toFixed(1) + "," + (padT + plotH);
+          const costPts = series.map((d, i) => xOf(i).toFixed(1) + "," + (padT + plotH - ((d.rawInputPer1kOut || 0) / maxCost) * plotH).toFixed(1)).join(" ");
+          const dots = series.map((d, i) => {
+            const y = padT + plotH - ((d.rawInputPer1kOut || 0) / maxCost) * plotH;
+            return '<circle cx="' + xOf(i).toFixed(1) + '" cy="' + y.toFixed(1) + '" r="2.8" fill="var(--vermilion)"><title>' + esc(d.label || d.day) + ' · Cache ' + d.cacheHitRatePct + '% · RawIn/1kOut ' + fmtTok(d.rawInputPer1kOut) + '</title></circle>';
+          }).join("");
+          wrap.innerHTML = '<svg class="trend-svg" viewBox="0 0 ' + W + " " + H + '">' +
+            '<line x1="' + padL + '" y1="' + (padT + plotH) + '" x2="' + (W - padR) + '" y2="' + (padT + plotH) + '" stroke="var(--border-strong)"/>' +
+            '<text x="' + (padL - 4) + '" y="' + (padT + 8) + '" text-anchor="end" fill="var(--forest)" font-size="10" class="mono">100%</text>' +
+            '<text x="' + (W - padR + 4) + '" y="' + (padT + 8) + '" text-anchor="start" fill="var(--vermilion)" font-size="10" class="mono">' + fmtTok(maxCost) + '</text>' +
+            '<polygon points="' + cacheArea + '" fill="rgba(27,107,73,0.16)"/>' +
+            '<polyline points="' + cachePts + '" fill="none" stroke="var(--forest)" stroke-width="2"/>' +
+            '<polyline points="' + costPts + '" fill="none" stroke="var(--vermilion)" stroke-width="1.8" stroke-dasharray="3,2"/>' +
+            dots + labels + '</svg><div style="display:flex;gap:12px;font-size:11px;color:var(--ink-subtle);margin-top:4px;"><span style="color:var(--forest);">■ 绿区=Cache命中率%</span><span style="color:var(--vermilion);">-- 红虚线=RawIn/1kOut 单位成本 (↓)</span></div>';
+          return;
+        }
+        // Default: rhythm & micro-step
+        const maxSteps = Math.max(10, ...series.map((d) => d.steps));
+        const maxSpt = Math.max(8, ...series.map((d) => d.stepsPerTurn || 0));
+        const bars = series.map((d, i) => {
+          const bh = Math.max(2, (d.steps / maxSteps) * plotH);
+          const x = xOf(i) - bw / 2, y = padT + plotH - bh;
+          return '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + bh.toFixed(1) + '" fill="rgba(22,33,73,0.22)">' +
+            '<title>' + esc(d.label || d.day) + ' · ' + d.steps + ' 步 · ' + (d.stepsPerTurn || 0) + ' 步/轮 · 碎步 ' + (d.microStepPct ?? 0) + '% · ' + d.avgToolsPerStep + ' t/s</title></rect>';
+        }).join("");
+        const sptPts = series.map((d, i) => xOf(i).toFixed(1) + "," + (padT + plotH - ((d.stepsPerTurn || 0) / maxSpt) * plotH).toFixed(1)).join(" ");
+        const microPts = series.map((d, i) => xOf(i).toFixed(1) + "," + (padT + plotH - ((d.microStepPct || 0) / 100) * plotH).toFixed(1)).join(" ");
+        wrap.innerHTML = '<svg class="trend-svg" viewBox="0 0 ' + W + " " + H + '">' +
+          '<line x1="' + padL + '" y1="' + (padT + plotH) + '" x2="' + (W - padR) + '" y2="' + (padT + plotH) + '" stroke="var(--border-strong)"/>' +
+          '<text x="' + (padL - 4) + '" y="' + (padT + 8) + '" text-anchor="end" fill="var(--ink-subtle)" font-size="10" class="mono">' + maxSteps + 's</text>' +
+          '<text x="' + (W - padR + 4) + '" y="' + (padT + 8) + '" text-anchor="start" fill="var(--forest)" font-size="10" class="mono">' + maxSpt.toFixed(0) + '步/轮</text>' +
+          bars +
+          '<polyline points="' + sptPts + '" fill="none" stroke="var(--forest)" stroke-width="2"/>' +
+          '<polyline points="' + microPts + '" fill="none" stroke="var(--ochre)" stroke-width="1.8" stroke-dasharray="3,2"/>' +
+          labels + '</svg><div style="display:flex;gap:12px;font-size:11px;color:var(--ink-subtle);margin-top:4px;"><span>■ 柱=步数</span><span style="color:var(--forest);">— 绿线=Steps/Turn (↓)</span><span style="color:var(--ochre);">-- 黄虚线=单工具碎步率% (↓)</span></div>';
       }
 
       function renderBreakdown() {
@@ -428,7 +743,78 @@
         const wrap = document.getElementById("breakdownWrap");
         const hint = document.getElementById("breakdownHint");
         if (!ov) return;
-        if (state.breakdownTab === "projects") {
+        if (state.breakdownTab === "models") {
+          hint.textContent = "按步级精确归因对比模型，点击行切片筛选（再次点击取消）";
+          const rows = ov.modelComparison || [];
+          if (rows.length === 0) { wrap.innerHTML = '<div class="empty">暂无模型分布数据</div>'; return; }
+          wrap.innerHTML = '<table><thead><tr><th>模型</th><th>步数</th><th>步/轮 ↓</th><th>碎步% ↓</th><th>重试% ↓</th><th>写步均出 ↑</th><th>思考%</th><th>Tools/Step</th><th>Cache%</th><th>RawIn/1kOut ↓</th><th>耗时</th></tr></thead><tbody>' +
+            rows.map((r) => '<tr class="clickable' + (state.model === r.model ? " active-row" : "") + '" data-model="' + esc(r.model) + '">' +
+              '<td class="mono"><strong>' + esc(r.model) + '</strong></td>' +
+              '<td class="mono">' + fmtInt(r.steps) + '</td>' +
+              '<td class="mono"><strong>' + (r.stepsPerTurn || 0) + '</strong></td>' +
+              '<td class="mono">' + (r.microStepPct ?? 0) + '%</td>' +
+              '<td class="mono">' + (r.retryStepPct ?? 0) + '%</td>' +
+              '<td class="mono"><strong>' + fmtTok(r.writeAvgOutput || r.avgOutputPerStep) + '</strong></td>' +
+              '<td class="mono">' + (r.reasoningRatioPct ?? 0) + '%</td>' +
+              '<td class="mono">' + r.avgToolsPerStep + ' (' + r.batchRatePct + '%)</td>' +
+              '<td class="mono">' + r.cacheHitRatePct + '%</td>' +
+              '<td class="mono">' + fmtTok(r.rawInputPer1kOut || 0) + '</td>' +
+              '<td class="mono">' + fmtMs(r.medianDurationMs) + '</td></tr>').join("") + "</tbody></table>";
+          wrap.querySelectorAll("tr[data-model]").forEach((tr) => {
+            tr.addEventListener("click", () => {
+              const m = tr.getAttribute("data-model");
+              state.model = state.model === m ? "" : m;
+              fetchOverview();
+            });
+          });
+        } else if (state.breakdownTab === "roles") {
+          hint.textContent = "主会话 vs 子 Agent 北极星对比（点击行筛选角色）";
+          const rows = ov.roleComparison || [];
+          wrap.innerHTML = '<table><thead><tr><th>角色</th><th>会话/步</th><th>步/轮 ↓</th><th>碎步% ↓</th><th>重试% ↓</th><th>写步均出 / P90</th><th>思考%</th><th>Tools/Step</th><th>Cache%</th><th>RawIn/1kOut</th></tr></thead><tbody>' +
+            rows.map((r) => '<tr class="clickable' + (state.role === r.role ? " active-row" : "") + '" data-role="' + esc(r.role) + '">' +
+              '<td><strong>' + esc(r.label) + '</strong></td>' +
+              '<td class="mono">' + fmtInt(r.sessions) + '/' + fmtInt(r.steps) + '</td>' +
+              '<td class="mono"><strong>' + (r.stepsPerTurn || 0) + '</strong></td>' +
+              '<td class="mono">' + (r.microStepPct ?? 0) + '%</td>' +
+              '<td class="mono">' + (r.retryStepPct ?? 0) + '%</td>' +
+              '<td class="mono"><strong>' + fmtTok(r.writeAvgOutput || r.avgOutputPerStep) + '</strong> / ' + fmtTok(r.writeP90Output || r.p90OutputPerStep) + '</td>' +
+              '<td class="mono">' + (r.reasoningRatioPct ?? 0) + '%</td>' +
+              '<td class="mono">' + r.avgToolsPerStep + ' (' + r.batchRatePct + '%)</td>' +
+              '<td class="mono">' + r.cacheHitRatePct + '%</td>' +
+              '<td class="mono">' + fmtTok(r.rawInputPer1kOut || 0) + '</td></tr>').join("") + "</tbody></table>";
+          wrap.querySelectorAll("tr[data-role]").forEach((tr) => {
+            tr.addEventListener("click", () => {
+              const rl = tr.getAttribute("data-role");
+              state.role = state.role === rl ? "" : rl;
+              document.querySelectorAll("#roleSeg button").forEach((b) => b.classList.toggle("active", (b.getAttribute("data-val") || "") === state.role));
+              fetchOverview();
+            });
+          });
+        } else if (state.breakdownTab === "period") {
+          const pc = ov.periodComparison;
+          hint.textContent = pc ? (pc.recentLabel + " vs " + pc.priorLabel + " 效能漂移自动判定") : "近 24h vs 前 72h 对照";
+          if (!pc) { wrap.innerHTML = '<div class="empty">当前筛选范围内暂无足够时段对照数据</div>'; return; }
+          const r = pc.recent, p = pc.prior;
+          const diffFmt = (a, b, unit, invert) => {
+            if (!p.steps || !r.steps) return "-";
+            const d = +(a - b).toFixed(1);
+            const cls = d === 0 ? "" : ((d > 0) !== Boolean(invert) ? "pos" : "neg");
+            return '<span class="' + cls + '">' + (d > 0 ? "+" : "") + d + (unit || "") + "</span>";
+          };
+          const metrics = [
+            ["步数", fmtInt(p.steps), fmtInt(r.steps), "-"],
+            ["交付节奏 (Steps/Turn ↓)", p.stepsPerTurn || 0, r.stepsPerTurn || 0, diffFmt(r.stepsPerTurn || 0, p.stepsPerTurn || 0, "", true)],
+            ["单工具碎步率 (↓)", (p.microStepPct ?? 0) + "%", (r.microStepPct ?? 0) + "%", diffFmt(r.microStepPct ?? 0, p.microStepPct ?? 0, "%", true)],
+            ["失败/重试率 (↓)", (p.retryStepPct ?? 0) + "%", (r.retryStepPct ?? 0) + "%", diffFmt(r.retryStepPct ?? 0, p.retryStepPct ?? 0, "%", true)],
+            ["写步均输出 (↑)", fmtTok(p.writeAvgOutput || p.avgOutputPerStep), fmtTok(r.writeAvgOutput || r.avgOutputPerStep), diffFmt(r.writeAvgOutput || 0, p.writeAvgOutput || 0, "", false)],
+            ["思考占比", p.reasoningRatioPct + "%", r.reasoningRatioPct + "%", diffFmt(r.reasoningRatioPct, p.reasoningRatioPct, "%", true)],
+            ["Tools/Step (↑)", p.avgToolsPerStep + " (" + p.batchRatePct + "%)", r.avgToolsPerStep + " (" + r.batchRatePct + "%)", diffFmt(r.avgToolsPerStep, p.avgToolsPerStep, "", false)],
+            ["Cache 命中率 (↑)", p.cacheHitRatePct + "%", r.cacheHitRatePct + "%", diffFmt(r.cacheHitRatePct, p.cacheHitRatePct, "%", false)],
+            ["单位成本 (RawIn/1kOut ↓)", fmtTok(p.rawInputPer1kOut || 0), fmtTok(r.rawInputPer1kOut || 0), diffFmt(r.rawInputPer1kOut || 0, p.rawInputPer1kOut || 0, "", true)],
+          ];
+          wrap.innerHTML = '<table><thead><tr><th>北极星指标</th><th>' + esc(pc.priorLabel) + '</th><th>' + esc(pc.recentLabel) + '</th><th>漂移 Δ</th></tr></thead><tbody>' +
+            metrics.map((m) => '<tr><td><strong>' + m[0] + '</strong></td><td class="mono">' + m[1] + '</td><td class="mono"><strong>' + m[2] + '</strong></td><td class="mono">' + m[3] + '</td></tr>').join("") + "</tbody></table>";
+        } else if (state.breakdownTab === "projects") {
           hint.textContent = "点击任意项目行下钻筛选，再次点击取消";
           const rows = ov.projectBreakdown || [];
           if (rows.length === 0) { wrap.innerHTML = '<div class="empty">暂无项目数据</div>'; return; }
@@ -441,8 +827,7 @@
               '<td class="mono">' + fmtTok(r.avgOutputPerStep) + '/+' + fmtTok(r.avgDeltaInPerStep) + '</td>' +
               '<td class="mono">' + r.cacheHitRatePct + '%</td>' +
               '<td class="mono"><span class="pos">+' + fmtInt(r.linesAdded) + '</span>/<span class="neg">-' + fmtInt(r.linesDeleted) + '</span></td>' +
-              '<td class="mono">' + fmtInt(r.eaActionsCount) + '/' + fmtInt(r.interventionsCount) + '</td>' +
-              '</tr>').join("") + "</tbody></table>";
+              '<td class="mono">' + fmtInt(r.eaActionsCount) + '/' + fmtInt(r.interventionsCount) + '</td></tr>').join("") + "</tbody></table>";
           wrap.querySelectorAll("tr[data-proj]").forEach((tr) => {
             tr.addEventListener("click", () => {
               const p = tr.getAttribute("data-proj");
@@ -450,73 +835,6 @@
               fetchOverview();
             });
           });
-        } else if (state.breakdownTab === "models") {
-          hint.textContent = "点击模型行按模型精确切片（步级归因），再次点击取消";
-          const rows = ov.modelComparison || [];
-          if (rows.length === 0) { wrap.innerHTML = '<div class="empty">暂无模型分布数据</div>'; return; }
-          wrap.innerHTML = '<table><thead><tr><th>模型</th><th>步数</th><th>中位/均出</th><th>&lt;100 / &gt;=1k</th><th>思考均值(占比)</th><th>Tools/Step</th><th>Cache%</th><th>中位耗时</th></tr></thead><tbody>' +
-            rows.map((r) => '<tr class="clickable' + (state.model === r.model ? " active-row" : "") + '" data-model="' + esc(r.model) + '">' +
-              '<td class="mono"><strong>' + esc(r.model) + '</strong></td>' +
-              '<td class="mono">' + fmtInt(r.steps) + '</td>' +
-              '<td class="mono"><strong>' + fmtTok(r.medianOutputPerStep) + '</strong> / ' + fmtTok(r.avgOutputPerStep) + '</td>' +
-              '<td class="mono">' + r.smallOutputPct + '% / ' + r.largeOutputPct + '%</td>' +
-              '<td class="mono">' + fmtTok(r.avgReasoningPerStep) + ' (' + r.reasoningRatioPct + '%)</td>' +
-              '<td class="mono">' + r.avgToolsPerStep + ' (' + r.batchRatePct + '%)</td>' +
-              '<td class="mono">' + r.cacheHitRatePct + '%</td>' +
-              '<td class="mono">' + fmtMs(r.medianDurationMs) + '</td>' +
-              '</tr>').join("") + "</tbody></table>";
-          wrap.querySelectorAll("tr[data-model]").forEach((tr) => {
-            tr.addEventListener("click", () => {
-              const m = tr.getAttribute("data-model");
-              state.model = state.model === m ? "" : m;
-              fetchOverview();
-            });
-          });
-        } else if (state.breakdownTab === "roles") {
-          hint.textContent = "主会话 vs 子 Agent 对比（点击行筛选角色）";
-          const rows = ov.roleComparison || [];
-          wrap.innerHTML = '<table><thead><tr><th>角色</th><th>会话/步</th><th>中位/均出</th><th>P90</th><th>&lt;100 / &gt;=1k</th><th>思考(占比)</th><th>Tools/Step</th><th>Cache%</th></tr></thead><tbody>' +
-            rows.map((r) => '<tr class="clickable' + (state.role === r.role ? " active-row" : "") + '" data-role="' + esc(r.role) + '">' +
-              '<td><strong>' + esc(r.label) + '</strong></td>' +
-              '<td class="mono">' + fmtInt(r.sessions) + '/' + fmtInt(r.steps) + '</td>' +
-              '<td class="mono"><strong>' + fmtTok(r.medianOutputPerStep) + '</strong> / ' + fmtTok(r.avgOutputPerStep) + '</td>' +
-              '<td class="mono">' + fmtTok(r.p90OutputPerStep) + '</td>' +
-              '<td class="mono">' + r.smallOutputPct + '% / ' + r.largeOutputPct + '%</td>' +
-              '<td class="mono">' + fmtTok(r.avgReasoningPerStep) + ' (' + r.reasoningRatioPct + '%)</td>' +
-              '<td class="mono">' + r.avgToolsPerStep + ' (' + r.batchRatePct + '%)</td>' +
-              '<td class="mono">' + r.cacheHitRatePct + '%</td>' +
-              '</tr>').join("") + "</tbody></table>";
-          wrap.querySelectorAll("tr[data-role]").forEach((tr) => {
-            tr.addEventListener("click", () => {
-              const rl = tr.getAttribute("data-role");
-              state.role = state.role === rl ? "" : rl;
-              document.querySelectorAll("#roleSeg button").forEach((b) => b.classList.toggle("active", (b.getAttribute("data-val") || "") === state.role));
-              fetchOverview();
-            });
-          });
-        } else if (state.breakdownTab === "period") {
-          const pc = ov.periodComparison;
-          hint.textContent = pc ? (pc.recentLabel + " vs " + pc.priorLabel + " 趋势漂移检查") : "近 24h vs 前 72h 对照";
-          if (!pc) { wrap.innerHTML = '<div class="empty">当前筛选范围内暂无足够时段对照数据</div>'; return; }
-          const r = pc.recent, p = pc.prior;
-          const diffFmt = (a, b, unit, invert) => {
-            if (!p.steps || !r.steps) return "-";
-            const d = +(a - b).toFixed(1);
-            const cls = d === 0 ? "" : ((d > 0) !== Boolean(invert) ? "pos" : "neg");
-            return '<span class="' + cls + '">' + (d > 0 ? "+" : "") + d + (unit || "") + "</span>";
-          };
-          const metrics = [
-            ["步数", fmtInt(p.steps), fmtInt(r.steps), "-"],
-            ["输出中位 / 均值", fmtTok(p.medianOutputPerStep) + " / " + fmtTok(p.avgOutputPerStep), fmtTok(r.medianOutputPerStep) + " / " + fmtTok(r.avgOutputPerStep), diffFmt(r.medianOutputPerStep, p.medianOutputPerStep, "", false)],
-            ["<100 tok 占比", p.smallOutputPct + "%", r.smallOutputPct + "%", diffFmt(r.smallOutputPct, p.smallOutputPct, "%", true)],
-            [">=1k tok 占比", p.largeOutputPct + "%", r.largeOutputPct + "%", diffFmt(r.largeOutputPct, p.largeOutputPct, "%", false)],
-            ["思考占比", p.reasoningRatioPct + "% (均" + fmtTok(p.avgReasoningPerStep) + ")", r.reasoningRatioPct + "% (均" + fmtTok(r.avgReasoningPerStep) + ")", diffFmt(r.reasoningRatioPct, p.reasoningRatioPct, "%", true)],
-            ["Tools/Step", p.avgToolsPerStep + " (" + p.batchRatePct + "%)", r.avgToolsPerStep + " (" + r.batchRatePct + "%)", diffFmt(r.avgToolsPerStep, p.avgToolsPerStep, "", false)],
-            ["Cache 命中率", p.cacheHitRatePct + "%", r.cacheHitRatePct + "%", diffFmt(r.cacheHitRatePct, p.cacheHitRatePct, "%", false)],
-            ["中位耗时", fmtMs(p.medianDurationMs), fmtMs(r.medianDurationMs), p.medianDurationMs && r.medianDurationMs ? diffFmt((r.medianDurationMs - p.medianDurationMs) / 1000, 0, "s", true) : "-"],
-          ];
-          wrap.innerHTML = '<table><thead><tr><th>指标</th><th>' + esc(pc.priorLabel) + '</th><th>' + esc(pc.recentLabel) + '</th><th>变化 Δ</th></tr></thead><tbody>' +
-            metrics.map((m) => '<tr><td><strong>' + m[0] + '</strong></td><td class="mono">' + m[1] + '</td><td class="mono"><strong>' + m[2] + '</strong></td><td class="mono">' + m[3] + '</td></tr>').join("") + "</tbody></table>";
         } else {
           hint.textContent = "standard vs sprint vs sprint-team 横向对比";
           const rows = ov.profileComparison || [];
@@ -530,79 +848,6 @@
         }
       }
 
-      function renderTrend(days) {
-        const wrap = document.getElementById("trendWrap");
-        const meta = document.getElementById("trendMeta");
-        if (!days || days.length === 0) {
-          meta.textContent = "";
-          wrap.innerHTML = '<div class="empty">暂无每日趋势数据</div>';
-          return;
-        }
-        meta.textContent = "最近 " + days.length + " 天" + (state.overview?.isFiltered ? "（已按筛选联动）" : "");
-        if (state.trendTab === "table") {
-          wrap.innerHTML = '<div style="overflow-x:auto;max-height:220px;overflow-y:auto;"><table><thead><tr><th>日期</th><th>步数</th><th>中位/均出</th><th>&lt;100 / &gt;=1k</th><th>思考(占比)</th><th>Tools/Step</th><th>Cache%</th><th>耗时</th></tr></thead><tbody>' +
-            days.slice().reverse().map((d) => '<tr>' +
-              '<td class="mono"><strong>' + esc(d.day.slice(5)) + '</strong></td>' +
-              '<td class="mono">' + fmtInt(d.steps) + '</td>' +
-              '<td class="mono"><strong>' + fmtTok(d.medianOutputPerStep ?? d.avgOutputPerStep) + '</strong> / ' + fmtTok(d.avgOutputPerStep) + '</td>' +
-              '<td class="mono">' + (d.smallOutputPct ?? 0) + '% / ' + (d.largeOutputPct ?? 0) + '%</td>' +
-              '<td class="mono">' + fmtTok(d.avgReasoningPerStep ?? 0) + ' (' + (d.reasoningRatioPct ?? 0) + '%)</td>' +
-              '<td class="mono">' + d.avgToolsPerStep + '</td>' +
-              '<td class="mono">' + d.cacheHitRatePct + '%</td>' +
-              '<td class="mono">' + fmtMs(d.medianDurationMs) + '</td>' +
-              '</tr>').join("") + "</tbody></table></div>";
-          return;
-        }
-        const W = 520, H = 190, padL = 40, padR = 38, padT = 18, padB = 26;
-        const plotW = W - padL - padR, plotH = H - padT - padB;
-        const bw = Math.max(8, Math.min(24, (plotW / days.length) * 0.58));
-        const xOf = (i) => padL + ((i + 0.5) / days.length) * plotW;
-        const labels = days.map((d, i) => {
-          if (days.length > 8 && i % Math.ceil(days.length / 6) !== 0 && i !== days.length - 1) return "";
-          return '<text x="' + xOf(i).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="middle" fill="var(--ink-subtle)" font-size="10" class="mono">' + d.day.slice(5) + "</text>";
-        }).join("");
-        if (state.trendTab === "output") {
-          const maxOut = Math.max(200, ...days.map((d) => Math.max(d.avgOutputPerStep || 0, d.medianOutputPerStep || 0)));
-          const bars = days.map((d, i) => {
-            const avgH = Math.max(2, ((d.avgOutputPerStep || 0) / maxOut) * plotH);
-            const medH = Math.max(2, ((d.medianOutputPerStep || 0) / maxOut) * plotH);
-            const x = xOf(i) - bw / 2;
-            return '<rect x="' + x.toFixed(1) + '" y="' + (padT + plotH - avgH).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + avgH.toFixed(1) + '" fill="rgba(27,107,73,0.28)">' +
-              '<title>' + d.day + ' · 中位 ' + fmtTok(d.medianOutputPerStep) + ' / 均出 ' + fmtTok(d.avgOutputPerStep) + ' · 思考占比 ' + (d.reasoningRatioPct ?? 0) + '% · <100: ' + (d.smallOutputPct ?? 0) + '%</title></rect>' +
-              '<rect x="' + (x + bw * 0.22).toFixed(1) + '" y="' + (padT + plotH - medH).toFixed(1) + '" width="' + (bw * 0.56).toFixed(1) + '" height="' + medH.toFixed(1) + '" fill="var(--forest)" opacity="0.85"/>';
-          }).join("");
-          const reasPts = days.map((d, i) => xOf(i).toFixed(1) + "," + (padT + plotH - ((d.reasoningRatioPct || 0) / 100) * plotH).toFixed(1)).join(" ");
-          const lgPts = days.map((d, i) => xOf(i).toFixed(1) + "," + (padT + plotH - ((d.largeOutputPct || 0) / 100) * plotH).toFixed(1)).join(" ");
-          wrap.innerHTML = '<svg class="trend-svg" viewBox="0 0 ' + W + " " + H + '">' +
-            '<line x1="' + padL + '" y1="' + (padT + plotH) + '" x2="' + (W - padR) + '" y2="' + (padT + plotH) + '" stroke="var(--border-strong)"/>' +
-            '<text x="' + (padL - 4) + '" y="' + (padT + 8) + '" text-anchor="end" fill="var(--forest)" font-size="10" class="mono">' + fmtTok(maxOut) + '</text>' +
-            '<text x="' + (W - padR + 4) + '" y="' + (padT + 8) + '" text-anchor="start" fill="var(--vermilion)" font-size="10" class="mono">100%</text>' +
-            bars +
-            '<polyline points="' + reasPts + '" fill="none" stroke="var(--vermilion)" stroke-width="2"/>' +
-            '<polyline points="' + lgPts + '" fill="none" stroke="var(--ochre)" stroke-width="1.6" stroke-dasharray="3,2"/>' +
-            labels + '</svg><div style="display:flex;gap:12px;font-size:11px;color:var(--ink-subtle);margin-top:4px;"><span style="color:var(--forest);">■ 浅/深绿柱=均出/中位输出</span><span style="color:var(--vermilion);">— 红线=思考占比%</span><span style="color:var(--ochre);">-- 黄虚线=&gt;=1k输出占比%</span></div>';
-          return;
-        }
-        const maxSteps = Math.max(10, ...days.map((d) => d.steps));
-        const maxTps = Math.max(4, ...days.map((d) => d.avgToolsPerStep));
-        const bars = days.map((d, i) => {
-          const bh = Math.max(2, (d.steps / maxSteps) * plotH);
-          const x = xOf(i) - bw / 2, y = padT + plotH - bh;
-          return '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + bh.toFixed(1) + '" fill="rgba(22,33,73,0.22)">' +
-            '<title>' + d.day + ' · ' + d.steps + ' 步 · ' + d.avgToolsPerStep + ' tools/step · Cache ' + d.cacheHitRatePct + '% · 中位输出 ' + fmtTok(d.medianOutputPerStep) + '</title></rect>';
-        }).join("");
-        const tpsPts = days.map((d, i) => xOf(i).toFixed(1) + "," + (padT + plotH - (d.avgToolsPerStep / maxTps) * plotH).toFixed(1)).join(" ");
-        const cachePts = days.map((d, i) => xOf(i).toFixed(1) + "," + (padT + plotH - (d.cacheHitRatePct / 100) * plotH).toFixed(1)).join(" ");
-        wrap.innerHTML = '<svg class="trend-svg" viewBox="0 0 ' + W + " " + H + '">' +
-          '<line x1="' + padL + '" y1="' + (padT + plotH) + '" x2="' + (W - padR) + '" y2="' + (padT + plotH) + '" stroke="var(--border-strong)"/>' +
-          '<text x="' + (padL - 4) + '" y="' + (padT + 8) + '" text-anchor="end" fill="var(--ink-subtle)" font-size="10" class="mono">' + maxSteps + 's</text>' +
-          '<text x="' + (W - padR + 4) + '" y="' + (padT + 8) + '" text-anchor="start" fill="var(--forest)" font-size="10" class="mono">' + maxTps.toFixed(1) + 't</text>' +
-          bars +
-          '<polyline points="' + tpsPts + '" fill="none" stroke="var(--forest)" stroke-width="2"/>' +
-          '<polyline points="' + cachePts + '" fill="none" stroke="var(--ochre)" stroke-width="1.6" stroke-dasharray="3,2"/>' +
-          labels + '</svg><div style="display:flex;gap:12px;font-size:11px;color:var(--ink-subtle);margin-top:4px;"><span>■ 柱=步数</span><span style="color:var(--forest);">— 绿线=Tools/Step</span><span style="color:var(--ochre);">-- 黄虚线=Cache%</span></div>';
-      }
-
       function renderSessionList() {
         const list = state.overview?.sessions || [];
         document.getElementById("sessionCount").textContent = String(list.length);
@@ -612,35 +857,49 @@
           const active = s.sessionID === state.selectedSessionID ? " active" : "";
           const sub = s.isSubagent ? " subagent" : "";
           const pClass = s.profile === "sprint" ? "sprint" : s.profile === "sprint-team" ? "team" : "";
+          const strip = (s.archetypeStrip || []).length > 0
+            ? '<div class="mini-strip" title="近' + s.archetypeStrip.length + '步步态：绿=批处理 青=写入 黄=碎步 红=重试">' +
+                s.archetypeStrip.map((c) => '<span class="mini-cell" style="background:' + (CODE_TO_HEX[c] || "#64748b") + ';"></span>').join("") + "</div>"
+            : "";
           return '<div class="session-item' + active + sub + '" data-sid="' + esc(s.sessionID) + '">' +
             '<div class="session-top">' +
-              '<span class="session-title" title="' + esc(displayTitle(s)) + '">' + (s.isSubagent ? "↳ " : "") + esc(displayTitle(s)) + '</span>' +
+              '<div class="session-title-wrap"><span class="dot ' + esc(s.status || "idle") + '" title="状态: ' + esc(s.status || "idle") + '"></span>' +
+                '<span class="session-title" title="' + esc(displayTitle(s)) + '">' + (s.isSubagent ? "↳ " : "") + esc(displayTitle(s)) + '</span></div>' +
               '<span class="tag ' + pClass + '">' + esc(s.profile) + '</span>' +
             '</div>' +
             '<div class="session-meta">' +
               '<span class="tag">' + esc(s.projectName) + '</span>' +
-              '<span>' + s.turns + '轮 · ' + s.steps + '步</span>' +
-              '<span><strong>' + s.avgToolsPerStep + '</strong> t/s</span>' +
-              (s.linesAdded || s.linesDeleted ? '<span><span class="pos">+' + s.linesAdded + '</span>/<span class="neg">-' + s.linesDeleted + '</span></span>' : "") +
+              (s.model ? '<span class="tag mono">' + esc(s.model) + '</span>' : "") +
+              '<span>' + (s.stepsPerTurn || 0) + '步/轮 · <strong>' + s.avgToolsPerStep + '</strong>t/s</span>' +
+              (s.microStepPct > 0 ? '<span>碎' + s.microStepPct + '%</span>' : "") +
               (s.eaActionsCount > 0 ? '<span class="tag ea">EA ' + s.eaActionsCount + '</span>' : "") +
-              (s.archived && !s.hasStepDetail ? '<span class="tag archived">已归档</span>' : "") +
             '</div>' +
-            '<div class="session-meta" style="margin-top:3px;font-size:11px;">' +
-              '<span>Ctx ' + fmtTok(s.peakContextTokens) + ' · Cache ' + s.cacheHitRatePct + '%</span>' +
+            '<div class="session-meta" style="margin-top:3px;font-size:10.5px;">' +
+              '<span>Ctx ' + fmtTok(s.peakContextTokens) + ' · Cache ' + s.cacheHitRatePct + '%' + (s.linesAdded || s.linesDeleted ? ' · +' + s.linesAdded + '/-' + s.linesDeleted : '') + '</span>' +
               '<span style="margin-left:auto;">' + fmtTime(s.lastTs) + '</span>' +
-            '</div></div>';
+            '</div>' + strip + '</div>';
         }).join("");
         el.querySelectorAll(".session-item").forEach((node) => {
           node.addEventListener("click", () => selectSession(node.getAttribute("data-sid")));
         });
       }
+
+      function buildAlignedArchStrip(steps, padL, stepW, y) {
+        const bw = Math.max(4, Math.min(18, stepW * 0.78));
+        return steps.map((s, i) => {
+          const x = padL + (i + 0.5) * stepW - bw / 2;
+          const col = CODE_TO_HEX[s.archetype ? s.archetype[0].toUpperCase() : "L"] || "#64748b";
+          const sel = state.selectedStepIndex === s.index ? ' stroke="#fff" stroke-width="1.5"' : "";
+          return '<rect class="step-bar" data-step="' + s.index + '" x="' + x.toFixed(1) + '" y="' + y + '" width="' + bw.toFixed(1) + '" height="8" rx="1" fill="' + col + '"' + sel + '><title>Step #' + s.index + ' · ' + (ARCH_LABEL[s.archetype] || s.archetype || "") + '</title></rect>';
+        }).join("");
+      }
+
       function buildTraceSvg(detail) {
         const steps = detail.steps || [];
         const markers = (detail.markers || []).filter((m) => m.type === "ea" || m.type === "intervention");
         if (steps.length === 0) return '<div class="empty" style="color:#aeb7cc;">该会话单步轨迹已压缩归档，仅保留上方汇总指标。</div>';
-
         const W = Math.max(760, Math.min(steps.length, 400) * 18 + 90);
-        const padL = 52, padR = 24, topY = 26, topH = 128, botY = 186, botH = 84, H = 296;
+        const padL = 52, padR = 24, stripY = 6, topY = 34, topH = 126, botY = 194, botH = 84, H = 312;
         const plotW = W - padL - padR;
         const stepW = plotW / Math.max(1, steps.length);
         const maxCtx = Math.max(1000, ...steps.map((s) => s.totalInputTokens || 0));
@@ -648,12 +907,10 @@
         const xOf = (i) => padL + (i + 0.5) * stepW;
         const yCtx = (v) => topY + topH - (Math.max(0, v) / maxCtx) * topH;
         const yTool = (v) => botY + botH - (Math.max(0, v) / maxTools) * botH;
-
         const totalPts = steps.map((s, i) => xOf(i).toFixed(1) + "," + yCtx(s.totalInputTokens).toFixed(1)).join(" ");
         const totalArea = padL + "," + (topY + topH) + " " + totalPts + " " + xOf(steps.length - 1).toFixed(1) + "," + (topY + topH);
         const cachePts = steps.map((s, i) => xOf(i).toFixed(1) + "," + yCtx(s.cacheReadTokens).toFixed(1)).join(" ");
         const cacheArea = padL + "," + (topY + topH) + " " + cachePts + " " + xOf(steps.length - 1).toFixed(1) + "," + (topY + topH);
-
         let gridLines = "";
         for (const frac of [0, 0.5, 1]) {
           const y = topY + topH * (1 - frac);
@@ -663,15 +920,15 @@
         const bars = steps.map((s, i) => {
           const bw = Math.max(6, Math.min(18, stepW * 0.68));
           const bx = xOf(i) - bw / 2, by = yTool(s.toolCount), bh = Math.max(2, botY + botH - by);
-          const fill = s.failedToolCount > 0 || s.lowEfficiency ? "#f26444" : s.batched ? "#34d399" : "#e8b243";
+          const fill = CODE_TO_HEX[s.archetype ? s.archetype[0].toUpperCase() : "L"] || "#e8b243";
           const selStroke = state.selectedStepIndex === s.index ? ' stroke="#ffffff" stroke-width="2"' : "";
-          return '<rect class="step-bar" data-step="' + s.index + '" x="' + bx.toFixed(1) + '" y="' + by.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + bh.toFixed(1) + '" fill="' + fill + '"' + selStroke + '><title>Step #' + s.index + ' · Tools ' + s.toolCount + ' · Ctx ' + fmtTok(s.totalInputTokens) + '</title></rect>';
+          return '<rect class="step-bar" data-step="' + s.index + '" x="' + bx.toFixed(1) + '" y="' + by.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + bh.toFixed(1) + '" fill="' + fill + '"' + selStroke + '><title>Step #' + s.index + ' · ' + (ARCH_LABEL[s.archetype] || "") + ' · Tools ' + s.toolCount + ' · Ctx ' + fmtTok(s.totalInputTokens) + '</title></rect>';
         }).join("");
         const markerSvg = markers.map((m, idx) => {
           const stepPos = Math.min(steps.length - 1, Math.max(0, m.stepIndex));
           const mx = padL + stepPos * stepW;
           const col = m.type === "ea" ? "#f26444" : "#e8b243";
-          const ly = 14 + (idx % 2) * 12;
+          const ly = 26 + (idx % 2) * 11;
           return '<line x1="' + mx.toFixed(1) + '" y1="' + topY + '" x2="' + mx.toFixed(1) + '" y2="' + (botY + botH) + '" stroke="' + col + '" stroke-width="1.4" stroke-dasharray="4,3"/>' +
             '<circle cx="' + mx.toFixed(1) + '" cy="' + topY + '" r="3.2" fill="' + col + '"/>' +
             '<text x="' + (mx + 4).toFixed(1) + '" y="' + ly + '" fill="' + col + '" font-size="10" class="mono">' + esc(m.label) + "</text>";
@@ -680,9 +937,9 @@
           if (steps.length > 24 && i % Math.ceil(steps.length / 16) !== 0 && i !== steps.length - 1) return "";
           return '<text x="' + xOf(i).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="middle" fill="#8b96b0" font-size="10" class="mono">#' + s.index + "</text>";
         }).join("");
-
         return '<svg class="trace-svg" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + " " + H + '">' +
-          gridLines +
+          '<text x="' + (padL - 6) + '" y="13" text-anchor="end" fill="#8b96b0" font-size="9" class="mono">步态</text>' +
+          buildAlignedArchStrip(steps, padL, stepW, stripY) + gridLines +
           '<polygon points="' + totalArea + '" fill="rgba(232,178,67,0.16)"/>' +
           '<polyline points="' + totalPts + '" fill="none" stroke="#e8b243" stroke-width="2"/>' +
           '<polygon points="' + cacheArea + '" fill="rgba(52,211,153,0.22)"/>' +
@@ -696,9 +953,8 @@
         const steps = detail.steps || [];
         const markers = (detail.markers || []).filter((m) => m.type === "ea" || m.type === "intervention");
         if (steps.length === 0) return '<div class="empty" style="color:#aeb7cc;">该会话单步轨迹已压缩归档，仅保留上方汇总指标。</div>';
-
         const W = Math.max(760, Math.min(steps.length, 400) * 20 + 90);
-        const padL = 56, padR = 24, topY = 26, topH = 98, midY = 196, posH = 56, negH = 52, H = 296;
+        const padL = 56, padR = 24, stripY = 6, topY = 34, topH = 96, midY = 204, posH = 56, negH = 50, H = 312;
         const plotW = W - padL - padR;
         const stepW = plotW / Math.max(1, steps.length);
         const maxOut = Math.max(200, ...steps.map((s) => (s.outputTokens || 0) + (s.reasoningTokens || 0)));
@@ -706,7 +962,6 @@
         const maxNegDelta = Math.max(500, ...steps.map((s) => (s.nextDeltaIn < 0 ? -s.nextDeltaIn : 0)));
         const xOf = (i) => padL + (i + 0.5) * stepW;
         const bw = Math.max(6, Math.min(18, stepW * 0.68));
-
         const outBars = steps.map((s, i) => {
           const outTok = s.outputTokens || 0;
           const reasTok = s.reasoningTokens || 0;
@@ -714,11 +969,10 @@
           const rh = reasTok > 0 ? Math.max(2, (reasTok / maxOut) * topH) : 0;
           const bx = xOf(i) - bw / 2, by = topY + topH - bh;
           const sel = state.selectedStepIndex === s.index ? ' stroke="#ffffff" stroke-width="2"' : "";
-          const tip = "Step #" + s.index + (s.model ? " (" + s.model + ")" : "") + " · 总输入 " + fmtTok(s.totalInputTokens) + " → 输出 " + fmtTok(outTok) + (reasTok ? " + 思考 " + fmtTok(reasTok) : "") + " → 下步ΔIn " + fmtSignedTok(s.nextDeltaIn);
+          const tip = "Step #" + s.index + (s.model ? " (" + s.model + ")" : "") + " · " + (ARCH_LABEL[s.archetype] || "") + " · 输出 " + fmtTok(outTok) + (reasTok ? " + 思考 " + fmtTok(reasTok) : "") + " → 下步ΔIn " + fmtSignedTok(s.nextDeltaIn);
           return '<rect class="step-bar" data-step="' + s.index + '" x="' + bx.toFixed(1) + '" y="' + by.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + bh.toFixed(1) + '" fill="#34d399"' + sel + '><title>' + tip + '</title></rect>' +
             (rh > 0 ? '<rect class="step-bar" data-step="' + s.index + '" x="' + bx.toFixed(1) + '" y="' + Math.max(topY, by - rh).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + rh.toFixed(1) + '" fill="#818cf8" opacity="0.85"><title>' + tip + '</title></rect>' : "");
         }).join("");
-
         const deltaBars = steps.map((s, i) => {
           const d = s.nextDeltaIn;
           if (d === null || d === undefined || d === 0) return "";
@@ -732,25 +986,23 @@
           const bh = Math.max(3, (-d / maxNegDelta) * negH);
           return '<rect class="step-bar" data-step="' + s.index + '" x="' + bx.toFixed(1) + '" y="' + midY + '" width="' + bw.toFixed(1) + '" height="' + bh.toFixed(1) + '" fill="#f26444"' + sel + '><title>' + tip + ' (剪枝/压缩回落)</title></rect>';
         }).join("");
-
         const markerSvg = markers.map((m, idx) => {
           const stepPos = Math.min(steps.length - 1, Math.max(0, m.stepIndex));
           const mx = padL + stepPos * stepW;
           const col = m.type === "ea" ? "#f26444" : "#e8b243";
-          const ly = 14 + (idx % 2) * 12;
+          const ly = 26 + (idx % 2) * 11;
           return '<line x1="' + mx.toFixed(1) + '" y1="' + topY + '" x2="' + mx.toFixed(1) + '" y2="' + (midY + negH) + '" stroke="' + col + '" stroke-width="1.3" stroke-dasharray="4,3"/>' +
             '<text x="' + (mx + 4).toFixed(1) + '" y="' + ly + '" fill="' + col + '" font-size="10" class="mono">' + esc(m.label) + "</text>";
         }).join("");
-
         const xLabels = steps.map((s, i) => {
           if (steps.length > 24 && i % Math.ceil(steps.length / 16) !== 0 && i !== steps.length - 1) return "";
           return '<text x="' + xOf(i).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="middle" fill="#8b96b0" font-size="10" class="mono">#' + s.index + "</text>";
         }).join("");
-
         return '<svg class="trace-svg" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + " " + H + '">' +
+          '<text x="' + (padL - 6) + '" y="13" text-anchor="end" fill="#8b96b0" font-size="9" class="mono">步态</text>' +
+          buildAlignedArchStrip(steps, padL, stepW, stripY) +
           '<line x1="' + padL + '" y1="' + (topY + topH) + '" x2="' + (W - padR) + '" y2="' + (topY + topH) + '" stroke="rgba(242,236,224,0.2)"/>' +
           '<text x="' + (padL - 6) + '" y="' + (topY + 8) + '" text-anchor="end" fill="#34d399" font-size="10" class="mono">Out ' + fmtTok(maxOut) + '</text>' +
-          '<text x="' + (padL - 6) + '" y="' + (topY + topH + 3) + '" text-anchor="end" fill="#8b96b0" font-size="10" class="mono">0</text>' +
           '<line x1="' + padL + '" y1="' + midY + '" x2="' + (W - padR) + '" y2="' + midY + '" stroke="rgba(242,236,224,0.32)"/>' +
           '<text x="' + (padL - 6) + '" y="' + (midY - posH + 8) + '" text-anchor="end" fill="#e8b243" font-size="10" class="mono">+' + fmtTok(maxPosDelta) + '</text>' +
           '<text x="' + (padL - 6) + '" y="' + (midY + 3) + '" text-anchor="end" fill="#8b96b0" font-size="10" class="mono">ΔIn 0</text>' +
@@ -768,6 +1020,12 @@
           ? '<div class="archived-banner">该会话已由冷热分层轮转归档：永久保留全局/项目/会话级汇总指标，单步工具轨迹已释放磁盘空间。</div>'
           : (s.partialDetail ? '<div class="archived-banner">该会话早期步骤已归档至冷层，汇总指标为全量累计，下方时间轴展示最近热层轨迹。</div>' : "");
 
+        const valueStripHtml = '<div class="value-strip">' +
+          '<div class="value-box"><div class="vk">交付节奏 / 碎步</div><div class="vv mono">' + (s.stepsPerTurn || 0) + ' 步/轮 · 碎 ' + (s.microStepPct ?? 0) + '%</div></div>' +
+          '<div class="value-box"><div class="vk">写步均出 / 思考占比</div><div class="vv mono">' + fmtTok(s.writeAvgOutput || s.avgOutputPerStep) + ' · ' + (s.reasoningRatioPct ?? 0) + '%</div></div>' +
+          '<div class="value-box"><div class="vk">单位成本 / Cache</div><div class="vv mono">' + fmtTok(s.rawInputPer1kOut || 0) + '/1k · ' + s.cacheHitRatePct + '%</div></div>' +
+          '<div class="value-box"><div class="vk">EA 剪枝 & 守卫</div><div class="vv mono" style="color:#34d399;">' + (s.pruneSavedTokens > 0 ? "-" + fmtTok(s.pruneSavedTokens) + " tok" : "0 剪枝") + ' · 守卫 ' + fmtInt(s.interventionsCount) + '</div></div></div>';
+
         const impactsHtml = (d.eaImpacts || []).length > 0
           ? '<div><div class="section-title" style="margin-bottom:6px;">EA 操作与守卫前后 3 步对照</div><table><thead><tr><th>节点</th><th>动作</th><th>前 3 步 Tools/Step</th><th>后 3 步 Tools/Step</th><th>前 3 步均上下文</th><th>后 3 步均上下文</th></tr></thead><tbody>' +
             d.eaImpacts.map((im) => '<tr><td class="mono">Step #' + im.stepIndex + '</td><td><span class="tag ' + (im.type === "ea" ? "ea" : "sprint") + '">' + esc(im.label) + '</span></td><td class="mono">' + im.beforeToolsPerStep + '</td><td class="mono"><strong>' + im.afterToolsPerStep + '</strong></td><td class="mono">' + fmtTok(im.beforeAvgContext) + '</td><td class="mono"><strong>' + fmtTok(im.afterAvgContext) + "</strong></td></tr>").join("") + "</tbody></table></div>"
@@ -775,11 +1033,11 @@
 
         const deltaClass = selStep && selStep.nextDeltaIn !== null ? (selStep.nextDeltaIn < 0 ? "pos" : selStep.nextDeltaIn > 15000 ? "neg" : "") : "";
         const inspectorHtml = selStep
-          ? '<div class="inspector"><div class="section-head"><span class="section-title">Step #' + selStep.index + ' (Turn ' + (selStep.turnIndex || 1) + ') 明细（点击图表或下方流水行切换）</span><span class="mono" style="font-size:11px;color:var(--ink-subtle);">' + fmtTime(selStep.ts) + (selStep.model ? ' · ' + esc(selStep.model) : '') + (selStep.durationMs ? ' · ' + fmtMs(selStep.durationMs) : '') + ' · ' + esc(selStep.finish) + '</span></div>' +
+          ? '<div class="inspector"><div class="section-head"><span class="section-title">Step #' + selStep.index + ' (Turn ' + (selStep.turnIndex || 1) + ') · <span class="tag">' + esc(ARCH_LABEL[selStep.archetype] || selStep.archetype || "-") + '</span></span><span class="mono" style="font-size:11px;color:var(--ink-subtle);">' + fmtTime(selStep.ts) + (selStep.model ? ' · ' + esc(selStep.model) : '') + (selStep.durationMs ? ' · ' + fmtMs(selStep.durationMs) : '') + ' · ' + esc(selStep.finish) + '</span></div>' +
             '<div class="inspector-grid">' +
               '<div class="mini-stat"><div class="k">本步输入 (Cache%)</div><div class="v num">' + fmtTok(selStep.totalInputTokens) + ' <span style="font-size:12px;color:var(--ink-muted);">(' + (selStep.cacheHitRatePct || 0) + '%)</span></div></div>' +
-              '<div class="mini-stat"><div class="k">本步输出 (含推理)</div><div class="v num" style="color:var(--forest);">' + fmtTok(selStep.outputTokens) + (selStep.reasoningTokens ? ' <span style="font-size:12px;color:var(--ink-muted);">/' + fmtTok(selStep.reasoningTokens) + '</span>' : "") + '</div></div>' +
-              '<div class="mini-stat"><div class="k">喂给下步新增输入 ΔIn</div><div class="v num ' + deltaClass + '">' + fmtSignedTok(selStep.nextDeltaIn) + '</div></div>' +
+              '<div class="mini-stat"><div class="k">本步输出 / 思考</div><div class="v num" style="color:var(--forest);">' + fmtTok(selStep.outputTokens) + (selStep.reasoningTokens ? ' <span style="font-size:12px;color:var(--ink-muted);">/' + fmtTok(selStep.reasoningTokens) + '</span>' : "") + '</div></div>' +
+              '<div class="mini-stat"><div class="k">喂给下步新增 ΔIn</div><div class="v num ' + deltaClass + '">' + fmtSignedTok(selStep.nextDeltaIn) + '</div></div>' +
               '<div class="mini-stat"><div class="k">工具 / 代码行</div><div class="v num">' + selStep.toolCount + 't · <span class="pos">+' + selStep.linesAdded + '</span>/<span class="neg">-' + selStep.linesDeleted + '</span></div></div>' +
             '</div>' +
             (selStep.toolNames.length ? '<div style="font-size:11.5px;color:var(--ink-muted);">工具清单：<div class="chips">' + selStep.toolNames.map((t) => '<span class="chip mono">' + esc(t) + "</span>").join("") + "</div></div>" : "") +
@@ -793,19 +1051,19 @@
           ? '<div class="inspector"><div class="section-head"><span class="section-title">逐步 / 逐轮 Token 输入输出流水</span><div class="seg" id="ioTableSeg"><button data-tab="steps" class="' + (state.ioTableTab === "steps" ? "active" : "") + '">按步 (' + d.steps.length + ')</button><button data-tab="turns" class="' + (state.ioTableTab === "turns" ? "active" : "") + '">按轮 (' + (d.turns || []).length + ')</button></div></div>' +
             '<div style="max-height:260px;overflow-y:auto;">' +
             (state.ioTableTab === "steps"
-              ? '<table><thead><tr><th>Step</th><th>本步总输入</th><th>Cache%</th><th>输出 / 思考</th><th>→ 下步新增 ΔIn</th><th>工具</th><th>代码行</th></tr></thead><tbody>' +
+              ? '<table><thead><tr><th>Step</th><th>步态</th><th>本步输入</th><th>Cache%</th><th>输出 / 思考</th><th>→ 下步 ΔIn</th><th>工具</th><th>代码行</th></tr></thead><tbody>' +
                 d.steps.slice().reverse().map((st) => {
                   const activeRow = state.selectedStepIndex === st.index ? " active-row" : "";
                   const dCls = st.nextDeltaIn === null ? "" : (st.nextDeltaIn < 0 ? "pos" : st.nextDeltaIn > 15000 ? "neg" : "");
                   return '<tr class="clickable' + activeRow + '" data-jump-step="' + st.index + '">' +
                     '<td class="mono">#' + st.index + ' <span style="color:var(--ink-subtle);">T' + (st.turnIndex || 1) + '</span></td>' +
+                    '<td><span class="tag">' + esc(ARCH_LABEL[st.archetype] || "-") + '</span></td>' +
                     '<td class="mono">' + fmtTok(st.totalInputTokens) + '</td>' +
                     '<td class="mono">' + (st.cacheHitRatePct || 0) + '%</td>' +
                     '<td class="mono"><strong>' + fmtTok(st.outputTokens) + '</strong>' + (st.reasoningTokens ? ' <span style="color:var(--ink-subtle);">/ ' + fmtTok(st.reasoningTokens) + '</span>' : '') + '</td>' +
                     '<td class="mono ' + dCls + '">' + fmtSignedTok(st.nextDeltaIn) + '</td>' +
                     '<td class="mono">' + st.toolCount + '</td>' +
-                    '<td class="mono"><span class="pos">+' + st.linesAdded + '</span>/<span class="neg">-' + st.linesDeleted + '</span></td>' +
-                    '</tr>';
+                    '<td class="mono"><span class="pos">+' + st.linesAdded + '</span>/<span class="neg">-' + st.linesDeleted + '</span></td></tr>';
                 }).join("") + '</tbody></table>'
               : '<table><thead><tr><th>Turn</th><th>步数范围</th><th>起始/峰值输入</th><th>Cache%</th><th>本轮总输出</th><th>→ 下轮ΔIn</th><th>工具</th><th>代码行</th></tr></thead><tbody>' +
                 (d.turns || []).slice().reverse().map((t) => {
@@ -818,8 +1076,7 @@
                     '<td class="mono"><strong>' + fmtTok(t.outputTokens) + '</strong></td>' +
                     '<td class="mono ' + dCls + '">' + fmtSignedTok(t.nextTurnDeltaIn) + '</td>' +
                     '<td class="mono">' + t.toolCalls + '</td>' +
-                    '<td class="mono"><span class="pos">+' + t.linesAdded + '</span>/<span class="neg">-' + t.linesDeleted + '</span></td>' +
-                    '</tr>';
+                    '<td class="mono"><span class="pos">+' + t.linesAdded + '</span>/<span class="neg">-' + t.linesDeleted + '</span></td></tr>';
                 }).join("") + '</tbody></table>') +
             '</div></div>'
           : "";
@@ -834,18 +1091,17 @@
           '</div></div></div>';
 
         const legendHtml = state.traceMode === "io"
-          ? '<span><i class="sw" style="background:#34d399;"></i>上轨绿：输出 Output</span><span><i class="sw" style="background:#818cf8;"></i>上轨紫：思考 Reasoning</span><span><i class="sw" style="background:#e8b243;"></i>下轨正柱：喂给下步 (+ΔIn)</span><span><i class="sw" style="background:#f26444;"></i>下轨负柱：剪枝/压缩回落 (-ΔIn)</span>'
-          : '<span><i class="sw" style="background:#e8b243;"></i>上下文总 Token</span><span><i class="sw" style="background:#34d399;"></i>KV-Cache 命中 / 批处理步</span><span><i class="sw" style="background:#f26444;"></i>低效/失败步 / EA 命令时间点</span>';
+          ? '<span><i class="sw" style="background:#34d399;"></i>输出 Output</span><span><i class="sw" style="background:#818cf8;"></i>思考 Reasoning</span><span><i class="sw" style="background:#e8b243;"></i>下步 +ΔIn</span><span><i class="sw" style="background:#f26444;"></i>剪枝/压缩 -ΔIn</span>'
+          : '<span><i class="sw" style="background:#e8b243;"></i>上下文总 Token</span><span><i class="sw" style="background:#34d399;"></i>Cache / 批处理</span><span><i class="sw" style="background:#22d3ee;"></i>高产出写</span><span><i class="sw" style="background:#f26444;"></i>失败重试 / EA 标记</span>';
         const chartSvg = state.traceMode === "io" ? buildIoSvg(d) : buildTraceSvg(d);
 
         panel.innerHTML =
           '<div class="trace-console"><div class="trace-head"><div>' +
             '<div class="trace-title">' + esc(displayTitle(s)) + '</div>' +
-            '<div class="trace-sub"><span class="mono">' + esc(s.sessionID) + '</span><button class="btn" id="copySidBtn" style="padding:1px 7px;font-size:11px;" type="button">复制 ID</button>' + (s.model ? '<span>Model: ' + esc(s.model) + '</span>' : "") + '</div>' +
-            '<div class="trace-badges"><span>项目: ' + esc(s.projectName) + '</span><span>Profile: ' + esc(s.profile) + '</span><span>' + s.turns + ' 轮 · ' + s.steps + ' 步 · ' + s.toolCalls + ' 工具</span><span>均出 ' + fmtTok(s.avgOutputPerStep) + ' / 均ΔIn +' + fmtTok(s.avgDeltaInPerStep) + '</span><span>Cache ' + s.cacheHitRatePct + '%</span><span>耗时 ' + fmtDur(s.durationSec) + '</span><span>代码 +' + s.linesAdded + ' / -' + s.linesDeleted + '</span>' + (s.pruneSavedTokens > 0 ? '<span style="color:#34d399;">剪枝省 ' + fmtTok(s.pruneSavedTokens) + ' tok</span>' : "") + '</div>' +
-          '</div><div class="seg" id="traceModeSeg" style="border-color:rgba(242,236,224,0.28);"><button data-mode="context" class="' + (state.traceMode === "context" ? "active" : "") + '" style="color:#f2ece0;">上下文 & 工具</button><button data-mode="io" class="' + (state.traceMode === "io" ? "active" : "") + '" style="color:#f2ece0;">步级 I/O 吞吐</button></div></div>' +
-          archivedNote +
-          '<div class="legend" style="margin-top:8px;">' + legendHtml + '</div>' +
+            '<div class="trace-sub"><span class="mono">' + esc(s.sessionID) + '</span><button class="btn" id="copySidBtn" style="padding:1px 7px;font-size:11px;" type="button">复制 ID</button>' + (s.model ? '<span>Model: ' + esc(s.model) + '</span>' : "") + '<span>项目: ' + esc(s.projectName) + '</span><span>耗时 ' + fmtDur(s.durationSec) + '</span></div>' +
+          '</div><div class="seg" id="traceModeSeg" style="border-color:rgba(242,236,224,0.28);"><button data-mode="context" class="' + (state.traceMode === "context" ? "active" : "") + '" style="color:#f2ece0;">上下文 & 步态</button><button data-mode="io" class="' + (state.traceMode === "io" ? "active" : "") + '" style="color:#f2ece0;">步级 I/O & 思考</button></div></div>' +
+          valueStripHtml + archivedNote +
+          '<div class="legend" style="margin-top:6px;">' + legendHtml + '</div>' +
           '<div class="chart-wrap">' + chartSvg + '</div></div>' +
           '<div class="detail-body">' + inspectorHtml + ioLedgerHtml + impactsHtml + summaryFooter + '</div>';
 
@@ -858,74 +1114,50 @@
           });
         }
         panel.querySelectorAll("#traceModeSeg button").forEach((btn) => {
-          btn.addEventListener("click", () => {
-            state.traceMode = btn.getAttribute("data-mode") || "context";
-            renderDetail();
-          });
+          btn.addEventListener("click", () => { state.traceMode = btn.getAttribute("data-mode") || "context"; renderDetail(); });
         });
         panel.querySelectorAll("#ioTableSeg button").forEach((btn) => {
-          btn.addEventListener("click", () => {
-            state.ioTableTab = btn.getAttribute("data-tab") || "steps";
-            renderDetail();
-          });
+          btn.addEventListener("click", () => { state.ioTableTab = btn.getAttribute("data-tab") || "steps"; renderDetail(); });
         });
         panel.querySelectorAll("tr[data-jump-step]").forEach((tr) => {
-          tr.addEventListener("click", () => {
-            state.selectedStepIndex = Number(tr.getAttribute("data-jump-step"));
-            renderDetail();
-          });
+          tr.addEventListener("click", () => { state.selectedStepIndex = Number(tr.getAttribute("data-jump-step")); renderDetail(); });
         });
         const chartWrap = panel.querySelector(".chart-wrap");
         if (chartWrap) chartWrap.scrollLeft = chartWrap.scrollWidth;
         panel.querySelectorAll(".step-bar").forEach((bar) => {
-          bar.addEventListener("click", () => {
-            state.selectedStepIndex = Number(bar.getAttribute("data-step"));
-            renderDetail();
-          });
+          bar.addEventListener("click", () => { state.selectedStepIndex = Number(bar.getAttribute("data-step")); renderDetail(); });
         });
       }
+
       document.getElementById("projectSelect").addEventListener("change", (e) => { state.project = e.target.value; fetchOverview(); });
       document.getElementById("modelSelect").addEventListener("change", (e) => { state.model = e.target.value; fetchOverview(); });
-      document.getElementById("roleSeg").querySelectorAll("button").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          document.getElementById("roleSeg").querySelectorAll("button").forEach((b) => b.classList.remove("active"));
-          btn.classList.add("active");
-          state.role = btn.getAttribute("data-val") || "";
-          fetchOverview();
-        });
+      document.getElementById("noiseBtn").addEventListener("click", (e) => {
+        state.excludeNoise = !state.excludeNoise;
+        e.currentTarget.classList.toggle("active", state.excludeNoise);
+        fetchOverview();
       });
-      document.getElementById("profileSeg").querySelectorAll("button").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          document.getElementById("profileSeg").querySelectorAll("button").forEach((b) => b.classList.remove("active"));
-          btn.classList.add("active");
-          state.profile = btn.getAttribute("data-val") || "";
-          fetchOverview();
-        });
+      document.getElementById("alertBtn").addEventListener("click", (e) => {
+        state.onlyAlert = !state.onlyAlert;
+        e.currentTarget.classList.toggle("active", state.onlyAlert);
+        fetchOverview();
       });
-      document.getElementById("rangeSeg").querySelectorAll("button").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          document.getElementById("rangeSeg").querySelectorAll("button").forEach((b) => b.classList.remove("active"));
-          btn.classList.add("active");
-          state.range = Number(btn.getAttribute("data-val")) || 0;
-          fetchOverview();
+      const wireSeg = (id, onPick) => {
+        document.getElementById(id).querySelectorAll("button").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            document.getElementById(id).querySelectorAll("button").forEach((b) => b.classList.remove("active"));
+            btn.classList.add("active");
+            onPick(btn);
+          });
         });
-      });
-      document.getElementById("breakdownTab").querySelectorAll("button").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          document.getElementById("breakdownTab").querySelectorAll("button").forEach((b) => b.classList.remove("active"));
-          btn.classList.add("active");
-          state.breakdownTab = btn.getAttribute("data-tab") || "projects";
-          renderBreakdown();
-        });
-      });
-      document.getElementById("trendTab").querySelectorAll("button").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          document.getElementById("trendTab").querySelectorAll("button").forEach((b) => b.classList.remove("active"));
-          btn.classList.add("active");
-          state.trendTab = btn.getAttribute("data-tab") || "efficiency";
-          renderTrend(state.overview?.dailyTrend || []);
-        });
-      });
+      };
+      wireSeg("roleSeg", (b) => { state.role = b.getAttribute("data-val") || ""; fetchOverview(); });
+      wireSeg("profileSeg", (b) => { state.profile = b.getAttribute("data-val") || ""; fetchOverview(); });
+      wireSeg("rangeSeg", (b) => { state.range = Number(b.getAttribute("data-val")) || 0; fetchOverview(); });
+      wireSeg("granSeg", (b) => { state.granularity = b.getAttribute("data-val") || "day"; fetchOverview(); });
+      wireSeg("archTab", (b) => { state.archTab = b.getAttribute("data-tab") || "byDay"; renderArchetypes(state.overview?.archetypeComposition || {}); });
+      wireSeg("trendTab", (b) => { state.trendTab = b.getAttribute("data-tab") || "rhythm"; renderTrend(state.overview?.trendSeries || state.overview?.dailyTrend || []); });
+      wireSeg("breakdownTab", (b) => { state.breakdownTab = b.getAttribute("data-tab") || "models"; renderBreakdown(); });
+
       let searchTimer = null;
       document.getElementById("searchInput").addEventListener("input", (e) => {
         clearTimeout(searchTimer);

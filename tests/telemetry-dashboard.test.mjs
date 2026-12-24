@@ -334,3 +334,65 @@ test("TelemetryAggregator supports model/role filtering, step-level distribution
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test("Observatory analytics: 5 archetypes, North Star KPIs, noise filtering, 6h granularity, insights, and session radar", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ea-obs-"));
+  try {
+    const logPath = path.join(tmpDir, "effective-agents.jsonl");
+    const now = Date.now();
+    const lines = [
+      // Healthy interactive session
+      { ts: now - 7200_000, kind: "session.meta", sessionID: "ses_good", projectDir: "/repo/core" },
+      { ts: now - 7100_000, kind: "turn.started", sessionID: "ses_good", turnIndex: 1 },
+      { ts: now - 7000_000, kind: "step.ended", sessionID: "ses_good", model: "gemini-4-neon", agent: "build", finish: "tool-calls", totalInputTokens: 20000, cacheReadTokens: 16000, rawInputTokens: 4000, outputTokens: 120, toolCount: 4, batched: true, toolNames: ["read", "read", "grep", "glob"] },
+      { ts: now - 6900_000, kind: "step.ended", sessionID: "ses_good", model: "gemini-4-neon", agent: "build", finish: "tool-calls", totalInputTokens: 24000, cacheReadTokens: 20000, rawInputTokens: 4000, outputTokens: 2000, toolCount: 1, toolNames: ["edit"], filesWrittenCount: 1, linesAdded: 40, linesDeleted: 5 },
+      { ts: now - 6800_000, kind: "step.ended", sessionID: "ses_good", model: "gemini-4-neon", agent: "build", finish: "stop", totalInputTokens: 25000, cacheReadTokens: 22000, rawInputTokens: 3000, outputTokens: 80, toolCount: 0 },
+      // Alert session with retries and micro-steps
+      { ts: now - 30_000, kind: "session.meta", sessionID: "ses_alert", projectDir: "/repo/core" },
+      { ts: now - 25_000, kind: "step.ended", sessionID: "ses_alert", model: "gemini-4-neon", agent: "build", finish: "tool-calls", totalInputTokens: 10000, cacheReadTokens: 5000, rawInputTokens: 5000, outputTokens: 60, toolCount: 1, toolNames: ["read"] },
+      { ts: now - 20_000, kind: "step.ended", sessionID: "ses_alert", model: "gemini-4-neon", agent: "build", finish: "tool-calls", totalInputTokens: 11000, cacheReadTokens: 5000, rawInputTokens: 6000, outputTokens: 50, toolCount: 1, failedToolCount: 1, toolNames: ["shell"] },
+      { ts: now - 15_000, kind: "step.ended", sessionID: "ses_alert", model: "gemini-4-neon", agent: "build", finish: "tool-calls", totalInputTokens: 12000, cacheReadTokens: 6000, rawInputTokens: 6000, outputTokens: 55, toolCount: 1, failedToolCount: 1, toolNames: ["shell"] },
+      // Noisy automated single-tool session (no code changes, low output)
+      { ts: now - 3600_000, kind: "session.meta", sessionID: "ses_auto", projectDir: "/repo/core" },
+      { ts: now - 3500_000, kind: "step.ended", sessionID: "ses_auto", model: "gpt-6-astra", agent: "build", finish: "tool-calls", totalInputTokens: 8000, cacheReadTokens: 6000, rawInputTokens: 2000, outputTokens: 120, toolCount: 1, toolNames: ["execute"] },
+      { ts: now - 3400_000, kind: "step.ended", sessionID: "ses_auto", model: "gpt-6-astra", agent: "build", finish: "stop", totalInputTokens: 9000, cacheReadTokens: 7000, rawInputTokens: 2000, outputTokens: 100, toolCount: 1, toolNames: ["execute"] },
+    ];
+    fs.writeFileSync(logPath, `${lines.map((l) => JSON.stringify(l)).join("\n")}\n`, "utf8");
+
+    const agg = new TelemetryAggregator(logPath, { dbPath: null });
+    const all = agg.getOverview({ granularity: "6h" });
+    assert.equal(all.sessions.length, 3);
+    assert.equal(all.granularity, "6h");
+    assert.ok(all.trendSeries.length >= 1);
+    assert.ok(all.insights.headline.includes("每轮"));
+    assert.ok(all.sparklines.stepsPerTurn.length >= 1);
+    assert.ok(all.archetypeComposition.byModel.length === 2);
+
+    const goodSess = all.sessions.find((s) => s.sessionID === "ses_good");
+    assert.deepEqual(goodSess.archetypeStrip, ["B", "W", "L"]);
+    const alertSess = all.sessions.find((s) => s.sessionID === "ses_alert");
+    assert.equal(alertSess.status, "alert");
+    assert.deepEqual(alertSess.archetypeStrip, ["M", "R", "R"]);
+    const autoSess = all.sessions.find((s) => s.sessionID === "ses_auto");
+    assert.equal(autoSess.isNoisyAuto, true);
+
+    // Exclude noisy automated sessions
+    const clean = agg.getOverview({ excludeNoise: true });
+    assert.equal(clean.sessions.length, 2);
+    assert.equal(clean.noiseExcludedCount, 1);
+    assert.ok(clean.kpis.writeAvgOutput >= 2000);
+    assert.ok(clean.kpis.rawInputPer1kOut > 0);
+
+    // Filter to alert sessions only
+    const alerts = agg.getOverview({ onlyAlert: true });
+    assert.equal(alerts.sessions.length, 1);
+    assert.equal(alerts.sessions[0].sessionID, "ses_alert");
+
+    // Filter by archetype
+    const retries = agg.getOverview({ archetype: "retry" });
+    assert.equal(retries.sessions.length, 1);
+    assert.equal(retries.sessions[0].sessionID, "ses_alert");
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

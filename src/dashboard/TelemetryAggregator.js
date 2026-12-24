@@ -2,6 +2,16 @@ import fs from "node:fs";
 import path from "node:path";
 import { DEFAULT_OPENCODE_DB_PATH, OpencodeDbReader } from "./OpencodeDbReader.js";
 import {
+  classifyStepArchetype,
+  compute6hTrendFromSteps,
+  computeArchetypeComposition,
+  computeGuardUplift,
+  computeSessionRadar,
+  computeStepAnalytics,
+  generateAutoInsights,
+  summarizeTrendBucket,
+} from "./ObservatoryMetrics.js";
+import {
   deriveRollupPath,
   formatDayKey,
   loadRollup,
@@ -86,58 +96,6 @@ function ensureDayBucket(map, dayKey) {
   return map[dayKey];
 }
 
-function percentile(sortedArr, p) {
-  if (!sortedArr || sortedArr.length === 0) return 0;
-  const idx = Math.min(sortedArr.length - 1, Math.max(0, Math.floor((sortedArr.length - 1) * p)));
-  return sortedArr[idx];
-}
-
-function computeStepDistribution(steps) {
-  if (!steps || steps.length === 0) {
-    return {
-      medianOutputPerStep: 0,
-      p90OutputPerStep: 0,
-      smallOutputPct: 0,
-      largeOutputPct: 0,
-      avgReasoningPerStep: 0,
-      reasoningRatioPct: 0,
-      medianDurationMs: 0,
-    };
-  }
-  const n = steps.length;
-  const outs = new Array(n);
-  const durs = [];
-  let smallCnt = 0;
-  let largeCnt = 0;
-  let totalOut = 0;
-  let totalReas = 0;
-  for (let i = 0; i < n; i += 1) {
-    const st = steps[i];
-    const o = safeNum(st.outputTokens);
-    const r = safeNum(st.reasoningTokens);
-    outs[i] = o;
-    totalOut += o;
-    totalReas += r;
-    if (o < 100) smallCnt += 1;
-    if (o >= 1000) largeCnt += 1;
-    if (st.durationMs !== null && st.durationMs !== undefined && st.durationMs >= 0 && st.durationMs < 600_000) {
-      durs.push(st.durationMs);
-    }
-  }
-  outs.sort((a, b) => a - b);
-  durs.sort((a, b) => a - b);
-  const denom = totalOut + totalReas;
-  return {
-    medianOutputPerStep: Math.round(percentile(outs, 0.5)),
-    p90OutputPerStep: Math.round(percentile(outs, 0.9)),
-    smallOutputPct: +((smallCnt / n) * 100).toFixed(1),
-    largeOutputPct: +((largeCnt / n) * 100).toFixed(1),
-    avgReasoningPerStep: Math.round(totalReas / n),
-    reasoningRatioPct: denom > 0 ? +((totalReas / denom) * 100).toFixed(1) : 0,
-    medianDurationMs: durs.length > 0 ? Math.round(percentile(durs, 0.5)) : 0,
-  };
-}
-
 /**
  * High-efficiency, mtime-cached aggregator for Effective Agents telemetry.
  * Combines:
@@ -220,15 +178,29 @@ export class TelemetryAggregator {
   }
 
   /**
-   * Return overview payload (global KPIs + filtered KPIs + project/model/role/profile breakdowns + daily trend + period comparison + sessions).
+   * Return overview payload (global KPIs + filtered KPIs + North Star analytics + archetype composition + dual-granularity trend + insights + sessions).
    */
-  getOverview({ project = "", profile = "", model = "", role = "", rangeHours = 0, query = "" } = {}) {
+  getOverview({
+    project = "",
+    profile = "",
+    model = "",
+    role = "",
+    rangeHours = 0,
+    query = "",
+    excludeNoise = false,
+    granularity = "day",
+    archetype = "",
+    onlyAlert = false,
+  } = {}) {
     const data = this.load();
     const now = Date.now();
     const minTs = rangeHours > 0 ? now - rangeHours * 3600_000 : 0;
     const q = String(query || "").trim().toLowerCase();
     const normRole = role === "main" || role === "sub" ? role : "";
+    const normGranularity = granularity === "6h" ? "6h" : "day";
+    const normArch = ["batch", "write", "micro", "retry", "light"].includes(archetype) ? archetype : "";
 
+    let noiseExcludedCount = 0;
     const filtered = data.sessions.filter((s) => {
       if (minTs > 0 && s.lastTs < minTs) return false;
       if (project && s.projectName !== project && s.projectDir !== project) return false;
@@ -239,6 +211,11 @@ export class TelemetryAggregator {
         const hasModel = s.model === model || (Array.isArray(s.models) && s.models.includes(model));
         if (!hasModel) return false;
       }
+      if (excludeNoise && s.isNoisyAuto) {
+        noiseExcludedCount += 1;
+        return false;
+      }
+      if (onlyAlert && s.status !== "alert") return false;
       if (q) {
         const hay = `${s.title || ""} ${s.sessionID} ${s.projectName} ${s.profile} ${s.agent} ${s.model || ""} ${(s.models || []).join(" ")}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -246,32 +223,71 @@ export class TelemetryAggregator {
       return true;
     });
 
-    // Collect filtered hot steps (accurately split by step-level model & time range)
+    // Collect filtered hot steps & EA impacts
     const filteredSteps = [];
+    const filteredImpacts = [];
+    const archMatchSessions = normArch ? new Set() : null;
     for (const s of filtered) {
       const detail = data.detailsBySession.get(s.sessionID);
+      if (detail?.eaImpacts?.length) {
+        for (const im of detail.eaImpacts) {
+          if (minTs > 0 && im.ts < minTs) continue;
+          filteredImpacts.push(im);
+        }
+      }
       if (!detail || !detail.steps || detail.steps.length === 0) continue;
       for (const st of detail.steps) {
         if (minTs > 0 && st.ts < minTs) continue;
         if (model && (st.model || s.model || "unknown") !== model) continue;
-        filteredSteps.push({
+        const stepObj = {
           ...st,
           sessionID: s.sessionID,
           isSubagent: s.isSubagent,
           projectName: s.projectName,
           model: st.model || s.model || "unknown",
-        });
+        };
+        if (normArch && stepObj.archetype === normArch) {
+          archMatchSessions.add(s.sessionID);
+        }
+        filteredSteps.push(stepObj);
       }
     }
 
-    const isFiltered = Boolean(project || profile || model || normRole || rangeHours > 0 || q);
-    const projectBreakdown = computeProjectBreakdown(filtered);
+    const finalSessions = normArch
+      ? filtered.filter((s) => archMatchSessions.has(s.sessionID))
+      : filtered;
+    const isFiltered = Boolean(project || profile || model || normRole || rangeHours > 0 || q || excludeNoise || onlyAlert || normArch);
+    const projectBreakdown = computeProjectBreakdown(finalSessions);
     const dailyTrend = isFiltered
       ? computeDailyTrendFromSteps(filteredSteps, rangeHours)
       : computeDailyTrend(data.byDay, rangeHours, filteredSteps);
-    const baseKpis = isFiltered
-      ? (model && filteredSteps.length > 0 ? computeKpisFromSteps(filteredSteps, filtered) : computeKpis(filtered, filteredSteps))
+    const trendSeries = normGranularity === "6h"
+      ? compute6hTrendFromSteps(filteredSteps, rangeHours)
+      : dailyTrend;
+    const guardUplift = computeGuardUplift(filteredImpacts);
+    const rawKpis = isFiltered
+      ? ((model || excludeNoise) && filteredSteps.length > 0
+          ? computeKpisFromSteps(filteredSteps, finalSessions)
+          : computeKpis(finalSessions, filteredSteps))
       : data.globalKpis;
+    const kpis = { ...rawKpis, ...guardUplift };
+    const periodComparison = computePeriodComparison(filteredSteps, now, rangeHours);
+    const sparkBase = dailyTrend.slice(-7);
+    const sparklines = {
+      stepsPerTurn: sparkBase.map((d) => d.stepsPerTurn || 0),
+      avgToolsPerStep: sparkBase.map((d) => d.avgToolsPerStep || 0),
+      microStepPct: sparkBase.map((d) => d.microStepPct || 0),
+      writeAvgOutput: sparkBase.map((d) => d.writeAvgOutput || d.avgOutputPerStep || 0),
+      rawInputPer1kOut: sparkBase.map((d) => d.rawInputPer1kOut || 0),
+      cacheHitRatePct: sparkBase.map((d) => d.cacheHitRatePct || 0),
+    };
+    const insights = generateAutoInsights({
+      kpis,
+      periodComparison,
+      sessions: finalSessions,
+      filters: { project, profile, model, role: normRole, rangeHours },
+      noiseExcludedCount,
+    });
 
     return {
       generatedAt: now,
@@ -279,17 +295,23 @@ export class TelemetryAggregator {
       logBytes: data.storage.totalBytes,
       storage: data.storage,
       isFiltered,
+      granularity: normGranularity,
+      noiseExcludedCount,
       projects: data.projects,
       models: data.models,
       globalKpis: data.globalKpis,
-      kpis: baseKpis,
+      kpis,
+      insights,
+      sparklines,
+      archetypeComposition: computeArchetypeComposition(filteredSteps),
       projectBreakdown,
-      modelComparison: computeModelComparison(filteredSteps, filtered),
-      roleComparison: computeRoleComparison(filteredSteps, filtered),
-      periodComparison: computePeriodComparison(filteredSteps, now, rangeHours),
+      modelComparison: computeModelComparison(filteredSteps, finalSessions),
+      roleComparison: computeRoleComparison(filteredSteps, finalSessions),
+      periodComparison,
       dailyTrend,
-      profileComparison: computeProfileComparison(filtered),
-      sessions: filtered,
+      trendSeries,
+      profileComparison: computeProfileComparison(finalSessions),
+      sessions: finalSessions,
     };
   }
 
@@ -371,13 +393,17 @@ function computeKpis(sessions, steps = null) {
   const avgReasoningPerStep = totalSteps > 0 ? Math.round(reasoningTokens / totalSteps) : 0;
   const reasoningDenom = outputTokens + reasoningTokens;
   const reasoningRatioPct = reasoningDenom > 0 ? +((reasoningTokens / reasoningDenom) * 100).toFixed(1) : 0;
-  const dist = steps && steps.length > 0 ? computeStepDistribution(steps) : null;
+  const dist = steps && steps.length > 0 ? computeStepAnalytics(steps) : null;
+  const stepsPerTurn = totalTurns > 0 ? +(totalSteps / totalTurns).toFixed(1) : (dist ? dist.stepsPerTurn : 0);
+  const rawInputPer1kOut = outputTokens > 0 ? Math.round((rawInputTokens / outputTokens) * 1000) : 0;
+  const linesPerTurn = totalTurns > 0 ? Math.round((linesAdded + linesDeleted) / totalTurns) : 0;
 
   return {
     sessions: sessions.length,
     projects: projectNames.size,
     totalTurns,
     totalSteps,
+    stepsPerTurn,
     totalTools,
     avgToolsPerStep,
     batchedSteps,
@@ -394,11 +420,20 @@ function computeKpis(sessions, steps = null) {
     avgOutputPerStep,
     medianOutputPerStep: dist ? dist.medianOutputPerStep : avgOutputPerStep,
     p90OutputPerStep: dist ? dist.p90OutputPerStep : 0,
+    writeStepCount: dist ? dist.writeStepCount : 0,
+    writeAvgOutput: dist ? dist.writeAvgOutput : avgOutputPerStep,
+    writeP90Output: dist ? dist.writeP90Output : 0,
     smallOutputPct: dist ? dist.smallOutputPct : 0,
     largeOutputPct: dist ? dist.largeOutputPct : 0,
     avgReasoningPerStep,
     reasoningRatioPct,
     medianDurationMs: dist ? dist.medianDurationMs : 0,
+    rawInputPer1kOut,
+    microStepPct: dist ? dist.microStepPct : 0,
+    retryStepPct: dist ? dist.retryStepPct : 0,
+    mttrSteps: dist ? dist.mttrSteps : 0,
+    archetypePcts: dist ? dist.archetypePcts : { batch: 0, write: 0, micro: 0, retry: 0, light: 0 },
+    linesPerTurn,
     avgDeltaInPerStep,
     cacheHitRatePct,
     filesReadCount,
@@ -461,12 +496,14 @@ function computeKpisFromSteps(steps, sessions) {
     linesAdded += safeNum(st.linesAdded);
     linesDeleted += safeNum(st.linesDeleted);
   }
-  const dist = computeStepDistribution(steps);
+  const dist = computeStepAnalytics(steps);
   return {
     ...base,
     sessions: sessionSet.size || base.sessions,
     projects: projectSet.size || base.projects,
+    totalTurns: dist.turns || base.totalTurns,
     totalSteps: n,
+    stepsPerTurn: dist.stepsPerTurn,
     totalTools,
     avgToolsPerStep: +(totalTools / n).toFixed(2),
     batchedSteps,
@@ -483,11 +520,20 @@ function computeKpisFromSteps(steps, sessions) {
     avgOutputPerStep: Math.round(outputTokens / n),
     medianOutputPerStep: dist.medianOutputPerStep,
     p90OutputPerStep: dist.p90OutputPerStep,
+    writeStepCount: dist.writeStepCount,
+    writeAvgOutput: dist.writeAvgOutput,
+    writeP90Output: dist.writeP90Output,
     smallOutputPct: dist.smallOutputPct,
     largeOutputPct: dist.largeOutputPct,
     avgReasoningPerStep: dist.avgReasoningPerStep,
     reasoningRatioPct: dist.reasoningRatioPct,
     medianDurationMs: dist.medianDurationMs,
+    rawInputPer1kOut: dist.rawInputPer1kOut,
+    microStepPct: dist.microStepPct,
+    retryStepPct: dist.retryStepPct,
+    mttrSteps: dist.mttrSteps,
+    archetypePcts: dist.archetypePcts,
+    linesPerTurn: dist.turns > 0 ? Math.round((linesAdded + linesDeleted) / dist.turns) : 0,
     avgDeltaInPerStep: positiveDeltaInSteps > 0 ? Math.round(positiveDeltaInTotal / positiveDeltaInSteps) : 0,
     cacheHitRatePct: cacheMeasuredInputTokens > 0 ? +((cacheReadTokens / cacheMeasuredInputTokens) * 100).toFixed(1) : 0,
     filesReadCount,
@@ -571,26 +617,37 @@ function computeDailyTrend(byDayMap, rangeHours = 0, hotSteps = []) {
     const denom = d.outputTokens + reasTok;
     const reasoningRatioPct = denom > 0 ? +((reasTok / denom) * 100).toFixed(1) : 0;
     const daySteps = stepsByDay.get(day) || [];
-    const dist = daySteps.length > 0 ? computeStepDistribution(daySteps) : null;
+    const dist = daySteps.length > 0 ? computeStepAnalytics(daySteps) : null;
+    const stepsPerTurn = d.turns > 0 ? +(d.steps / d.turns).toFixed(1) : (dist ? dist.stepsPerTurn : 0);
+    const rawInputPer1kOut = d.outputTokens > 0 ? Math.round((safeNum(d.rawInputTokens) / d.outputTokens) * 1000) : 0;
     return {
       day,
+      label: day.slice(5),
       steps: d.steps,
       turns: d.turns,
+      stepsPerTurn,
       toolCalls: d.toolCalls,
       avgToolsPerStep,
       batchRatePct,
       cacheHitRatePct,
       totalInputTokens: d.totalInputTokens,
+      rawInputTokens: safeNum(d.rawInputTokens),
       outputTokens: d.outputTokens,
       avgOutputPerStep,
       medianOutputPerStep: dist ? dist.medianOutputPerStep : avgOutputPerStep,
       p90OutputPerStep: dist ? dist.p90OutputPerStep : 0,
+      writeAvgOutput: dist ? dist.writeAvgOutput : avgOutputPerStep,
+      writeP90Output: dist ? dist.writeP90Output : 0,
       smallOutputPct: dist ? dist.smallOutputPct : (d.steps > 0 ? +((safeNum(d.smallOutputSteps) / d.steps) * 100).toFixed(1) : 0),
       largeOutputPct: dist ? dist.largeOutputPct : (d.steps > 0 ? +((safeNum(d.largeOutputSteps) / d.steps) * 100).toFixed(1) : 0),
       reasoningTokens: reasTok,
       avgReasoningPerStep,
       reasoningRatioPct,
+      microStepPct: dist ? dist.microStepPct : 0,
+      retryStepPct: dist ? dist.retryStepPct : 0,
+      rawInputPer1kOut,
       medianDurationMs: dist ? dist.medianDurationMs : 0,
+      archetypes: dist ? dist.archetypePcts : { batch: 0, write: 0, micro: 0, retry: 0, light: 0 },
       linesAdded: d.linesAdded,
       linesDeleted: d.linesDeleted,
       eaActionsCount: d.eaActionsCount,
@@ -615,60 +672,7 @@ function computeDailyTrendFromSteps(steps, rangeHours = 0) {
   }
   const limitDays = rangeHours > 0 ? Math.max(1, Math.ceil(rangeHours / 24)) : 30;
   const keys = [...byDay.keys()].sort().slice(-limitDays);
-  return keys.map((day) => {
-    const list = byDay.get(day);
-    const n = list.length;
-    let toolCalls = 0;
-    let batched = 0;
-    let totalInputTokens = 0;
-    let cacheReadTokens = 0;
-    let cacheMeasured = 0;
-    let outputTokens = 0;
-    let reasoningTokens = 0;
-    let linesAdded = 0;
-    let linesDeleted = 0;
-    const turnKeys = new Set();
-    for (const st of list) {
-      toolCalls += safeNum(st.toolCount);
-      if (st.batched) batched += 1;
-      totalInputTokens += safeNum(st.totalInputTokens);
-      cacheReadTokens += safeNum(st.cacheReadTokens);
-      if (st.hasCacheMeasure ?? (st.cacheReadTokens > 0 || st.cacheWriteTokens > 0)) {
-        cacheMeasured += safeNum(st.totalInputTokens);
-      }
-      outputTokens += safeNum(st.outputTokens);
-      reasoningTokens += safeNum(st.reasoningTokens);
-      linesAdded += safeNum(st.linesAdded);
-      linesDeleted += safeNum(st.linesDeleted);
-      if (st.sessionID) turnKeys.add(`${st.sessionID}:${st.turnIndex || 1}`);
-    }
-    const dist = computeStepDistribution(list);
-    return {
-      day,
-      steps: n,
-      turns: turnKeys.size,
-      toolCalls,
-      avgToolsPerStep: +(toolCalls / n).toFixed(2),
-      batchRatePct: +((batched / n) * 100).toFixed(1),
-      cacheHitRatePct: cacheMeasured > 0 ? +((cacheReadTokens / cacheMeasured) * 100).toFixed(1) : 0,
-      totalInputTokens,
-      outputTokens,
-      avgOutputPerStep: Math.round(outputTokens / n),
-      medianOutputPerStep: dist.medianOutputPerStep,
-      p90OutputPerStep: dist.p90OutputPerStep,
-      smallOutputPct: dist.smallOutputPct,
-      largeOutputPct: dist.largeOutputPct,
-      reasoningTokens,
-      avgReasoningPerStep: dist.avgReasoningPerStep,
-      reasoningRatioPct: dist.reasoningRatioPct,
-      medianDurationMs: dist.medianDurationMs,
-      linesAdded,
-      linesDeleted,
-      eaActionsCount: 0,
-      interventionsCount: 0,
-      pruneSavedTokens: 0,
-    };
-  });
+  return keys.map((day) => summarizeTrendBucket(day, day.slice(5), byDay.get(day)));
 }
 
 function summarizeStepGroup(label, steps, sessionCount = 0) {
@@ -678,6 +682,8 @@ function summarizeStepGroup(label, steps, sessionCount = 0) {
       key: label,
       sessions: sessionCount,
       steps: 0,
+      turns: 0,
+      stepsPerTurn: 0,
       toolCalls: 0,
       avgToolsPerStep: 0,
       batchRatePct: 0,
@@ -685,10 +691,15 @@ function summarizeStepGroup(label, steps, sessionCount = 0) {
       avgOutputPerStep: 0,
       medianOutputPerStep: 0,
       p90OutputPerStep: 0,
+      writeAvgOutput: 0,
+      writeP90Output: 0,
       smallOutputPct: 0,
       largeOutputPct: 0,
       avgReasoningPerStep: 0,
       reasoningRatioPct: 0,
+      microStepPct: 0,
+      retryStepPct: 0,
+      rawInputPer1kOut: 0,
       medianDurationMs: 0,
     };
   }
@@ -703,16 +714,18 @@ function summarizeStepGroup(label, steps, sessionCount = 0) {
     toolCalls += safeNum(st.toolCount);
     if (st.batched) batched += 1;
     cacheRead += safeNum(st.cacheReadTokens);
-    if (st.rawInputTokens > 0 || st.cacheReadTokens > 0 || st.cacheWriteTokens > 0) {
+    if (st.hasCacheMeasure ?? (st.cacheReadTokens > 0 || st.cacheWriteTokens > 0)) {
       cacheMeasured += safeNum(st.totalInputTokens);
     }
     outSum += safeNum(st.outputTokens);
   }
-  const dist = computeStepDistribution(steps);
+  const dist = computeStepAnalytics(steps);
   return {
     key: label,
     sessions: sessSet.size || sessionCount,
     steps: n,
+    turns: dist.turns,
+    stepsPerTurn: dist.stepsPerTurn,
     toolCalls,
     avgToolsPerStep: +(toolCalls / n).toFixed(2),
     batchRatePct: +((batched / n) * 100).toFixed(1),
@@ -720,10 +733,15 @@ function summarizeStepGroup(label, steps, sessionCount = 0) {
     avgOutputPerStep: Math.round(outSum / n),
     medianOutputPerStep: dist.medianOutputPerStep,
     p90OutputPerStep: dist.p90OutputPerStep,
+    writeAvgOutput: dist.writeAvgOutput,
+    writeP90Output: dist.writeP90Output,
     smallOutputPct: dist.smallOutputPct,
     largeOutputPct: dist.largeOutputPct,
     avgReasoningPerStep: dist.avgReasoningPerStep,
     reasoningRatioPct: dist.reasoningRatioPct,
+    microStepPct: dist.microStepPct,
+    retryStepPct: dist.retryStepPct,
+    rawInputPer1kOut: dist.rawInputPer1kOut,
     medianDurationMs: dist.medianDurationMs,
   };
 }
@@ -927,10 +945,11 @@ export function aggregateTelemetryRecords(records, options = {}) {
   // 1. Seed archived sessions from cold rollup
   if (rollup?.sessions) {
     for (const [sid, archivedSummary] of Object.entries(rollup.sessions)) {
-      const enriched = applyDbMetadata(
+      const enrichedBase = applyDbMetadata(
         { ...archivedSummary, archived: true, hasStepDetail: false, partialDetail: false },
         dbMeta.get(sid),
       );
+      const enriched = { ...enrichedBase, ...computeSessionRadar(enrichedBase, []) };
       mergedSessionsById.set(sid, enriched);
       detailsBySession.set(sid, {
         summary: enriched,
@@ -1127,7 +1146,7 @@ export function aggregateTelemetryRecords(records, options = {}) {
           ? safeNum(ev.durationMs)
           : (dbStep?.durationMs ?? null);
 
-        steps.push({
+        const stepObj = {
           index: stepIdx,
           turnIndex: currentTurnIndex,
           ts,
@@ -1163,7 +1182,9 @@ export function aggregateTelemetryRecords(records, options = {}) {
           linesDeleted: deleted,
           reasons: Array.isArray(ev.reasons) ? ev.reasons : [],
           structuralSignals: Array.isArray(ev.structuralSignals) ? ev.structuralSignals : [],
-        });
+        };
+        stepObj.archetype = classifyStepArchetype(stepObj);
+        steps.push(stepObj);
       }
     }
 
@@ -1200,7 +1221,7 @@ export function aggregateTelemetryRecords(records, options = {}) {
     }
     const sessionModels = Object.entries(modelCounts).sort((a, b) => b[1] - a[1]).map((e) => e[0]);
     const dominantModel = sessionModels[0] || null;
-    const stepDist = computeStepDistribution(steps);
+    const stepDist = computeStepAnalytics(steps);
     const projectDir = bucket.meta.projectDir || "";
     const projectName = projectDir ? path.basename(projectDir) : "untagged";
 
@@ -1264,7 +1285,9 @@ export function aggregateTelemetryRecords(records, options = {}) {
 
     const archivedBase = mergedSessionsById.get(sessionID);
     const merged = archivedBase ? mergeSessionSummaries(archivedBase, hotSummary) : hotSummary;
-    const enriched = applyDbMetadata(merged, dbMeta.get(sessionID));
+    const enrichedBase = applyDbMetadata(merged, dbMeta.get(sessionID));
+    const radar = computeSessionRadar(enrichedBase, steps);
+    const enriched = { ...enrichedBase, ...radar };
     mergedSessionsById.set(sessionID, enriched);
 
     detailsBySession.set(sessionID, {
@@ -1285,6 +1308,7 @@ export function aggregateTelemetryRecords(records, options = {}) {
   const projectSet = new Set();
   const modelSet = new Set();
   const allHotSteps = [];
+  const allImpacts = [];
   let archivedSessionsCount = 0;
   for (const s of sessions) {
     if (s.projectName) projectSet.add(s.projectName);
@@ -1294,6 +1318,9 @@ export function aggregateTelemetryRecords(records, options = {}) {
     }
     if (s.archived && !s.hasStepDetail) archivedSessionsCount += 1;
     const det = detailsBySession.get(s.sessionID);
+    if (det?.eaImpacts?.length) {
+      for (const im of det.eaImpacts) allImpacts.push(im);
+    }
     if (det?.steps?.length) {
       for (const st of det.steps) {
         allHotSteps.push({ ...st, sessionID: s.sessionID, isSubagent: s.isSubagent, projectName: s.projectName, model: st.model || s.model || "unknown" });
@@ -1303,6 +1330,7 @@ export function aggregateTelemetryRecords(records, options = {}) {
 
   const hotBytes = fileSize(logPath) + fileSize(logPath ? `${logPath}.1` : "");
   const rollupBytes = fileSize(rollupPath);
+  const globalGuardUplift = computeGuardUplift(allImpacts);
 
   return {
     storage: {
@@ -1314,7 +1342,7 @@ export function aggregateTelemetryRecords(records, options = {}) {
     },
     projects: [...projectSet].sort(),
     models: [...modelSet].sort(),
-    globalKpis: computeKpis(sessions, allHotSteps),
+    globalKpis: { ...computeKpis(sessions, allHotSteps), ...globalGuardUplift },
     byDay,
     sessions,
     detailsBySession,
