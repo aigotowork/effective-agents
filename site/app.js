@@ -226,6 +226,36 @@
         },
       ],
     },
+    prune: {
+      toolsMetric: "241k → <em>113k</em>",
+      stepsMetric: "省 <em>53%</em> 上下文",
+      meta: "CMD: /ea-prune<br/>EPOCH: EpochAnchor verified<br/>DB: 0 mutation (view-only)",
+      kvLabel: "Friendly (Fixed Watermark)",
+      reminderTitle: "Fail-Safe 保护 · 活跃工具尾绝不误删",
+      reminderBody: "固定水位线压掉历史工具输出，100% 原文保留每轮对话主干与 1 行变更足迹，自动压缩后旧水位线自动失效。",
+      groups: [
+        {
+          ts: "TURNS 1-8",
+          title: "Pruned History → 1-line footprint per turn",
+          tone: "ochre",
+          collapsed: false,
+          items: [
+            "[pruned: 103 tool calls | modified: TelemetryAggregator.js, ui.html (+4)]",
+            "Original user prompt + final assistant conclusion kept verbatim",
+          ],
+        },
+        {
+          ts: "LIVE TAIL",
+          title: "Active Work Segment: 100% Intact",
+          tone: "emerald",
+          collapsed: false,
+          items: [
+            "verifyPruneInvariants() → checkpoint & live tool tail OK",
+            "Subsequent turns append cleanly → KV-Cache prefix unchanged",
+          ],
+        },
+      ],
+    },
   };
 
   const inspTimeline = document.getElementById("insp-timeline");
@@ -241,6 +271,7 @@
       sprint: ["单 Agent 预算", "节奏提醒"],
       team: ["主 Agent 预算", "子 Agent 模式"],
       flow: ["会话交付流", "盲评范围"],
+      prune: ["剪枝上下文变化", "单次压缩收益"],
     };
     document.querySelectorAll(".m-label").forEach((label, i) => {
       label.textContent = labels[modeKey][i];
@@ -369,6 +400,26 @@
         ["3-4", "落盘可编译契约与接口 Schema", "4/10", "good"],
         ["5-8", "按层全量并行写入（禁中途碎测）", "8/10", "good"],
         ["9-10", "落盘验证脚本统一收口（偏航触发 sprint-pacing）", "10/10 PASS", "good"],
+      ],
+    },
+    prune: {
+      beforeBadge: "240k 爆窗 / 有损压缩",
+      afterBadge: "/ea-prune · 省 53%",
+      beforeSummary: "历史工具输出反复重传，触发有损 compact 丢失精确细节",
+      beforeKv: "前缀失配",
+      afterSummary: "固定水位线压掉 103 次旧工具输出，原文保留对话主干与活跃尾",
+      afterKv: "EpochAnchor 安全",
+      before: [
+        ["01", "长会话累计 100+ 次 read/shell，上下文涨至 241k", "bloated", "warn"],
+        ["02", "每步重传历史文件全文，响应变慢且成本飙升", "slow", "warn"],
+        ["03", "触发自动 compact 重述摘要，丢失具体字段与边界", "lossy", "warn"],
+        ["04", "后续追问被迫重新读文件，效率二次下滑", "re-read", "warn"],
+      ],
+      after: [
+        ["01", "上下文达 180k 自动单次提醒 → 执行 /ea-prune", "180k alert", "good"],
+        ["02", "历史 8 轮工具过程压缩为 1 行修改足迹，主干原文保留", "-128k tok", "good"],
+        ["03", "verifyPruneInvariants 保护活跃工具尾与压缩检查点", "Fail-Safe", "good"],
+        ["04", "固定水位线前缀不变，后续回合持续命中 KV-Cache", "KV hit", "good"],
       ],
     },
   };
@@ -604,6 +655,16 @@ spec.md        # 验收标准与互斥模块表
 落盘契约并按层全量并行写入实现，为第 9–10 步统一验证预留预算。
 </system-reminder>`,
     },
+    flat: {
+      kvs: [
+        ["触发条件", "连续 >=3 个工具步骤的总输入 Token（raw+cache）完全不变"],
+        ["级别与定位", "Level 2 · 出站上下文完整性运行时哨兵"],
+        ["典型根因", "上游截断、旧剪枝状态错位或工具结果未回传模型"],
+        ["防护联动", "终端弹出 Toast 告警并引导检查 /ea-prune off 或压缩状态"],
+      ],
+      snippet: `[EA Guard · flat-input] 连续 3 个工具步总输入锁定不变（23,017 tok）。
+请检查是否存在旧剪枝规则或上游上下文截断；执行 /ea-prune off 可立即恢复原始视图。`,
+    },
   };
 
   function renderGuard(key) {
@@ -623,4 +684,160 @@ spec.md        # 验收标准与互斥模块表
     });
   });
   renderGuard("serial");
+
+  // Section 2: Interactive Telemetry Observatory Showcase (Sanitized representative dataset)
+  const OBS_SLICE = {
+    all: {
+      spt: 5.4, sptD: -1.8, tps: 3.74, tpsD: +0.62, micro: 7.4, microD: -2.1,
+      writeAvg: "2.5k", writeP90: "7.8k", cache: 78.6, cacheD: +6.4, cost: "28.4k",
+      saved: "-412k", uplift: "57%", mttr: "1.2 步", reas: "32.8%",
+      arch: [
+        ["12-24", 64, 15, 7, 11, 3, "611步"],
+        ["12-23", 67, 17, 4, 9, 3, "1.2k步"],
+        ["12-22", 61, 13, 8, 14, 4, "2.5k步"],
+        ["12-21", 55, 14, 12, 14, 5, "420步"],
+      ],
+      trendDay: [["12-20", 8.2, 14.5, 62], ["12-21", 7.1, 11.8, 66], ["12-22", 6.3, 9.2, 72], ["12-23", 5.6, 7.9, 76], ["12-24", 5.1, 7.1, 79]],
+      trend6h: [["23 06h", 6.8, 9.4, 71], ["23 12h", 5.9, 8.1, 74], ["23 18h", 6.1, 8.5, 75], ["24 00h", 5.4, 7.6, 77], ["24 06h", 4.8, 6.8, 80]],
+    },
+    gemini: {
+      spt: 4.9, sptD: -2.3, tps: 3.87, tpsD: +0.74, micro: 7.1, microD: -1.9,
+      writeAvg: "2.6k", writeP90: "8.1k", cache: 74.9, cacheD: +5.5, cost: "31.3k",
+      saved: "-286k", uplift: "61%", mttr: "1.2 步", reas: "33.3%",
+      arch: [
+        ["Model A · MAIN", 62, 18, 6, 10, 4, "1.9k步"],
+        ["Model A · SUB", 66, 12, 8, 12, 2, "1.1k步"],
+        ["12-24 近24h", 65, 16, 7, 9, 3, "611步"],
+        ["12-22 基线", 60, 13, 9, 14, 4, "2.5k步"],
+      ],
+      trendDay: [["12-20", 7.8, 12.1, 59], ["12-21", 6.9, 10.4, 62], ["12-22", 5.8, 8.6, 72], ["12-24", 4.9, 7.1, 75]],
+      trend6h: [["22 18h", 6.2, 9.1, 70], ["24 00h", 5.3, 7.8, 73], ["24 06h", 4.6, 6.9, 76], ["24 12h", 4.4, 6.4, 78]],
+    },
+    astra: {
+      spt: 5.8, sptD: -1.2, tps: 3.62, tpsD: +0.41, micro: 3.8, microD: -1.5,
+      writeAvg: "2.2k", writeP90: "6.4k", cache: 84.2, cacheD: +7.8, cost: "22.9k",
+      saved: "-126k", uplift: "52%", mttr: "1.1 步", reas: "28.4%",
+      arch: [
+        ["Model B · MAIN", 68, 18, 4, 8, 2, "2.4k步"],
+        ["Model B · SUB", 65, 16, 4, 12, 3, "950步"],
+        ["12-23 全天", 68, 18, 4, 9, 1, "2.8k步"],
+        ["12-22 基线", 63, 15, 6, 13, 3, "560步"],
+      ],
+      trendDay: [["12-20", 7.4, 7.2, 74], ["12-21", 6.6, 5.8, 78], ["12-22", 6.1, 4.9, 81], ["12-23", 5.8, 3.8, 84]],
+      trend6h: [["23 00h", 6.4, 4.5, 81], ["23 06h", 6.0, 4.1, 83], ["23 12h", 5.5, 3.6, 85], ["23 18h", 5.2, 3.4, 86]],
+    },
+  };
+  const OBS_RADAR = [
+    { status: "live", title: "Observatory 重构与北极星指标", model: "Model A", role: "main", spt: "4.2步/轮", tps: "4.1t/s", strip: "BBBWBBBBWBBWBBBWBBWBL" },
+    { status: "recent", title: "↳ 并发子任务 · 契约与单测批量写入", model: "Model A", role: "sub", spt: "3.5步/轮", tps: "4.6t/s", strip: "BBBBWBBBBWWBBBBWBL" },
+    { status: "alert", title: "跨压缩周期回归排查（已由守卫止损）", model: "Model B", role: "main", spt: "9.4步/轮", tps: "1.8t/s", strip: "BMMMRRMMRRBBBWBBWBL" },
+  ];
+  const STRIP_HEX = { B: "#34d399", W: "#22d3ee", M: "#e8b243", R: "#f26444", L: "#64748b" };
+  const obsState = { model: "all", role: "all", gran: "day", clean: true };
+
+  function sparkSvg(vals, col) {
+    const max = Math.max(...vals, 1), min = Math.min(...vals, 0), span = Math.max(1e-6, max - min);
+    const pts = vals.map((v, i) => `${((i / (vals.length - 1)) * 50 + 2).toFixed(1)},${(18 - ((v - min) / span) * 14).toFixed(1)}`).join(" ");
+    return `<svg class="obs-kpi-spark" viewBox="0 0 54 20"><polyline points="${pts}" fill="none" stroke="${col}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  }
+
+  function renderObservatory() {
+    const insEl = document.getElementById("obs-insight");
+    if (!insEl) return;
+    const base = OBS_SLICE[obsState.model] || OBS_SLICE.all;
+    const roleMult = obsState.role === "sub" ? 0.88 : obsState.role === "main" ? 1.06 : 1;
+    const noisePenalty = obsState.clean ? 0 : 1;
+    const spt = +(base.spt * roleMult + noisePenalty * 2.4).toFixed(1);
+    const micro = +(base.micro + noisePenalty * 6.8).toFixed(1);
+    const cache = +(base.cache - noisePenalty * 3.1).toFixed(1);
+    const tps = +(base.tps - noisePenalty * 0.65).toFixed(2);
+    const scope = `${obsState.model === "all" ? "全部模型" : obsState.model === "gemini" ? "Model A" : "Model B"} · ${obsState.role === "all" ? "MAIN+SUB" : obsState.role.toUpperCase()} · ${obsState.gran === "6h" ? "6小时粒度" : "按天"}`;
+
+    insEl.className = `obs-insight${noisePenalty ? " is-warn" : ""}`;
+    insEl.innerHTML = `<span><strong>自动洞察</strong> · ${scope}：每轮 <strong>${spt} 步</strong>（${spt <= 6 ? "健康" : "偏高"}），单工具碎步率 <strong>${micro}%</strong>，写步均出 <strong>${base.writeAvg}</strong>，Cache <strong>${cache}%</strong>，单位成本 <strong>${base.cost}</strong> RawIn/1kOut。</span>` +
+      `<span class="obs-insight-chips"><span class="obs-chip is-good">守卫改善率 ${base.uplift}</span>` +
+      (obsState.clean ? `<span class="obs-chip">已过滤自动/短任务</span>` : `<span class="obs-chip is-warn">含自动批跑噪点</span>`) + `</span>`;
+
+    const trend = obsState.gran === "6h" ? base.trend6h : base.trendDay;
+    const sptVals = trend.map((d) => d[1] + noisePenalty * 2);
+    const microVals = trend.map((d) => d[2] + noisePenalty * 6);
+    const cacheVals = trend.map((d) => d[3] - noisePenalty * 3);
+    const kpisEl = document.getElementById("obs-kpis");
+    const kpiCards = [
+      ["Steps / Turn ↓", `${spt} 步`, `${base.sptD}`, true, sptVals, "#34d399", "交付收敛节奏"],
+      ["Tools / Step ↑", `${tps}`, `+${base.tpsD}`, true, [2.6, 3.0, 3.3, 3.6, tps], "#34d399", "工具并发批处理"],
+      ["单工具碎步率 ↓", `${micro}%`, `${base.microD}%`, !noisePenalty, microVals, "#e8b243", `止损 MTTR ${base.mttr}`],
+      ["写步均出 / P90 ↑", `${base.writeAvg}/${base.writeP90}`, "+14%", true, [1.8, 2.0, 2.2, 2.5, 2.6], "#22d3ee", `思考占比 ${base.reas}`],
+      ["Cache & 单位成本", `${cache}%`, `+${base.cacheD}%`, true, cacheVals, "#34d399", `${base.cost} RawIn/1kOut`],
+      ["EA 剪枝 & 守卫", base.saved, `改善 ${base.uplift}`, true, [120, 190, 260, 340, 412], "#f26444", "无损剪枝节省 Token"],
+    ];
+    kpisEl.innerHTML = kpiCards.map(([lbl, val, delta, good, arr, col, sub]) =>
+      `<div class="obs-kpi" style="--kpi-accent:${col}"><div class="obs-kpi-top"><span>${lbl}</span><span class="obs-kpi-delta ${good ? "good" : "bad"}">${delta}</span></div><div class="obs-kpi-mid"><span class="obs-kpi-val">${val}</span>${sparkSvg(arr, col)}</div><div class="obs-kpi-sub">${sub}</div></div>`
+    ).join("");
+
+    const archEl = document.getElementById("obs-arch");
+    archEl.innerHTML = base.arch.map(([label, b, w, m, r, l, cnt]) => {
+      const mb = Math.max(20, b - noisePenalty * 14);
+      const mm = m + noisePenalty * 14;
+      return `<div class="obs-arch-row"><span class="mono" style="color:#cfd8ea">${label}</span>` +
+        `<div class="obs-arch-bar"><div style="width:${mb}%;background:#34d399" title="批处理 ${mb}%"></div><div style="width:${w}%;background:#22d3ee" title="写入 ${w}%"></div><div style="width:${mm}%;background:#e8b243" title="碎步 ${mm}%"></div><div style="width:${r}%;background:#f26444" title="重试 ${r}%"></div><div style="width:${l}%;background:#64748b" title="轻交互 ${l}%"></div></div>` +
+        `<span class="mono" style="text-align:right;color:#8f9bb8">${cnt}</span></div>`;
+    }).join("");
+
+    const trendTitle = document.getElementById("obs-trend-title");
+    if (trendTitle) trendTitle.textContent = obsState.gran === "6h" ? "6 小时精细走势（拐点定位）" : "每日北极星走势";
+    const trendEl = document.getElementById("obs-trend");
+    const W = 460, H = 138, pL = 28, pR = 16, pT = 14, pB = 22, pw = W - pL - pR, ph = H - pT - pB;
+    const xOf = (i) => pL + ((i + 0.5) / trend.length) * pw;
+    const sptPts = trend.map((d, i) => `${xOf(i).toFixed(1)},${(pT + ph - (Math.min(12, d[1] + noisePenalty * 2) / 12) * ph).toFixed(1)}`).join(" ");
+    const micPts = trend.map((d, i) => `${xOf(i).toFixed(1)},${(pT + ph - (Math.min(35, d[2] + noisePenalty * 6) / 35) * ph).toFixed(1)}`).join(" ");
+    const cacPts = trend.map((d, i) => `${xOf(i).toFixed(1)},${(pT + ph - ((d[3] - noisePenalty * 3) / 100) * ph).toFixed(1)}`).join(" ");
+    const xLbls = trend.map((d, i) => `<text x="${xOf(i).toFixed(1)}" y="${H - 5}" text-anchor="middle" fill="#8f9bb8" font-size="10" class="mono">${d[0]}</text>`).join("");
+    trendEl.innerHTML = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:138px;display:block;">` +
+      `<line x1="${pL}" y1="${pT + ph}" x2="${W - pR}" y2="${pT + ph}" stroke="rgba(255,255,255,0.16)"/>` +
+      `<polyline points="${cacPts}" fill="none" stroke="#22d3ee" stroke-width="1.6" opacity="0.85"/>` +
+      `<polyline points="${sptPts}" fill="none" stroke="#34d399" stroke-width="2.2"/>` +
+      `<polyline points="${micPts}" fill="none" stroke="#e8b243" stroke-width="1.8" stroke-dasharray="3,2"/>` +
+      xLbls + `</svg>`;
+
+    const radarEl = document.getElementById("obs-radar");
+    const radarList = OBS_RADAR.filter((it) => obsState.role === "all" || it.role === obsState.role);
+    radarEl.innerHTML = radarList.map((it) =>
+      `<div class="obs-radar-item"><div class="obs-radar-top"><span class="obs-dot ${it.status}"></span><span>${it.title}</span></div>` +
+      `<div class="obs-radar-meta"><span>${it.model}</span><span>${it.spt}</span><span>${it.tps}</span></div>` +
+      `<div class="obs-mini-strip">${[...it.strip].map((c) => `<span style="background:${STRIP_HEX[c]}"></span>`).join("")}</div></div>`
+    ).join("");
+  }
+
+  document.querySelectorAll(".obs-model-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      obsState.model = btn.dataset.model;
+      document.querySelectorAll(".obs-model-btn").forEach((b) => b.setAttribute("aria-selected", String(b === btn)));
+      renderObservatory();
+    });
+  });
+  document.querySelectorAll(".obs-role-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      obsState.role = btn.dataset.role;
+      document.querySelectorAll(".obs-role-btn").forEach((b) => b.setAttribute("aria-selected", String(b === btn)));
+      renderObservatory();
+    });
+  });
+  document.querySelectorAll(".obs-gran-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      obsState.gran = btn.dataset.gran;
+      document.querySelectorAll(".obs-gran-btn").forEach((b) => b.setAttribute("aria-selected", String(b === btn)));
+      renderObservatory();
+    });
+  });
+  const obsNoiseBtn = document.getElementById("obs-noise-btn");
+  if (obsNoiseBtn) {
+    obsNoiseBtn.addEventListener("click", () => {
+      obsState.clean = !obsState.clean;
+      obsNoiseBtn.setAttribute("aria-pressed", String(obsState.clean));
+      obsNoiseBtn.textContent = obsState.clean ? "✓ 已过滤自动/短任务" : "包含自动/短任务";
+      renderObservatory();
+    });
+  }
+  renderObservatory();
 })();

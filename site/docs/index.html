@@ -29,10 +29,12 @@
         <div class="header-rail">
           <span class="loom-threads" aria-hidden="true"></span>
           <nav class="nav-links" aria-label="主导航">
-            <a href="../#architecture">正交架构</a>
+            <a href="../#architecture">四层架构</a>
+            <a href="../#observatory">观测台</a>
+            <a href="../#prune">无损剪枝</a>
             <a href="../#compare">轨迹对比</a>
             <a href="../#flow">交付流</a>
-            <a href="../#guards">运行时守卫</a>
+            <a href="../#guards">守卫</a>
             <a href="../#benchmarks">实测</a>
             <a href="./" aria-current="page">文档</a>
             <a href="../brand/">品牌</a>
@@ -73,6 +75,7 @@
         <aside class="doc-toc" aria-label="文档目录">
           <a href="#install">安装与卸载</a>
           <a href="#slash">对话内斜杠命令</a>
+          <a href="#observatory-guide">效能观测台指标</a>
           <a href="#prune-guide">无损上下文剪枝</a>
           <a href="#flow-guide">Flow 交付流与红线</a>
           <a href="#cli">终端 CLI 工具</a>
@@ -119,6 +122,44 @@ curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh -s -- --unin
             <p>打开会话，在输入输出图上点击任一步，查看缓存命中、输出量、工具调用和代码改动。明细表可按步或按轮切换。ΔIn 表示相邻两步的总输入差值，可为负数；均 ΔIn 只统计正增长。默认监听所有网卡，局域网内可访问。日志默认达到 10 MiB 后定期压缩为汇总数据。用 <code>/ea-dashboard --port 4175</code> 指定端口，使用完执行 <code>/ea-dashboard stop</code>。</p>
           </section>
 
+          <section id="observatory-guide" class="doc-section">
+            <h2>效能观测台与北极星指标（/ea-dashboard）</h2>
+            <p>Agent 的单步输出天然呈双峰分布（并行读文件参数极短，写代码输出极长），单纯看“单步中位输出”容易误判。v1.6.0 观测台围绕 4 组北极星指标与 5 类执行步态建模，并支持按天 / 6 小时双粒度走势与自动/短任务降噪。</p>
+            <div class="table-shell">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>维度 / 步态</th>
+                    <th>核心指标与判定规则</th>
+                    <th>优化方向</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td class="mono">交付节奏</td>
+                    <td><code>Steps/Turn</code>（每轮步数）、<code>Lines/Turn</code>（每轮代码净变更）与写步骤均出 / P90。</td>
+                    <td class="mono">步/轮 ↓ · 写步 ↑</td>
+                  </tr>
+                  <tr>
+                    <td class="mono">执行形态</td>
+                    <td>5 类步态：高效批处理（绿）、高产出写/交付（青）、单工具碎步（黄，<code>toolCount=1</code> 且输出 <code>&lt;300</code>）、失败重试（红）、轻交互（灰）。</td>
+                    <td class="mono">碎步% ↓ · 批处理 ↑</td>
+                  </tr>
+                  <tr>
+                    <td class="mono">成本杠杆</td>
+                    <td><code>Raw Input / 1k Output</code>（单位产出非缓存输入成本）与 <code>KV-Cache 命中率</code>。</td>
+                    <td class="mono">单位成本 ↓ · Cache ↑</td>
+                  </tr>
+                  <tr>
+                    <td class="mono">自愈与收益</td>
+                    <td><code>MTTR</code>（报错后平均收敛步数）、<code>Guard Uplift</code>（守卫后 3 步改善率）与剪枝节省 Token。</td>
+                    <td class="mono">MTTR ↓ · 改善率 ↑</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
           <section id="prune-guide" class="doc-section">
             <h2>无损上下文剪枝（/ea-prune）</h2>
             <p>长会话里 80%–90% 的上下文消耗在历史工具读取与命令输出。与有损重述的 <code>compact</code> 不同，<code>/ea-prune</code> 在出站 <code>context</code> 钩子层做<strong>视图级确定性剪枝</strong>：不修改 OpenCode 原始数据库，100% 原文保留首轮 Prompt、每轮用户输入与每轮最终汇报，仅压缩历史回合的中间工具过程。</p>
@@ -150,7 +191,7 @@ curl -fsSL https://effective-agents.aigotowork.work/install.sh | sh -s -- --unin
                 </tbody>
               </table>
             </div>
-            <p>核心保障：固定水位线保证后续多轮前缀字节不变（KV-Cache 持续命中）；水位线持久化于 <code>ctx.storage</code>；每个被剪枝回合保留 1 行 <code>[已剪枝: N 次工具调用 | 修改: ...]</code> 足迹防遗忘；上下文超 80k tokens 且存在 ≥3 个可剪枝回合时单次提醒。</p>
+            <p>核心保障：固定水位线保证后续多轮前缀字节不变（KV-Cache 持续命中）；水位线封装为 <code>EpochAnchor</code> 纪元信封并由 <code>SessionStore</code> 原子同步至 <code>ctx.storage</code>，跨自动压缩周期自动失效；<code>verifyPruneInvariants</code> 强制保护压缩检查点与活跃工具尾（异常自动 Fail-Open）；每个被剪枝回合保留 1 行 <code>[pruned: N tool calls | modified: ...]</code> 足迹防遗忘；上下文达 180k tokens 时单次提醒。</p>
           </section>
 
           <section id="flow-guide" class="doc-section">
